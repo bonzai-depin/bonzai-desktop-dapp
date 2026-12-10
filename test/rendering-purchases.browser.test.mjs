@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -23,7 +24,7 @@ const need = (over = {}) => ({
 async function mount(page, { proposals, limit = 60, theme = 'dark', locale = 'en', owner = '' }) {
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-7);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div class="bz-tab-shell company-tab company-screen"><main id="app"></main></div></body></html>`);
-  await page.evaluate(async ({ proposals, limit, locale, owner }) => {
+  await page.evaluate(async ([{ proposals, limit, locale, owner }, servedDeps]) => {
     localStorage.setItem('bz.owner.name', owner);
     window.calls = [];
     window.electronAPI = { store: { get: async () => null, set: async () => {} }, db: { team: {
@@ -35,12 +36,12 @@ async function mount(page, { proposals, limit = 60, theme = 'dark', locale = 'en
         return null;
       },
     } } };
-    const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+    const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { default: View } = await import('/src/components/company/CompanyRenderingPurchases.vue');
     const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale(locale);
     window.fixture = { i18n };
     createApp({ render: () => h(View, { companyId: 'forge' }) }).use(createI18nPlugin()).mount('#app');
-  }, { proposals, limit, locale, owner });
+  }, [{ proposals, limit, locale, owner }, await servedDepsVersion(url)]);
 }
 
 test('a rendering purchase shows every figure it approves, and approves only those', { skip: !url, timeout: 90000 }, async () => {

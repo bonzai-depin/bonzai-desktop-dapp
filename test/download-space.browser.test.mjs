@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // The card shows what a download takes before it starts, and when it cannot fit, it says so instead
 // of starting: LTX-2 alone is 68 GB, and a disk that fills half way leaves a broken model behind.
@@ -14,8 +15,8 @@ test('download requirements show the total and refuse a download that cannot fit
     if (shots) mkdirSync(shots, { recursive: true });
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-5);box-sizing:border-box;background:var(--bz-canvas)}#download-test{max-width:800px;margin:auto}</style></head><body><div id="download-test"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: DownloadRequirement } = await import('/src/components/DownloadRequirement.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       const { vTip } = await import('/src/services/guide/tooltip.js');
@@ -33,7 +34,7 @@ test('download requirements show the total and refuse a download that cannot fit
         onDownload: () => window.downloadClicks++,
       });
       createApp({ render: () => h(DownloadRequirement, window.downloadState) }).use(createI18nPlugin()).directive('tip', vTip).mount('#download-test');
-    });
+    }, await servedDepsVersion(url));
     const panel = page.locator('.bz-download-requirement');
     const total = panel.locator('.bz-download-requirement__total');
     const space = panel.locator('.bz-download-requirement__space');

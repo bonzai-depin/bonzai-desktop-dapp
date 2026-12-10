@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('template browser has useful categories, scrolls independently and keeps setup actions reachable', {skip:!url,timeout:90000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -10,9 +11,9 @@ test('template browser has useful categories, scrolls independently and keeps se
   await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.continue():r.abort());
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
-  await page.evaluate(async()=>{
+  await page.evaluate(async(servedDeps)=>{
    window.electronAPI={store:{get:async()=>[]}};
-   const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+   const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const {skillService}=await import('/src/services/skill.service.js');
    skillService.initializeSkills=async()=>{};skillService.getAllSkills=()=>[
     {id:'meditation-forge-v1.0.0',name:'Meditation Forge',description:'Create a guided meditation with voice and artwork.'},
@@ -27,7 +28,7 @@ test('template browser has useful categories, scrolls independently and keeps se
    const localeUrl=componentSource.match(/from ["']([^"']*\/i18n\/index\.js[^"']*)["']/)?.[1] || '/src/i18n/index.js';
    const {i18n,createI18nPlugin}=await import(localeUrl); i18n.setLocale('en'); window.wizardLocale=i18n;
    createApp({render:()=>h(Wizard)}).use(createI18nPlugin()).mount('#app');
-  });
+  }, await servedDepsVersion(url));
   await page.locator('.workflow-card').first().waitFor();
   await page.waitForFunction(()=>!document.querySelector('.catalog-loading'));
   assert.equal(await page.locator('.template-categories button').count(),16); // public tenders has its own category

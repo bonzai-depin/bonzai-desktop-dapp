@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('relationship journal persists tracks, bond, quest evidence and scene continuity', { skip: !url, timeout: 90000 }, async () => {
  const browser = await chromium.launch({headless:true,channel:'chrome'});
@@ -9,11 +10,11 @@ test('relationship journal persists tracks, bond, quest evidence and scene conti
   await page.route('**/src/skills/flagship.js*',r=>r.fulfill({contentType:'application/javascript',body:`export async function generateRoleplayStory(){if(window.failStory)throw new Error('Story model unavailable');return JSON.stringify({complete:true,evidence:[{role:'user',quote:'I move the sculpture into the new alcove.'},{role:'assistant',quote:'We adjust the lights and the sculpture fits beautifully.'}],memory:'We found a place for the sculpture.'})}`}));
   await page.route(url+'/',r=>r.fulfill({contentType:'text/html',body:'<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;padding:16px;background:var(--bz-canvas);color:var(--bz-fg)"><div id="fixture"></div></body></html>'}));
   await page.goto(url);
-  await page.evaluate(async()=>{
-   const {createApp,h,reactive,ref}=await import('/node_modules/.vite/deps/vue.js');const {default:Journey}=await import('/src/components/roleplay/RelationshipJourney.vue');
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h,reactive,ref}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);const {default:Journey}=await import('/src/components/roleplay/RelationshipJourney.vue');
    window.state=reactive({companion:{id:'sakura',name:'Sakura',personality:'Curious researcher'},scene:{id:'gallery',name:'Midnight gallery',metadata:{activities:['lighting tests','exhibition'],narrativeHooks:['A sculpture does not fit']}},editable:true,trackId:undefined});window.actions=[];
    createApp({setup(){const panel=ref(null);window.panel=panel;return()=>h(Journey,{...window.state,ref:panel,'onSelect-track':id=>{window.state.trackId=id},onAction:text=>window.actions.push(text)})}}).mount('#fixture');
-  });
+  }, await servedDepsVersion(url));
   await page.getByText('A shared purpose in Midnight gallery',{exact:true}).waitFor();
   const first=await page.evaluate(()=>window.state.trackId);assert.ok(first);
   assert.equal(await page.getByRole('button',{name:'Gifts',exact:true}).count(),0);

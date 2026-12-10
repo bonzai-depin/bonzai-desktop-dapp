@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -12,8 +13,8 @@ async function mount(page, { visible = true, theme = "default" } = {}) {
   await page.route("**/*", (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><div id="app"></div></body></html>`);
-  await page.evaluate(async (visible) => {
-    const { createApp, reactive, h } = await import("/node_modules/.vite/deps/vue.js");
+  await page.evaluate(async ([visible, servedDeps]) => {
+    const { createApp, reactive, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { default: Gmao } = await import("/src/components/company/CompanyGmao.vue");
     const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
     i18n.setLocale("fr");
@@ -24,7 +25,7 @@ async function mount(page, { visible = true, theme = "default" } = {}) {
     const store = { state: { activeId: "new-cmms", companies: [] }, refreshActive: async () => {}, runGmaoAutomation: async () => ({}) };
     window.firstSteps = [];
     createApp({ render: () => h(Gmao, { gmao: data, store, initialView: "today", embedded: true, integrated: true, onFirstSteps: (shown) => window.firstSteps.push(shown) }) }).use(createI18nPlugin()).mount("#app");
-  }, visible);
+  }, [visible, await servedDepsVersion(url)]);
 }
 const filled = (page) => page.locator(".bz-btn--primary:visible").allInnerTexts();
 

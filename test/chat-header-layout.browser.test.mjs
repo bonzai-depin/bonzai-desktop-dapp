@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {compileStyle} from '@vue/compiler-sfc';
 import {chromium} from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 const LOCAL='Qwen3.5 27B MTP', REMOTE='openai/gpt-remote-test';
 
@@ -37,14 +38,14 @@ test('the chat title stands alone and no model name appears in the header, the e
    await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.fulfill({json:{ok:true,pipelines:[]}}));
    await page.goto(new URL('/src/assets/tokens.css',url).href);
    await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/page-layout.css"><div id="fixture"></div>');
-   const seen=await page.evaluate(async({remote,LOCAL,REMOTE})=>{
+   const seen=await page.evaluate(async([{remote,LOCAL,REMOTE}, servedDeps])=>{
     window.electronAPI={
      store:{get:async(_k,fallback)=>fallback,set:async()=>true},checkModel:async()=>true,checkMmproj:async()=>false,
      getLoadedModel:async()=>({filename:'qwen3.5-27b-mtp-q4_k_m.gguf',modelname:LOCAL}),
      openRouter:{status:async()=>({active:remote,connected:remote,model:remote?REMOTE:''}),onChanged:()=>{}},
     };
-    const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
-    const {createPinia}=await import('/node_modules/.vite/deps/pinia.js');
+    const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+    const {createPinia}=await import(`/node_modules/.vite/deps/pinia.js?v=${servedDeps}`);
     const {createI18nPlugin}=await import('/src/i18n/index.js');
     const {vTip}=await import('/src/services/guide/tooltip.js');
     const {default:View}=await import('/src/components/GenerativeText.vue');
@@ -66,7 +67,7 @@ test('the chat title stands alone and no model name appears in the header, the e
      headline:empty?.querySelector('h1')?.textContent.trim(),
      remoteNote:document.querySelector('.bz-text-chat__remote')?.textContent.trim()||'',
     };
-   },{remote,LOCAL,REMOTE});
+   },[{remote,LOCAL,REMOTE}, await servedDepsVersion(url)]);
    assert.equal(seen.failure,null,seen.failure);
    assert.ok(seen.titleAlone,'something sits beside the Chat title');
    assert.equal(seen.title,'Chat');

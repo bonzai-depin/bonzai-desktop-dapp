@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('completion reveal is full screen, dismissible, and respects reduced motion; roleplay scrolls',{skip:!url,timeout:45000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -8,11 +9,11 @@ test('completion reveal is full screen, dismissible, and respects reduced motion
  const page=await browser.newPage({viewport:{width:1280,height:900}});
  await page.goto(`${url}/src/assets/tokens.css`);
  await page.setContent('<html data-theme="amber"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body><div id="app"></div></body></html>');
- await page.evaluate(async()=>{
-  const {createApp,h,ref}=await import('/node_modules/.vite/deps/vue.js');
+ await page.evaluate(async(servedDeps)=>{
+  const {createApp,h,ref}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
   const {default:View}=await import('/src/components/GenerationCelebration.vue');
   const show=ref(true);createApp({setup:()=>()=>h(View,{show:show.value,title:'Your creation is ready',description:'Saved to your generation history',onDismiss:()=>show.value=false})}).mount('#app');
- });
+ }, await servedDepsVersion(url));
  await page.locator('.creation-reveal').waitFor();
  assert.deepEqual(await page.locator('.creation-reveal').evaluate(el=>[el.clientWidth,el.clientHeight]),[1280,900]);
  await page.waitForTimeout(800);

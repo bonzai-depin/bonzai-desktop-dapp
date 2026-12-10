@@ -5,6 +5,7 @@ import { ethers } from 'ethers';
 import { CONFIG, ECONOMY_NETWORK_KEY } from '../src/config/web3.config.js';
 import { requestConnection, finishConnection, cancelConnectionDialog, connectionDialog } from '../src/services/connectionDialog.service.js';
 import { waitForWalletAddress } from '../src/services/walletConnection.js';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const address = '0x0000000000000000000000000000000000000001';
 const nextAddress = '0x0000000000000000000000000000000000000002';
 
@@ -232,9 +233,9 @@ test('the connection modal explains the configured network and stays usable at n
     const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8');
     const appStyles = appSource.split('<style>')[1].split('</style>')[0].replaceAll('./assets/', '/src/assets/');
     await page.addStyleTag({ content: appStyles });
-    await page.evaluate(async network => {
+    await page.evaluate(async ([network, servedDeps]) => {
       window.connectionTestConfig = { networks: { testNetwork: network } };
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: ConnectionModal } = await import('/src/components/ConnectionModal.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       const { requestConnection } = await import('/src/services/connectionDialog.service.js');
@@ -251,7 +252,7 @@ test('the connection modal explains the configured network and stays usable at n
       };
       window.expectedNetworkName = CONFIG.networks[ECONOMY_NETWORK_KEY].name;
       window.mountConnectionTest(4663);
-    }, CONFIG.networks[ECONOMY_NETWORK_KEY]);
+    }, [CONFIG.networks[ECONOMY_NETWORK_KEY], await servedDepsVersion(process.env.BONZAI_UI_URL)]);
     const dialog = page.locator('.connection-modal');
     await dialog.waitFor();
     await page.evaluate(() => document.fonts.ready);

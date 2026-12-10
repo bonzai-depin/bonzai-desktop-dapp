@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('startup overlay preserves layout and financial evidence UI works across themes and widths', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
@@ -9,8 +10,8 @@ test('startup overlay preserves layout and financial evidence UI works across th
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:var(--bz-bg);color:var(--bz-fg)"><main id="workspace" style="padding:180px 24px 24px"><h1>Company workspace</h1><div id="finance"></div></main><div id="status"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, reactive, h } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, reactive, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Overlay } = await import('/src/components/ServerStatusOverlay.vue');
       const { default: Finance } = await import('/src/components/company/CompanyFinanceRecords.vue');
       window.fixture = reactive({ status: { type: 'starting', show: true }, retries: 0, saved: [] });
@@ -19,7 +20,7 @@ test('startup overlay preserves layout and financial evidence UI works across th
       createApp({ render: () => window.fixture.status.show ? h(Overlay, { status: window.fixture.status, description: 'Bringing local inference online.', onDismiss: () => window.fixture.status.show = false, onRetry: () => window.fixture.retries++ }) : null }).mount('#status');
       const {createI18nPlugin}=await import('/src/i18n/index.js');
       createApp(Finance, { companyId: 'company1', connectors }).use(createI18nPlugin()).mount('#finance');
-    });
+    }, await servedDepsVersion(url));
     await page.locator('.server-overlay').waitFor();
     for (const width of [360, 800, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -50,12 +51,12 @@ test('Paperasse teams are selectable and require dossier context before creating
     await page.route('**/src/stores/companyStore.js', route => route.fulfill({ contentType: 'application/javascript', body: `export default { formFromTemplate: async (...args) => { window.formed = args; return { id: 'company1' }; }, createConnectorForCompany: async () => {}, createGoalForCompany: async () => {} };` }));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body><div id="wizard"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Wizard } = await import('/src/components/company/CompanyIntakeWizard.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       createApp(Wizard).use(createI18nPlugin(i18n)).mount('#wizard');
-    });
+    }, await servedDepsVersion(url));
     await page.locator('.workflow-card').filter({ hasText: 'French accounting & close' }).click();
     await page.getByRole('button', { name: /^Next/ }).click();
     assert.equal(await page.getByRole('button', { name: /^Next/ }).isDisabled(), true);

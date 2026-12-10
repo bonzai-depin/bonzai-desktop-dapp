@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -16,12 +17,12 @@ test('a workflow asked for during startup goes to Smart Workflows once; Create A
     await page.route('**/pipelines/plan', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><div id="agent-test"></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.electronAPI = { checkModel: async () => false, store: { get: async (_key, fallback) => fallback, set: async () => true } };
       const componentSource = await (await fetch('/src/components/SmartAgent.vue')).text();
       const { useSkillStore } = await import(componentSource.match(/import \{ useSkillStore \} from ["']([^"']+)/)[1]);
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
-      const { createPinia } = await import('/node_modules/.vite/deps/pinia.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { createPinia } = await import(`/node_modules/.vite/deps/pinia.js?v=${servedDeps}`);
       const { default: SmartAgent } = await import('/src/components/SmartAgent.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       i18n.setLocale('en');
@@ -36,7 +37,7 @@ test('a workflow asked for during startup goes to Smart Workflows once; Create A
       window.addEventListener('bonzai:hire-smart-agent', () => window.hireTransitions++);
       window.agentFixture = createApp({ render: () => h(SmartAgent, { ref: instance => { window.agentView = instance; } }) }).use(pinia).use(createI18nPlugin());
       window.agentFixture.mount('#agent-test');
-    });
+    }, await servedDepsVersion(url));
     await page.waitForFunction(() => window.completeAgentRefresh);
     await page.evaluate(() => window.agentSkillStore.requestSkillNavigation('video-captioning-v1.0.0'));
     assert.deepEqual(await page.evaluate(() => window.handoffs), [], 'nothing is handed over before the skills are ready');

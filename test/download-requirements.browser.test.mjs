@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 test('download requirements stay consistent across themes, widths and operational states', { skip: !url, timeout: 60000 }, async () => {
@@ -17,8 +18,8 @@ test('download requirements stay consistent across themes, widths and operationa
     // Load an isolated component from the existing dev server, with production styles.
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:16px;box-sizing:border-box;background:var(--bz-canvas)}#download-test{max-width:800px;margin:auto}</style></head><body><div id="download-test"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: DownloadRequirement } = await import('/src/components/DownloadRequirement.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       i18n.setLocale('en');
@@ -31,7 +32,7 @@ test('download requirements stay consistent across themes, widths and operationa
         onCancel: () => window.cancelClicks++,
       });
       createApp({ render: () => h(DownloadRequirement, window.downloadState) }).use(createI18nPlugin()).mount('#download-test');
-    });
+    }, await servedDepsVersion(url));
     const panel = page.locator('.bz-download-requirement');
     await panel.waitFor();
     // A row names its part, never the repository: that is the model's name. A size written in the catalog is not shown.

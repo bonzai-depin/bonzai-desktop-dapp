@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 async function mount(page) {
@@ -11,7 +12,7 @@ async function mount(page) {
     <link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css">
     <style>*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}#app{position:fixed;inset:0;z-index:9999;padding:24px;background:var(--bz-canvas)}</style>
     </head><body><div id="app"></div></body></html>`);
-  await page.evaluate(async () => {
+  await page.evaluate(async (servedDeps) => {
     window.localModels = new Set(); window.downloads = []; window.savedModels = []; window.failDownload = false; window.failSave = false;
     window.electronAPI = {
       systemInformation: async () => ({platform:'darwin',gpu:'Apple M1 Max',memBudget:22e9,ram:32e9}),
@@ -27,7 +28,7 @@ async function mount(page) {
       ensureModel: () => { throw new Error('Choosing a worker model must not interrupt inference'); },
       loadModel: () => { throw new Error('Choosing a worker model must not load an engine'); },
     };
-    const { createApp,h,reactive } = await import('/node_modules/.vite/deps/vue.js');
+    const { createApp,h,reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { default: Picker } = await import('/src/components/company/CompanyWorkerModel.vue');
     const source = await (await fetch('/src/components/company/CompanyWorkerModel.vue')).text();
     const i18nUrl = source.match(/from ["']([^"']*\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1];
@@ -38,7 +39,7 @@ async function mount(page) {
     window.pickerState=reactive({model:'llm_qwen3_5_4b_q4',role:'CFO'});window.pickerI18n=i18n;
     window.pickerApp=createApp({render:()=>h(Picker,{workerId:'custom-finance',modelValue:window.pickerState.model,roleKey:window.pickerState.role,roleLabel:'Finance',save:async key=>{if(window.failSave)throw new Error('Disk full');window.savedModels.push(key);},'onUpdate:modelValue':key=>{window.pickerState.model=key;}})}).use(createI18nPlugin());
     window.pickerApp.mount('#app');
-  });
+  }, await servedDepsVersion(url));
 }
 
 test('worker recommendation downloads once, persists only verified files, and never swaps active inference', {skip:!url,timeout:90000}, async()=>{

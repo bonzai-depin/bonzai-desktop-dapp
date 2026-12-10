@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -11,7 +12,7 @@ const shots = process.env.BONZAI_SHOTS_DIR;
 async function mount(page, { template = 'music-video-forge-v1.0.0', configured = true, rules = [], theme = 'dark', locale = 'en', owner = '' } = {}) {
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg)"><div id="app" class="company-screen"></div></body></html>`);
-  await page.evaluate(async ({ template, configured, rules, locale, owner }) => {
+  await page.evaluate(async ([{ template, configured, rules, locale, owner }, servedDeps]) => {
     localStorage.setItem('bz.owner.name', owner);
     window.calls = [];
     window.electronAPI = { db: { team: { onChanged: () => () => {}, brief: async (companyId, method, input) => {
@@ -23,13 +24,13 @@ async function mount(page, { template = 'music-video-forge-v1.0.0', configured =
     const { CONFIG } = await import('/src/config/web3.config.js');
     CONFIG.contributionEconomy.jobEscrowAddress = configured ? `0x${'4'.repeat(40)}` : null;
     CONFIG.companionTokenFactory.contractAddress = configured ? `0x${'5'.repeat(40)}` : null;
-    const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+    const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { default: View } = await import('/src/components/company/CompanyRenderLimit.vue');
     const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale(locale);
     window.fixture = { i18n };
     const charter = { id: 'forge', name: 'Night Train', template: { id: template }, workspace: { executionWorkflowId: template } };
     createApp({ render: () => h('section', { class: 'charter-card' }, [h(View, { charter })]) }).use(createI18nPlugin()).mount('#app');
-  }, { template, configured, rules, locale, owner });
+  }, [{ template, configured, rules, locale, owner }, await servedDepsVersion(url)]);
 }
 
 test('the owner sets the rendering limit in the team settings, with their name, and only where the market weighs the team', { skip: !url, timeout: 90000 }, async () => {

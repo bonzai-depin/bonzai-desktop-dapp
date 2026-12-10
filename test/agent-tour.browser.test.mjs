@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // A tour has three to six steps on each screen it explains. Smart Agents' My Agents showed two (the modes and
 // the whole list), because the create step and the mine step exclude each other. My Agents shows its modes, the
@@ -16,19 +17,19 @@ test('the Smart Agents tour walks My Agents in three steps', { skip: !url, timeo
     await page.route('**/pipelines/plan', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><div id="agent-test"></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.electronAPI = { checkModel: async () => false, store: { get: async (_key, fallback) => fallback, set: async () => true } };
       const componentSource = await (await fetch('/src/components/SmartAgent.vue')).text();
       const { useSkillStore } = await import(componentSource.match(/import \{ useSkillStore \} from ["']([^"']+)/)[1]);
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
-      const { createPinia } = await import('/node_modules/.vite/deps/pinia.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { createPinia } = await import(`/node_modules/.vite/deps/pinia.js?v=${servedDeps}`);
       const { default: SmartAgent } = await import('/src/components/SmartAgent.vue');
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       const { vTip } = await import('/src/services/guide/tooltip.js');
       const pinia = createPinia();
       await useSkillStore(pinia).initialize();
       createApp({ render: () => h(SmartAgent, { ref: instance => { window.agentView = instance; } }) }).use(pinia).use(createI18nPlugin()).directive('tip', vTip).mount('#agent-test');
-    });
+    }, await servedDepsVersion(url));
     await page.waitForFunction(() => window.agentView);
     await page.evaluate(() => { window.agentView.activeTab = 'my-agents'; });
     await page.locator('.owned-agents').waitFor();

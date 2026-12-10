@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('roleplay suggestions remain readable and creation controls use compact menus',{skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -9,12 +10,12 @@ test('roleplay suggestions remain readable and creation controls use compact men
  await page.goto(url+'/src/assets/tokens.css?demo=companion-chat');
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:16px;background:var(--bz-canvas);color:var(--bz-fg)}</style><div id="fixture"></div>');
  await page.route('**/pipelines/plan',r=>r.fulfill({json:{ok:false}}));
- await page.evaluate(async()=>{
- const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+ await page.evaluate(async(servedDeps)=>{
+ const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
  const source=await(await fetch('/src/stores/web3.store.js')).text();const {createPinia}=await import(source.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
  const {default:Roleplay}=await import('/src/components/skills/RoleplayChat.vue');const {roleplayCompanion}=await import('/src/skills/flagship.js');const {createI18nPlugin}=await import('/src/i18n/index.js');
  createApp({render:()=>h(Roleplay,{skill:roleplayCompanion})}).use(createPinia()).use(createI18nPlugin()).mount('#fixture');
- });
+ }, await servedDepsVersion(url));
  await page.locator('.chat-input').waitFor();
  await page.evaluate(()=>{const state=document.querySelector('.roleplay-chat').__vueParentComponent.setupState;state.isTyping=false;state.suggestedResponses=['Tell me more about this place.','Let’s explore the garden together.'];});
  await page.locator('.roleplay-suggestion').first().waitFor();

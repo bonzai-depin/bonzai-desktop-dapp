@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('global activity survives navigation, reconnects truthfully and controls away mode', {skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -18,8 +19,8 @@ test('global activity survives navigation, reconnects truthfully and controls aw
  });
  await page.goto(new URL('/src/assets/tokens.css',url).href);
  await page.setContent('<html data-theme="waveform"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:#07111f"><div id="fixture"></div></body></html>');
- await page.evaluate(async()=>{
-  const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
+ await page.evaluate(async(servedDeps)=>{
+  const {createApp,h,reactive}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
   window.fixtureSkills=reactive({autonomousMode:true,isGeneratingAutonomous:false,autonomousMessageCount:2,autonomousConfig:{idleTimeout:5,messageInterval:15,maxMessages:12},lastActiveTime:Date.now(),lastHeartbeatAt:Date.now(),autonomousSession:{sessionKey:'sakura',settings:{},companion:{name:'Sakura'}},toggleAutonomousMode(value){this.autonomousMode=value}});
   window.electronAPI={inferenceQueueSnapshot:async()=>[],onInferenceQueueChanged:callback=>{window.emitInference=callback;return()=>{}},getActiveDownloads:async()=>[],onDownloadProgress:callback=>{window.emitDownload=data=>callback(null,data);return()=>{}}};
   const {default:Bar}=await import('/src/components/ApplicationActivityBar.vue');
@@ -27,7 +28,7 @@ test('global activity survives navigation, reconnects truthfully and controls aw
   window.fixtureServer=reactive({type:'starting'});window.openedMode=null;
   const app=createApp({render:()=>h('div',{},[h(Inspector),h(Bar,{server:window.fixtureServer,onOpenMode:mode=>window.openedMode=mode}),h('div',{style:'padding:32px;color:white'},'Current workspace')])});
   app.config.globalProperties.$ui=text=>text;app.mount('#fixture');
- });
+ }, await servedDepsVersion(url));
  await page.getByRole('button',{name:/Local AI/}).click();
  assert.match(await page.locator('#application-activity-panel').innerText(),/Starting BonzAI/);
  await page.evaluate(()=>window.emitInference({id:'lyrics',kind:'llm',title:'Generating lyrics',status:'queued',revision:1,startedAt:Date.now(),updatedAt:Date.now()}));

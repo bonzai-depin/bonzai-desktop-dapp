@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // Small things the owner saw in the pictures: groups that ran together, a divider stranded at the start of a
 // wrapped row, and hover fills that did not use the raised token.
@@ -18,9 +19,9 @@ async function mount(browser, width, file, state = {}) {
   });
   await page.goto(new URL('/src/assets/tokens.css', url).href);
   await page.setContent(`${SHEETS}<div id="fixture"></div>`);
-  const failure = await page.evaluate(async ({ file, state }) => {
+  const failure = await page.evaluate(async ([{ file, state }, servedDeps]) => {
     window.electronAPI = { store: { get: async (_key, fallback) => fallback, set: async () => true }, checkModel: async () => true, listModels: async () => [], onDownloadProgress: () => () => {}, removeDownloadProgress: () => {} };
-    const { createApp, h, nextTick } = await import('/node_modules/.vite/deps/vue.js');
+    const { createApp, h, nextTick } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const store = await (await fetch('/src/stores/web3.store.js')).text();
     const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
     const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
@@ -35,7 +36,7 @@ async function mount(browser, width, file, state = {}) {
     Object.assign(app._instance.subTree.component.setupState, state);
     await nextTick();
     return failure;
-  }, { file, state });
+  }, [{ file, state }, await servedDepsVersion(url)]);
   assert.equal(failure, null, failure);
   return page;
 }
@@ -127,14 +128,14 @@ test('an image card shows its origin pill and its actions without one covering t
       });
       await page.goto(new URL('/src/assets/tokens.css', url).href);
       await page.setContent(`${SHEETS}<div id="fixture"></div>`);
-      await page.evaluate(async () => {
+      await page.evaluate(async (servedDeps) => {
         const canvas = Object.assign(document.createElement('canvas'), { width: 768, height: 512 });
         canvas.getContext('2d').fillRect(0, 0, 768, 512);
         const image = canvas.toDataURL('image/png');
         // Three cards, so that the history shows three columns at 1440 and each card is as narrow as in use.
         const rows = [['A lighthouse at dusk', 'private'], ['A red bicycle', 'remote'], ['A quiet harbour', 'local']].map(([question, networkMode], i) => ({ id: `i${i}`, question, networkMode, answer: { data: { image } } }));
         window.electronAPI = { store: { get: async (key, fallback) => (key === 'imageInferences' ? rows : fallback), set: async () => true }, checkModel: async () => true, listModels: async () => [], onDownloadProgress: () => () => {}, removeDownloadProgress: () => {} };
-        const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+        const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const store = await (await fetch('/src/stores/web3.store.js')).text();
         const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
         const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
@@ -143,7 +144,7 @@ test('an image card shows its origin pill and its actions without one covering t
         const { default: View } = await import('/src/components/GenerativeImage.vue');
         View.components = { ...View.components, AccessRequirements: { render: () => null } };
         createApp({ render: () => h(View) }).use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#fixture');
-      });
+      }, await servedDepsVersion(url));
       await page.locator('.bz-origin-pill').nth(1).waitFor();
       await page.waitForTimeout(400);
       const cards = await page.evaluate(() => [...document.querySelectorAll('.history-item .question')].filter(card => card.querySelector('.bz-origin-pill')).map(card => {

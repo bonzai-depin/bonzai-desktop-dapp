@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { parse } from '@vue/compiler-sfc';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 test('currency basket keeps exact balances, isolated failures and usable layouts without financial actions', { skip: !url, timeout: 60000 }, async () => {
@@ -21,9 +22,9 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
     const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8');
     const { descriptor } = parse(appSource);
     await page.addStyleTag({ content: descriptor.styles.filter(style => !style.scoped).map(style => style.content).join('\n') });
-    await page.evaluate(async () => {
-      const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
-      const { ethers } = await import('/node_modules/.vite/deps/ethers.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { ethers } = await import(`/node_modules/.vite/deps/ethers.js?v=${servedDeps}`);
       const { CONFIG } = await import('/src/config/web3.config.js');
       const { web3Service } = await import('/src/services/web3.service.js');
       const { default: RewardsView } = await import('/src/components/RewardsView.vue');
@@ -88,7 +89,7 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
       web3Service.state = reactive({ ...web3Service.state, walletAddress: wallet, currentChainId: Number(CONFIG.basketRewards.chainId) });
       window.basketWeb3 = web3Service;
       createApp({ render: () => h(RewardsView) }).use(createI18nPlugin()).mount('#basket-test');
-    });
+    }, await servedDepsVersion(url));
     const modal = page.locator('.rewards-view');
     assert.equal(await page.getByRole('dialog').count(), 0, 'rewards is a page, not a dialog');
     await modal.waitFor();

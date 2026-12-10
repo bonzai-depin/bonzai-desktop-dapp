@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test(
@@ -30,9 +31,9 @@ test(
       await page.setContent(
         '<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>',
       );
-      await page.evaluate(async () => {
+      await page.evaluate(async (servedDeps) => {
         const { createApp, h } =
-          await import("/node_modules/.vite/deps/vue.js");
+          await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { default: Component } =
           await import("/src/components/company/CompanyTeamExchanges.vue");
         const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
@@ -116,7 +117,7 @@ test(
         window.__app = createApp({ render: () => h(Component, { teams }) });
         window.__app.use(createI18nPlugin());
         window.__app.mount("#app");
-      });
+      }, await servedDepsVersion(url));
       await page
         .getByRole("button", { name: "Nouvelle demande", exact: true })
         .click();
@@ -194,10 +195,10 @@ test(
         }
       }
       // The legacy activity feed must preserve the foreign sender in both card and detail.
-      await page.evaluate(async () => {
+      await page.evaluate(async (servedDeps) => {
         window.__app.unmount();
         const { createApp, h } =
-          await import("/node_modules/.vite/deps/vue.js");
+          await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { default: Feed } =
           await import("/src/components/company/CompanyLiveFeed.vue");
         const { createI18nPlugin } = await import("/src/i18n/index.js");
@@ -236,7 +237,7 @@ test(
         });
         window.__app.use(createI18nPlugin());
         window.__app.mount("#app");
-      });
+      }, await servedDepsVersion(url));
       await page.locator(".live-entry").waitFor();
       assert.match(
         await page.locator(".live-entry__role").textContent(),
@@ -247,14 +248,14 @@ test(
         await page.locator(".feed-detail__meta").textContent(),
         /Alex.*Achats Martin/,
       );
-      await page.evaluate(async()=>{
+      await page.evaluate(async(servedDeps)=>{
         window.__app.unmount();
-        const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+        const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const {default:Wizard}=await import('/src/components/company/CompanyIntakeWizard.vue');
         const {i18n,createI18nPlugin}=await import('/src/i18n/index.js');
         i18n.setLocale('fr');
         window.__app=createApp({render:()=>h(Wizard)});window.__app.use(createI18nPlugin());window.__app.mount('#app');
-      });
+      }, await servedDepsVersion(url));
       await page.setViewportSize({width:1440,height:1000});
       await page.getByRole('heading',{name:'Créer un workflow intelligent',exact:true}).waitFor();
       const cards=page.locator('.workflow-card');

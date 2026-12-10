@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const meditation = { id: 'meditation-forge-v1.0.0', name: 'Meditation Forge', execution: { type: 'custom' }, inputs: { intention: { label: 'Intention' }, duration: { label: 'Minutes' } } };
 async function prepare(page) {
@@ -18,13 +19,13 @@ async function prepare(page) {
   await page.evaluate(catalog => { window.fixture = { catalog: [catalog], navigation: [] }; window.electronAPI = { store: { get: async () => [] }, db: { issues: { onChanged: () => () => {} } } }; }, meditation);
 }
 async function mount(page, name, props = {}) {
-  await page.evaluate(async ({ name, props }) => {
-    const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async ([{ name, props }, servedDeps]) => {
+    const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { default: View } = await import(`/src/components/company/${name}.vue`);
     const { createI18nPlugin } = await import('/src/i18n/index.js');
     window.fixture.app = createApp(View, { ...props, onDone: id => fixture.created = id, onTemplates: id => fixture.navigation.push(id || 'all') }).use(createI18nPlugin());
     fixture.app.mount('#app');
-  }, { name, props });
+  }, [{ name, props }, await servedDepsVersion(url)]);
 }
 test('personal workflow setup needs no business identity and keeps the promised outputs visible', { skip: !url, timeout: 45000 }, async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -42,7 +43,7 @@ test('personal workflow setup needs no business identity and keeps the promised 
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: '/tmp/bonzai-personal-workflow-setup.png', fullPage: true });
     for (const locale of ['fr', 'es', 'ja', 'ko', 'zh', 'ru', 'en']) {
-      await page.evaluate(async locale => { const { i18n } = await import('/src/i18n/index.js'); i18n.setLocale(locale); await (await import('/node_modules/.vite/deps/vue.js')).nextTick(); await document.fonts.ready; }, locale);
+      await page.evaluate(async ([locale, servedDeps]) => { const { i18n } = await import('/src/i18n/index.js'); i18n.setLocale(locale); await (await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`)).nextTick(); await document.fonts.ready; }, [locale, await servedDepsVersion(url)]);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${locale} must fit at 390px`);
       const footer = await page.locator('.wiz__actions').boundingBox();
       const button = await page.locator('.wiz__actions-right .bz-btn').boundingBox();

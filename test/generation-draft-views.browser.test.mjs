@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('every generation view exposes a working draft controller', {skip:!url,timeout:90000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -13,10 +14,10 @@ test('every generation view exposes a working draft controller', {skip:!url,time
    });
    await page.goto(new URL('/src/assets/tokens.css',url).href);
    await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="fixture"></div>');
-   const result=await page.evaluate(async name=>{
+   const result=await page.evaluate(async ([name, servedDeps])=>{
     window.electronAPI={store:{get:async(_k,fallback)=>fallback,set:async()=>true},checkModel:async()=>false};
-    const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
-    const {createPinia}=await import('/node_modules/.vite/deps/pinia.js');
+    const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+    const {createPinia}=await import(`/node_modules/.vite/deps/pinia.js?v=${servedDeps}`);
     const {createI18nPlugin}=await import('/src/i18n/index.js');
     const {default:View}=await import(`/src/components/${name}.vue`);
     View.components={...View.components,AccessRequirements:{render:()=>null}};
@@ -26,7 +27,7 @@ test('every generation view exposes a working draft controller', {skip:!url,time
     app.use(createPinia()).use(createI18nPlugin()).mount('#fixture');
     await new Promise(resolve=>setTimeout(resolve,100));
     return {failure,buttons:[...document.querySelectorAll('button')].map(b=>b.textContent.trim())};
-   },name);
+   },[name, await servedDepsVersion(url)]);
    assert.equal(result.failure,null,`${name}: ${result.failure}`);
    assert.ok(result.buttons.some(x=>x.includes('Save draft')),name);
    await page.getByRole('button',{name:'Save draft',exact:true}).first().click();

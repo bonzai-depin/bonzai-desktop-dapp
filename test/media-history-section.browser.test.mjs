@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // The owner found the media views too cluttered: Audio and Video kept their history inside the composer's card,
 // as frames inside a frame. History is its own section in every media view, --bz-space-7 under the composer,
@@ -30,9 +31,9 @@ for (const view of VIEWS) test(`${view.name} keeps its history as its own sectio
       });
       await page.goto(new URL('/src/assets/tokens.css', url).href);
       await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/page-layout.css"><div id="fixture"></div>');
-      const failure = await page.evaluate(async ({ file, kind, rows }) => {
+      const failure = await page.evaluate(async ([{ file, kind, rows }, servedDeps]) => {
         window.electronAPI = { store: { get: async (key, fallback) => (key === `${kind}Inferences` ? rows : fallback), set: async () => true }, checkModel: async () => false, listModels: async () => [], onDownloadProgress: () => () => {}, removeDownloadProgress: () => {} };
-        const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+        const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const store = await (await fetch('/src/stores/web3.store.js')).text();
         const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
         const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
@@ -45,7 +46,7 @@ for (const view of VIEWS) test(`${view.name} keeps its history as its own sectio
         app.config.errorHandler = error => { failure ||= error.stack; };
         app.use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#fixture');
         return failure;
-      }, view);
+      }, [view, await servedDepsVersion(url)]);
       assert.equal(failure, null, failure);
       const history = page.locator(view.history);
       await history.locator('.history-item, .bz-image-card, li').first().waitFor();

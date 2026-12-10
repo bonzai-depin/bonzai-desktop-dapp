@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -12,8 +13,8 @@ async function mount(page, theme = "dark") {
   await page.route("**/*", (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/components/company/company-brief.css"></head><body style="margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg)"><div id="app"></div></body></html>`);
-  await page.evaluate(async () => {
-    const { createApp, h, ref } = await import("/node_modules/.vite/deps/vue.js");
+  await page.evaluate(async (servedDeps) => {
+    const { createApp, h, ref } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { default: Week } = await import("/src/components/company/CompanyMaintenanceWeek.vue");
     const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
     i18n.setLocale("fr");
@@ -30,7 +31,7 @@ async function mount(page, theme = "dark") {
     window.events = [];
     window.nextWeek = () => { proposal.value = weekOf(11, "S2"); };
     createApp({ render: () => h(Week, { proposal: proposal.value, onAccept: (v) => window.events.push(["accept", v.length]), onDecline: () => window.events.push(["decline"]) }) }).use(createI18nPlugin()).mount("#app");
-  });
+  }, await servedDepsVersion(url));
 }
 const filled = (page) => page.locator("button.bz-btn--primary:visible, button.bz-btn--destructive:visible").allInnerTexts();
 

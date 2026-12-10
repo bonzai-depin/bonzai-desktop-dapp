@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {buildVideoPlayer} from '../src/services/nftMediaPlayer.js';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('video advances and stops in the NFT preview and exported player, with cover cropping',{skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -16,11 +17,11 @@ test('video advances and stops in the NFT preview and exported player, with cove
   });
   await page.route('**/fixture.webm',route=>route.fulfill({status:200,contentType:'video/webm',body:Buffer.from(clip)}));
   await page.setContent('<div id="test"></div>');
-  await page.evaluate(async()=>{
-   const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');const source=await(await fetch('/src/stores/web3.store.js')).text();const {createPinia}=await import(source.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);const source=await(await fetch('/src/stores/web3.store.js')).text();const {createPinia}=await import(source.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
    const {default:Modal}=await import('/src/components/MintModal.vue');
    window.fixtureApp=createApp({render:()=>h(Modal,{visible:true,inferenceType:'video',inferenceId:'video-test',content:location.origin+'/fixture.webm',contentType:'video/webm',generation:{license:'mit'},prompt:'Video playback'})}).use(createPinia());window.fixtureApp.mount('#test');
-  });
+  }, await servedDepsVersion(url));
   await page.waitForFunction(()=>document.querySelector('video.inline-video')?.readyState>=2);
   await page.getByRole('button',{name:'Play preview',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('video.inline-video')?.currentTime>.15);

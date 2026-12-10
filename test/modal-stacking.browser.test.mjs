@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test('nested dialogs stay clickable above their parents and restore focus in opening order', {skip:!url,timeout:90000}, async()=>{
@@ -9,8 +10,8 @@ test('nested dialogs stay clickable above their parents and restore focus in ope
   const page=await browser.newPage();
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<div id="app"></div>');
-  await page.evaluate(async()=>{
-   const {createApp,h,ref,Teleport}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h,ref,Teleport}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const {useModalAccessibility,suspendModalAccessibility}=await import('/src/composables/useModalAccessibility.js');
    window.suspendDialogs=suspendModalAccessibility;
    const Dialog={props:['level','close'],setup(props){
@@ -27,7 +28,7 @@ test('nested dialogs stay clickable above their parents and restore focus in ope
    }};
    window.testApp=createApp({setup(){const open=ref(false);return()=>[h('button',{onClick:()=>open.value=true},'Start'),open.value?h(Dialog,{level:0,close:()=>open.value=false}):null];}});
    window.testApp.mount('#app');
-  });
+  }, await servedDepsVersion(url));
   for(const width of [1100,390]){
    await page.setViewportSize({width,height:780});
    await page.getByRole('button',{name:'Start',exact:true}).click();

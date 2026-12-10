@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -12,14 +13,14 @@ test('company displays saved portraits and hires agents without workflow assignm
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:16px;box-sizing:border-box;background:var(--bz-canvas)}#company-test{max-width:1100px;margin:auto}</style></head><body><div id="company-test"></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.electronAPI = { systemInformation: async () => ({platform:'darwin',gpu:'Apple M1 Max',memBudget:22e9}), checkModel:async()=>true,
         store: { get: async () => [] }, db: { companions: { list: async () => [{
         id: 'custom-existing-companion', name: 'Maya Existing', isCustom: 1, description: 'A saved companion',
         image: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
         extraJson: JSON.stringify({ assignedWorkflowIds: ['video-captioning-v1.0.0', 'skill.notion_docs'] }),
       }] } } };
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: CompanyForm } = await import('/src/components/company/CompanyForm.vue');
       const componentSource = await (await fetch('/src/components/company/CompanyForm.vue')).text();
       const storeUrl = componentSource.match(/import companyStore from ["']([^"']+)/)[1];
@@ -33,7 +34,7 @@ test('company displays saved portraits and hires agents without workflow assignm
       companyStore.form = async cfg => { window.formedCompany = JSON.parse(JSON.stringify(cfg)); };
       window.companyFixture = createApp({ render: () => h(CompanyForm) }).use(createI18nPlugin());
       window.companyFixture.mount('#company-test');
-    });
+    }, await servedDepsVersion(url));
     const coordinator = page.locator('.role-row').filter({ hasText: 'Coordinator' }).first();
     const picker = coordinator.locator('.col-companion select');
     await picker.locator('option[value="custom-existing-companion"]').waitFor({ state: 'attached' });
@@ -56,9 +57,9 @@ test('company displays saved portraits and hires agents without workflow assignm
     assert.equal(formed.roles.CEO.grantedSkills, undefined, 'Hiring must not grant nonexistent connector skills');
     assert.ok(formed.roles.CEO.pipelines.includes('image') && formed.roles.CEO.pipelines.includes('fineTune'));
 
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.companyFixture.unmount();
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: CompanyDashboard } = await import('/src/components/company/CompanyDashboard.vue');
       const { default: companyStore } = await import('/src/stores/companyStore.js');
       const { makeCharter } = await import('/src/services/company/charter.js');
@@ -68,7 +69,7 @@ test('company displays saved portraits and hires agents without workflow assignm
       window.addEventListener('bonzai:run-agent-workflow', event => { window.openedWorkflow = event.detail; });
       window.companyFixture = createApp({ render: () => h(CompanyDashboard, { charter, state: companyStore.state, initialView: 'org' }) }).use(createI18nPlugin());
       window.companyFixture.mount('#company-test');
-    });
+    }, await servedDepsVersion(url));
     const card = page.locator('.org-card').filter({ hasText: 'Maya Existing' });
     await card.waitFor();
     await card.locator('.worker-model-control').click();
@@ -109,20 +110,20 @@ test('a roster read error does not block the company workspace from initializing
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><body><div id="company-test"></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.electronAPI = { store: { get: async () => { throw new Error('Roster unavailable'); } } };
       const componentSource = await (await fetch('/src/components/Company.vue')).text();
       const storeUrl = componentSource.match(/import companyStore from ["']([^"']+)/)[1];
       const { default: companyStore } = await import(storeUrl);
       companyStore.init = async () => { window.companyInitialized = true; };
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Company } = await import('/src/components/Company.vue');
       // This regression exercises roster recovery inside an already-open workspace.
       Company.components.CompanyWorkspaceAccess = { render() { return this.$slots.default?.(); } };
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       window.companyFixture = createApp({ render: () => h(Company) }).use(createI18nPlugin());
       window.companyFixture.mount('#company-test');
-    });
+    }, await servedDepsVersion(url));
     await page.waitForFunction(() => window.companyInitialized === true);
     await page.getByRole('alert').filter({ hasText: 'Roster unavailable' }).waitFor();
     assert.equal(await page.locator('.workflow-start').isVisible(), true);

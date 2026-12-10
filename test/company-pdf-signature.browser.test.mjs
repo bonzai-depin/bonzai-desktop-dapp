@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { PDFDocument } from "pdf-lib";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "a user draws and places a PO signature locally, preserving the source PDF",
@@ -32,10 +33,10 @@ test(
       await page.setContent(
         '<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:sans-serif}main{max-width:600px;margin:auto}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>',
       );
-      await page.evaluate(async (base64) => {
+      await page.evaluate(async ([base64, servedDeps]) => {
         window.electronAPI = { db: { blobs: { read: async () => base64 } } };
         const { createApp, h } =
-          await import("/node_modules/.vite/deps/vue.js");
+          await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { default: View } =
           await import("/src/components/company/CompanyPdfSignature.vue");
         const { createI18nPlugin } = await import("/src/i18n/index.js");
@@ -58,7 +59,7 @@ test(
         })
           .use(createI18nPlugin())
           .mount("#app");
-      }, base64);
+      }, [base64, await servedDepsVersion(url)]);
       await page.getByLabel("Place signature on the document").waitFor();
       assert.ok(
         await page

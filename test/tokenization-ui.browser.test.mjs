@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('model cards and tokenization steps remain readable across themes, widths and failure states',{skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -8,14 +9,14 @@ test('model cards and tokenization steps remain readable across themes, widths a
   const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><link rel="stylesheet" href="/src/assets/fields.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}#test{padding:32px;max-width:1100px;margin:auto;box-sizing:border-box}button{font:inherit}</style><div id="test"></div>`);
-  await page.evaluate(async()=>{
-   const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h,reactive}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const {default:Card}=await import('/src/components/training/TrainingArtifactCard.vue');
    const {default:Progress}=await import('/src/components/TokenizationProgress.vue');
    window.state=reactive({current:0,complete:false,failed:false});
    const steps=[{title:'Review',detail:'Check content, rights and costs'},{title:'Publish Files',detail:'Upload public content to IPFS'},{title:'Wallet & Confirmation',detail:'Approve and confirm onchain'},{title:'Complete',detail:'Save the token record'}];
    createApp({render:()=>h('div',[h(Card,{model:{method:'nuclear',quantization:'Q4_K_M'},name:'Qwen3.5-0.8B',date:'Oct 20, 03:56',artifact:{operation:'abliteration',contentLabel:'Text',formatLabel:'Checkpoint'}},{actions:()=>[h('button',{class:'bz-btn bz-btn--primary'},'Tokenize'),h('button',{class:'bz-btn'},'Export')],default:()=>h('details',[h('summary','Model Details & Publishing'),h('p','qwen3_5_0_8b-abliterated-q4_k_m.gguf')])}),h(Progress,{steps,...state})])}).mount('#test');
-  });
+  }, await servedDepsVersion(url));
   for(const theme of ['default','mistral'])for(const width of [1200,390]){
    await page.setViewportSize({width,height:800});await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
    await page.evaluate(()=>document.fonts.ready);
@@ -35,15 +36,15 @@ test('tokenization modal previews the complete process before wallet connection'
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><link rel="stylesheet" href="/src/assets/fields.css"><div id="test"></div>');
-  await page.evaluate(async()=>{
-   const{createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const{createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const storeSource=await (await fetch('/src/stores/web3.store.js')).text();
    const piniaUrl=storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1];
    const{createPinia,setActivePinia}=await import(piniaUrl);
    const pinia=createPinia();setActivePinia(pinia);
    const{default:Modal}=await import('/src/components/MintModal.vue');
    window.previewVm=createApp({render:()=>h(Modal,{visible:true,inferenceType:'training',inferenceId:'preview-only',content:'{"model":"Qwen3.5-0.8B"}',contentType:'application/json',prompt:'Uncensored model: Qwen3.5-0.8B',generation:{license:'apache-2.0',model:'Qwen3.5-0.8B',type:'abliterated-model',artifactFormat:'Checkpoint',modality:'text'}})}).use(pinia).mount('#test');
-  });
+  }, await servedDepsVersion(url));
   await page.locator('[role="dialog"]').waitFor();
   await page.evaluate(async()=>{ const {installLegacyI18nBridge}=await import('/src/i18n/legacy.js');window.stopTranslation=installLegacyI18nBridge(document.body); });
   await page.locator('.token-artwork-preview img').waitFor();
@@ -114,8 +115,8 @@ test('audio cover plays inline and stop resets playback',{skip:!url,timeout:6000
  try {
   const page=await browser.newPage(); await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<div id="test"></div>');
-  await page.evaluate(async()=>{
-   const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const source=await(await fetch('/src/stores/web3.store.js')).text();
    const {createPinia}=await import(source.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
    const {default:Modal}=await import('/src/components/MintModal.vue');
@@ -123,7 +124,7 @@ test('audio cover plays inline and stop resets playback',{skip:!url,timeout:6000
    const str=(offset,value)=>[...value].forEach((c,i)=>d.setUint8(offset+i,c.charCodeAt(0)));
    str(0,'RIFF');d.setUint32(4,bytes.length-8,true);str(8,'WAVE');str(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,16000,true);d.setUint32(28,32000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);str(36,'data');d.setUint32(40,bytes.length-44,true);
    createApp({render:()=>h(Modal,{visible:true,inferenceType:'audio',inferenceId:'playback-fixture',content:bytes,contentType:'audio/wav',generation:{license:'mit'},prompt:'Playback fixture'})}).use(createPinia()).mount('#test');
-  });
+  }, await servedDepsVersion(url));
   await page.waitForFunction(()=>document.querySelector('audio')?.readyState>=1);
   await page.getByRole('button',{name:'Play preview',exact:true}).click();
   await page.getByRole('button',{name:'Stop preview',exact:true}).waitFor();

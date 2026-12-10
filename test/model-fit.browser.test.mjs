@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 // A model a team needs that does not fit this device is not a download: the team says so, with the
@@ -14,7 +15,7 @@ test('a too-large model is said with its smaller version, and only what fits is 
     await page.route('**/*', r => new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort());
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div class="bz-tab-shell company-tab company-screen"><main id="app"></main></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.fixture = { saves: [], downloads: [] };
       window.electronAPI = { localExecutionStatus: async () => ({ loaded: 1, loading: 0, activeRequests: 0, activityComplete: true, observedAt: Date.now() }), onModelChanged: () => () => {},
         store: { get: async () => null, set: async () => {} }, checkModel: async () => false,
@@ -27,7 +28,7 @@ test('a too-large model is said with its smaller version, and only what fits is 
       const { listAllLLMs } = await import('/src/skills/flagship.js');
       const large = listAllLLMs().find(model => model.baseKey === 'qwen3_5_122b_a10b' && model.tier === 'q4');
       window.fixture.large = large.key; window.fixture.largeName = large.name;
-      const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: View } = await import('/src/components/company/CompanyDashboard.vue');
       const { default: store } = await import('/src/stores/companyStore.js');
       const { makeCharter } = await import('/src/services/company/charter.js');
@@ -39,7 +40,7 @@ test('a too-large model is said with its smaller version, and only what fits is 
       store.update = async next => { window.fixture.saves.push(next); Object.assign(charter, next); };
       window.fixture.i18n = i18n;
       createApp({ render: () => h(View, { charter, state, initialView: 'org' }) }).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     const notice = page.getByRole('region', { name: 'Models too large for this device' });
     await notice.getByText(/does not fit this device\. Its smaller version does: [\d.]+ GB to download\./).waitFor();
     assert.equal(await notice.getByText(await page.evaluate(() => window.fixture.largeName)).count(), 0, 'no model name in the notice');
@@ -72,15 +73,15 @@ test('where the market is configured, the notice says a paid run on a given mode
     await page.route('**/*', r => new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort());
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body class="dark"><main id="app"></main></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       const { CONFIG } = await import('/src/config/web3.config.js');
       // Fixture addresses only: nothing is called on any network.
       CONFIG.contributionEconomy.jobEscrowAddress = `0x${'4'.repeat(40)}`; CONFIG.companionTokenFactory.contractAddress = `0x${'5'.repeat(40)}`;
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Fit } = await import('/src/components/company/CompanyModelFit.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js'); i18n.setLocale('en');
       createApp({ render: () => h(Fit, { items: [{ key: 'fixture-large', smaller: null }] }) }).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     const notice = page.getByRole('region', { name: 'Models too large for this device' });
     await notice.getByText('A model of this team does not fit this device, and no smaller version does.').waitFor();
     await notice.getByText('A paid run on a given model cannot be bought on the market: a job cannot name its model.').waitFor();

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 // A tab the row has no room for is in its "More" menu: one click further, never out of reach.
 async function openTab(page, nav, name) {
@@ -19,12 +20,12 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.continue():r.abort());
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><div class="bz-tab-shell company-tab company-screen"><main id="app"></main></div></body></html>');
-    await page.evaluate(async()=>{
+    await page.evaluate(async(servedDeps)=>{
       window.runtimeSnapshot={loaded:1,loading:0,activeRequests:1,activityComplete:true};
       window.electronAPI={localExecutionStatus:async()=>{if(window.runtimeFailure)throw new Error('unavailable');return {...window.runtimeSnapshot,observedAt:Date.now()};},onModelChanged:cb=>{window.runtimeChanged=cb;return ()=>{window.runtimeChanged=null;};},store:{get:async()=>[]},db:{team:{onChanged:()=>()=>{},brief:async(_id,method)=>method==='brief'?{generatedAt:Date.now(),since:Date.now()-3600000,seenAt:null,domains:['team'],empty:false,sections:{arrived:[],done:[],decide:[],unplaced:[],watch:[{code:'tasks_blocked',count:1,params:{},refs:[{type:'task',id:'quote',label:'Prepare the ventilation quote'}]}]}}:[]},companions:{list:async()=>[]},teams:{list:async()=>[],directory:async()=>[],onChanged:()=>()=>{}},issues:{answerQuestion:async(...args)=>{
         window.fixture.answers.push(args);if(window.fixture.fail)throw new Error('Storage unavailable');window.fixture.state.issues[0].execution.agent.status='running';window.fixture.state.issues[0].status='open';
       }}}};
-      const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
+      const {createApp,h,reactive}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const {default:View}=await import('/src/components/company/CompanyDashboard.vue');
       const {default:store}=await import('/src/stores/companyStore.js');
       const {makeCharter}=await import('/src/services/company/charter.js');
@@ -35,7 +36,7 @@ test('one labelled navigation, inline owner answers, and preserved team identity
       window.fixture={state,charter,answers:[],fail:true,i18n,saves:[]};store.refreshActive=async()=>{};
       store.update=async next=>{if(window.fixture.saveFailure)throw new Error('Mission storage unavailable');window.fixture.saves.push(next);Object.assign(charter,next);};
       createApp({render:()=>h(View,{charter,state,initialView:'overview'})}).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     const nav=page.getByRole('navigation',{name:'Team workspace'});
     await nav.waitFor();assert.equal(await page.locator('.company-workspace-nav').count(),0);
     // Eleven views and the company register, which every team of the device reads.

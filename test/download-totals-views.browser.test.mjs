@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // Every view that asks for a download says what it takes before it starts, and a download the server refuses for
 // lack of space (507) leaves the card saying so, with Download off, instead of a raw "Prefetch failed (507)".
@@ -63,10 +64,10 @@ async function mount(browser, name, width, theme, skill = null, props = {}) {
   });
   await page.goto(new URL('/src/assets/tokens.css', url).href);
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}</style><div id="fixture"></div>');
-  const failure = await page.evaluate(async ({ name, theme, skill, plain }) => {
+  const failure = await page.evaluate(async ([{ name, theme, skill, plain }, servedDeps]) => {
     document.documentElement.dataset.theme = theme;
     window.electronAPI = { store: { get: async (_k, fallback) => fallback, set: async () => true }, checkModel: async () => false, listModels: async () => [], onDownloadProgress: () => {}, removeDownloadProgress: () => {} };
-    const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+    const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     // The stores import Pinia by their own address: use the same instance.
     const store = await (await fetch('/src/stores/web3.store.js')).text();
     const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
@@ -82,7 +83,7 @@ async function mount(browser, name, width, theme, skill = null, props = {}) {
     app.config.errorHandler = error => { failure ||= error.stack; };
     app.use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#fixture');
     return failure;
-  }, { name, theme, skill, plain: props });
+  }, [{ name, theme, skill, plain: props }, await servedDepsVersion(url)]);
   assert.equal(failure, null, `${name}: ${failure}`);
   return page;
 }

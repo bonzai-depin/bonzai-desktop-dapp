@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('heartbeat and social studio expose bounded controls, review and errors without publishing', {skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -10,13 +11,13 @@ test('heartbeat and social studio expose bounded controls, review and errors wit
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="fixture"></div>');
  await page.route('**/src/services/social/content-pipeline.js*',r=>r.fulfill({contentType:'application/javascript',body:'export class ContentPipeline {async generateBaseContent(c,t,x){return {text:x.topic.title}} async _adaptAndPost(){window.publishCount=(window.publishCount||0)+1;throw new Error(\"Connection lost\")}}'}));
  await page.route('**/src/services/social/scheduler.js*',r=>r.fulfill({contentType:'application/javascript',body:'export const socialScheduler={getAdapter:()=>({isAuthenticated:async()=>true,adaptContent:x=>x})}'}));
- await page.evaluate(async()=>{
- const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
+ await page.evaluate(async(servedDeps)=>{
+ const {createApp,h,reactive}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
  const {default:Studio}=await import('/src/components/roleplay/HeartbeatStudio.vue');
  window.electronAPI={social:{getConnected:async()=>({}),oauthStart:async()=>({success:!!window.allowOAuth,error:'OAuth is not configured for this provider.'})}};
  window.state=reactive({config:{idleTimeout:5,messageInterval:15,maxMessages:12},active:false});
  createApp({render:()=>h(Studio,{companion:{id:'studio-test',name:'Jin'},config:window.state.config,active:window.state.active,inSession:true,'onUpdate:config':v=>window.state.config=v,onToggle:v=>window.state.active=v})}).mount('#fixture');
- });
+ }, await servedDepsVersion(url));
  await page.getByRole('button',{name:'Enable heartbeat'}).click();assert.equal(await page.getByLabel('Stop after').isDisabled(),true);
  await page.getByRole('button',{name:'Pause heartbeat'}).click();await page.getByLabel('Stop after').selectOption('3');assert.equal(await page.evaluate(()=>window.state.config.maxMessages),3);
  await page.getByRole('button',{name:'Social studio',exact:true}).click();await page.getByRole('button',{name:'Connect account'}).first().click();await page.getByRole('alert').filter({hasText:'OAuth is not configured'}).waitFor();

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 test('native task output previews require explicit review of the exact saved files', { skip: !url, timeout: 90000 }, async () => {
@@ -12,8 +13,8 @@ test('native task output previews require explicit review of the exact saved fil
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: View } = await import('/src/components/company/CompanyWorkflowContext.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       i18n.setLocale('en');
@@ -50,7 +51,7 @@ test('native task output previews require explicit review of the exact saved fil
       const capture = createWorkflowResultCapture({ taskContext: f, save: (...args) => window.electronAPI.db.issues.saveWorkflowResult(...args), onState: state => { f.saving = state.saving; f.error = state.error; }, onSaved: result => { f.savedResult = result; } });
       window.captureMeditation = async script => capture.capture(f.skillId, { title: 'A calm start', script, imageSrc: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jY9kAAAAASUVORK5CYII=' });
       createApp({ render: () => h(View, { skillId: f.skillId, taskContext: { companyId: f.companyId, issueId: f.issueId, skillId: f.skillId }, saving: f.saving, saveError: f.error, savedResult: f.savedResult, onRetrySave: capture.retry, onReviewed: issue => f.reviewed.push(issue) }) }).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     await page.getByText('Create the result below.', { exact: false }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Review results', exact: true }).count(), 0);
     assert.equal(await page.getByText('Attach result', { exact: true }).count(), 0);

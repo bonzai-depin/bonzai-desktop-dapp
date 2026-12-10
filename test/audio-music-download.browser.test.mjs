@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // Music needs two downloads: the lyrics writer (one model file) and the music pipeline's files. The owner saw two
 // cards with two filled Download buttons. One Download Required card lists both with their total; its Download
@@ -27,7 +28,7 @@ test('Music asks for all it needs on one card with one Download and one Cancel',
     });
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><div id="fixture"></div>');
-    const failure = await page.evaluate(async () => {
+    const failure = await page.evaluate(async (servedDeps) => {
       window.calls = { download: [], cancel: [] };
       window.electronAPI = {
         store: { get: async (_k, fallback) => fallback, set: async () => true }, checkModel: async () => false, listModels: async () => [],
@@ -36,7 +37,7 @@ test('Music asks for all it needs on one card with one Download and one Cancel',
         downloadModel: (address, filename) => new Promise((_resolve, reject) => { window.calls.download.push(filename); window.stopDownload = () => reject(new Error('Download cancelled')); }),
         cancelModelDownload: async (filename) => { window.calls.cancel.push(filename); window.stopDownload?.(); return true; },
       };
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const store = await (await fetch('/src/stores/web3.store.js')).text();
       const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
@@ -51,7 +52,7 @@ test('Music asks for all it needs on one card with one Download and one Cancel',
       window.audioView = app._instance.subTree.component.setupState;
       window.audioView.mode = 'music';
       return failure;
-    });
+    }, await servedDepsVersion(url));
     assert.equal(failure, null, failure);
 
     const card = page.locator('.bz-download-requirement');
@@ -104,9 +105,9 @@ test('each Music tour step is lit whole beside its card', { skip: !url, timeout:
       });
       await page.goto(new URL('/src/assets/tokens.css', url).href);
       await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/guide.css"><div id="fixture" style="height:100vh;overflow:auto"></div>');
-      const failure = await page.evaluate(async () => {
+      const failure = await page.evaluate(async (servedDeps) => {
         window.electronAPI = { store: { get: async (_k, fallback) => fallback, set: async () => true }, checkModel: async () => true, listModels: async () => [], onDownloadProgress: () => () => {}, removeDownloadProgress: () => {} };
-        const { createApp, h, nextTick } = await import('/node_modules/.vite/deps/vue.js');
+        const { createApp, h, nextTick } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const store = await (await fetch('/src/stores/web3.store.js')).text();
         const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
         const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
@@ -124,7 +125,7 @@ test('each Music tour step is lit whole beside its card', { skip: !url, timeout:
         const { appTour, tourLabels } = await import('/src/services/guide/tours.js');
         startTour(appTour('audio', i18n.t), { labels: tourLabels(i18n.t) });
         return failure;
-      });
+      }, await servedDepsVersion(url));
       assert.equal(failure, null, failure);
       const seen = [];
       for (;;) {

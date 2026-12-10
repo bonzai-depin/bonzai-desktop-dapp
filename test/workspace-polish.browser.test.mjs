@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('chat follows streaming at the bottom and lets users scroll away, across widths', {skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -8,12 +9,12 @@ test('chat follows streaming at the bottom and lets users scroll away, across wi
   const page=await browser.newPage();
   await page.goto(new URL('/src/assets/tokens.css',url).href);
   await page.setContent('<link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><div id="test" style="height:600px"></div>');
-  await page.evaluate(async()=>{
-   const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h,reactive}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const {default:Chat}=await import('/src/components/chat/ChatLayout.vue');
    window.state=reactive({messages:[{id:'1',role:'assistant',content:'Start\n'.repeat(100)}]});
    createApp({render:()=>h(Chat,{messages:state.messages},{input:()=>h('input')})}).mount('#test');
-  });
+  }, await servedDepsVersion(url));
   for(const width of [1280,420]){
    await page.setViewportSize({width,height:800});
    const stream=page.locator('.bz-chat__stream');
@@ -47,13 +48,13 @@ test('French guide translates every activity and translation never corrupts icon
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(new URL('/src/assets/tokens.css',url).href);
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><div id="guide"></div><span class="material-symbols-outlined" id="symbol">token</span>');
-  await page.evaluate(async()=>{
-   const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const {createI18nPlugin,i18n}=await import('/src/i18n/index.js');i18n.setLocale('fr');
    const {default:Guide}=await import('/src/components/ProtocolGuide.vue');
    createApp({render:()=>h(Guide)}).use(createI18nPlugin()).mount('#guide');
    const {installLegacyI18nBridge}=await import('/src/i18n/legacy.js');installLegacyI18nBridge(document.body);
-  });
+  }, await servedDepsVersion(url));
   await page.getByRole('heading',{name:'Guide Web3'}).waitFor();
   assert.equal(await page.locator('#symbol').textContent(),'token');
   await page.getByRole('button',{name:'Utiliser les Smart Workflows',exact:true}).click();

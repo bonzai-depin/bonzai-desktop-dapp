@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('companion and scenario carousels select immediately with pointer and keyboard', {skip: !url, timeout:60000}, async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -11,8 +12,8 @@ test('companion and scenario carousels select immediately with pointer and keybo
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}#test{max-width:1100px;margin:auto}</style><div id="test"></div>');
   await page.route('**/pipelines/plan', route => route.fulfill({json:{ok:false}}));
   await page.route('**/pipelines/prefetch', route => route.fulfill({json:{ok:true}}));
-  await page.evaluate(async()=>{
-   const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
    const piniaUrl = storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1];
    const {createPinia}=await import(piniaUrl);
@@ -22,7 +23,7 @@ test('companion and scenario carousels select immediately with pointer and keybo
    window.chosen=[];
    window.carouselApp=createApp({render:()=>h(Roleplay,{skill:roleplayCompanion,onCompanionSelected:c=>window.chosen.push(c.id)})}).use(createPinia()).use(createI18nPlugin());
    window.carouselApp.mount('#test');
-  });
+  }, await servedDepsVersion(url));
   const selector=page.getByRole('region',{name:'Companion selector'});
   await selector.waitFor();
   const portraits=selector.locator('.companion-selector__portrait');

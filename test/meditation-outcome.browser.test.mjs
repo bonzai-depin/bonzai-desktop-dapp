@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 test('Meditation produces measured complete narration, exports its exact script and recovers prior sessions explicitly', { skip: !url }, async () => {
@@ -13,7 +14,7 @@ test('Meditation produces measured complete narration, exports its exact script 
       <link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css">
       <style>*{box-sizing:border-box}body{margin:0;padding:16px;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style>
       </head><body><div id="app"></div></body></html>`);
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.fixture = { results: [], calls: [], writes: [], failAudio: false, imageMode: 'success', imagePng: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' };
       const old = { id: 'old-session', title: 'Earlier completed meditation', scenarioId: 'forest-calm', scenarioName: 'Forest Serenity', duration: 3, durationSeconds: 180, script: 'The complete earlier script.', audioSrc: 'data:audio/wav;base64,AAAA', imageSrc: 'data:image/png;base64,AAAA', createdAt: '2026-10-10T00:00:00Z' };
       window.electronAPI = {
@@ -32,12 +33,12 @@ test('Meditation produces measured complete narration, exports its exact script 
         if (String(input).includes('/audio/turbo')) { const body = JSON.parse(init.body); fixture.calls.push({ type: 'audio', body }); return new Response(JSON.stringify(fixture.failAudio ? { error: 'Fixture narration failure' } : { audio_base64: 'AAAA', duration_seconds: body.target_duration_seconds, narration_seconds: 100, caption_segments: [{ text: body.prompt, start: .4, end: 178.8 }] }), { status: fixture.failAudio ? 500 : 201 }); }
         return originalFetch(input, init);
       };
-      const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Meditation } = await import('/src/components/skills/MeditationForgeSkill.vue');
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       window.vm = createApp(Meditation, { companyTask: { companyId: 'meditation', issueId: 'task', llm: 'llm_assigned_worker_q4' }, onMeditationCreated: result => fixture.results.push(JSON.parse(JSON.stringify(result))) }).use(createI18nPlugin()).mount('#app');
       window.generationState = await import('/src/stores/generationStore.js');
-    });
+    }, await servedDepsVersion(url));
     await page.locator('.med-history').getByText('Forest Serenity', { exact: true }).click();
     assert.equal(await page.evaluate(() => fixture.results.length), 0, 'looking at history must not attach it');
     await page.getByRole('button', { name: 'Use this session for this task' }).click();

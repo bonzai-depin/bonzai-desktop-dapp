@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse, compileStyle } from '@vue/compiler-sfc';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -10,6 +11,7 @@ test('workflow production keeps one page scroll and reachable controls when an i
   const source = await readFile(new URL('../src/components/SmartAgent.vue', import.meta.url), 'utf8');
   const { descriptor } = parse(source);
   const runtimeCSS = descriptor.styles.map(style => compileStyle({ source: style.content, id: 'data-v-runtime-scroll', scoped: style.scoped }).code).join('\n');
+  const servedDeps = await servedDepsVersion(url);
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage();
@@ -19,7 +21,7 @@ test('workflow production keeps one page scroll and reachable controls when an i
     // Use the real nested chat layout and all SmartAgent styles, without loading
     // models or starting a generation in this isolated browser fixture.
     await page.route('**/src/components/SmartAgent.vue*', route => route.fulfill({ contentType: 'text/javascript', body: `
-      import { h } from '/node_modules/.vite/deps/vue.js';
+      import { h } from '/node_modules/.vite/deps/vue.js?v=${servedDeps}';
       import ChatLayout from '/src/components/chat/ChatLayout.vue';
       export default { __scopeId: 'data-v-runtime-scroll', props: ['companyWorkflowId'], render() {
         return h('div', {class:'bz-tab-shell bz-tab-shell--agent company-workflow-runtime'}, [h(ChatLayout, {class:'agent-command-center', messages:[],autoscroll:false}, {
@@ -39,9 +41,9 @@ test('workflow production keeps one page scroll and reachable controls when an i
       <style>*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--bz-canvas);color:var(--bz-fg)}.company-tab{height:100dvh;min-height:0;overflow:auto;padding:24px}.company-shell{min-height:100%;overflow:visible}.dash-body{height:auto;min-height:0;overflow:visible}</style>
       </head><body><div class="company-tab"><div class="company-shell"><div id="app" class="company-screen dash-body"></div></div></div></body></html>`);
     await page.addStyleTag({ content: runtimeCSS });
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.electronAPI = { store: { get: async () => [] }, db: { companions: { list: async () => [] } } };
-      const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { skillService } = await import('/src/services/skill.service.js');
       skillService.initializeSkills = async () => {};
       skillService.getAllSkills = () => [{ id: 'test-scenes', name: 'Scene production', description: 'Turn your source material into a reviewed scene package.', inputs: {} }];
@@ -59,7 +61,7 @@ test('workflow production keeps one page scroll and reachable controls when an i
       ], catalog: [{ id:'result-1', title:'Approved introduction', pipeline:'text', meta:{workflowId:'test-scenes'} }, { id:'unrelated',title:'Another workflow result',meta:{workflowId:'different-workflow'}}] });
       window.fixture = { state, navigation: [] };
       createApp({ render: () => h(View, { charter, state, initialView: 'studio', onOpenView: value => window.fixture.navigation.push(value) }) }).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     await page.getByRole('heading', { name: 'Scene production' }).waitFor();
     assert.deepEqual(await page.locator('.workflow-studio__counts dd').allTextContents(), ['1', '2', '1']);
     assert.equal(await page.locator('.workflow-studio__results li').count(), 1, 'Only results of this workflow are listed');
@@ -94,6 +96,7 @@ test('workflow production keeps one page scroll and reachable controls when an i
 });
 
 test('browsing the same team preserves an opened interactive runtime and its unsaved input', { skip: !url, timeout: 90000 }, async () => {
+  const servedDeps = await servedDepsVersion(url);
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -102,7 +105,7 @@ test('browsing the same team preserves an opened interactive runtime and its uns
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
     await page.route('**/src/components/SmartAgent.vue*', route => route.fulfill({ contentType: 'text/javascript', body: `
-      import {h,ref,onMounted,onUnmounted} from '/node_modules/.vite/deps/vue.js';
+      import {h,ref,onMounted,onUnmounted} from '/node_modules/.vite/deps/vue.js?v=${servedDeps}';
       export default {props:['companyWorkflowId'],setup(){
         const draft=ref('');onMounted(()=>window.runtimeMounts++);onUnmounted(()=>window.runtimeUnmounts++);
         return()=>h('label',{'data-testid':'interactive-runtime'},['Scene brief',h('input',{value:draft.value,onInput:e=>draft.value=e.target.value})]);
@@ -110,10 +113,10 @@ test('browsing the same team preserves an opened interactive runtime and its uns
     ` }));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.runtimeMounts = 0; window.runtimeUnmounts = 0;
       window.electronAPI = { store: { get: async () => [] }, checkModel: async () => true, localExecutionStatus: async () => ({ loaded: 0, loading: 0, activeRequests: 0, activityComplete: true, observedAt: Date.now() }), db: { companions: { list: async () => [] }, teams: { list: async () => [], directory: async () => [], onChanged: () => () => {} } } };
-      const {createApp,h,reactive} = await import('/node_modules/.vite/deps/vue.js');
+      const {createApp,h,reactive} = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const {skillService} = await import('/src/services/skill.service.js');
       skillService.initializeSkills=async()=>{};
       skillService.getAllSkills=()=>[{id:'retained-workflow',name:'Retained workflow',description:'Create a scene package.'}];
@@ -125,7 +128,7 @@ test('browsing the same team preserves an opened interactive runtime and its uns
       const charter=reactive(makeCharter({id:'retain-test',name:'Retained production',roles:{CEO:{companion:'maya'}},workspace:buildWorkspaceBlueprint({executionWorkflowId:'retained-workflow'})}));
       const state=reactive({...store.state,issues:[{id:'interactive-task',title:'Retained task',status:'blocked',assigneeRole:'CEO',execution:{steps:[{status:'requires_input',action:{workflowId:'retained-workflow',type:'runWorkflow'}}]}}],audit:[],goals:[],catalog:[],approvals:[]});
       createApp({render:()=>h(View,{charter,state,initialView:'issues'})}).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     const nav = page.getByRole('navigation', {name:'Team workspace'});
     await nav.waitFor();
     assert.equal(await page.locator('.workflow-studio').count(), 0, 'Production is lazy; other views do not initialize its runtime');

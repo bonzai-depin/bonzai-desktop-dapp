@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("refusing the week and replacing the owner's own text take a second step that names the act", { skip: !url, timeout: 90000 }, async () => {
@@ -15,8 +16,8 @@ test("refusing the week and replacing the owner's own text take a second step th
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -35,7 +36,7 @@ test("refusing the week and replacing the owner's own text take a second step th
       window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance", roles: ["CEO", "Technician"] }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const calls = () => page.evaluate(() => window.__calls.map((c) => c.slice(0, 2)));
     // The proposed week: its refusal button only opens the step that names it.
     await page.getByRole("button", { name: /intervention proposée pour la semaine du/ }).click();

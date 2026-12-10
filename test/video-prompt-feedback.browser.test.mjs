@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // A prompt made from the reference image can fail in the vision service. The view says so in the reader's language;
 // the service's own words stay in a tip the keyboard reaches, not in the sentence.
@@ -20,11 +21,11 @@ test('a failed prompt from the image is said in the catalog sentence, with the s
       });
       await page.goto(new URL('/src/assets/tokens.css', url).href);
       await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"><div id="fixture"></div>');
-      const failure = await page.evaluate(async (locale) => {
+      const failure = await page.evaluate(async ([locale, servedDeps]) => {
         window.electronAPI = { store: { get: async (_k, fallback) => fallback, set: async () => true }, checkModel: async () => false, listModels: async () => [],
           onDownloadProgress: () => {}, removeDownloadProgress: () => {},
           analyzeLocalImage: async () => { throw new Error("Error invoking remote method 'vision:analyze': Error: The vision service is busy with another image."); } };
-        const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+        const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const store = await (await fetch('/src/stores/web3.store.js')).text();
         const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
         const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
@@ -38,7 +39,7 @@ test('a failed prompt from the image is said in the catalog sentence, with the s
         app.config.errorHandler = error => { failure ||= error.stack; };
         app.use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#fixture');
         return failure;
-      }, locale);
+      }, [locale, await servedDepsVersion(url)]);
       assert.equal(failure, null, failure);
       await page.locator('.video-prompt-create').click();
       const status = page.locator('.video-prompt-feedback');

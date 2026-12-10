@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -17,7 +18,7 @@ async function mountWorkflowTeam(page, { holdCatalog = false } = {}) {
     <link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css">
     <style>*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style>
     </head><body><div id="app"></div></body></html>`);
-  await page.evaluate(async ({ holdCatalog }) => {
+  await page.evaluate(async ([{ holdCatalog }, servedDeps]) => {
     const fixture = window.workflowScopeFixture = { prohibitedCalls: [] };
     const workflowId = 'meditation-forge-v1.0.0', companyId = 'workflow-scope-fixture';
     const agents = [{ id: 'meditation-worker', name: 'Meditation worker', assignedWorkflowIds: [workflowId] }];
@@ -35,7 +36,7 @@ async function mountWorkflowTeam(page, { holdCatalog = false } = {}) {
       downloadModel: prohibited('downloadModel'), ensureModel: prohibited('ensureModel'),
       loadModel: prohibited('loadModel'), inferenceRequest: prohibited('inferenceRequest'),
     };
-    const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+    const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { skillService } = await import('/src/services/skill.service.js');
     fixture.availableSkill = { id: workflowId, name: 'Meditation Forge', description: 'Create a guided meditation.', inputs: {}, execution: { type: 'custom', entrypoint: 'MeditationForgeSkill' } };
     fixture.catalog = [fixture.availableSkill];
@@ -90,7 +91,7 @@ async function mountWorkflowTeam(page, { holdCatalog = false } = {}) {
     fixture.charter = charter; fixture.state = state;
     fixture.app = createApp({ render: () => h(View, { charter, state, initialView: 'studio' }) }).use(createI18nPlugin());
     fixture.app.mount('#app');
-  }, { holdCatalog });
+  }, [{ holdCatalog }, await servedDepsVersion(url)]);
   if (holdCatalog) await page.locator('.workflow-studio__loading').waitFor();
   else await page.locator('.workflow-studio__brief').getByRole('heading', { name: 'Meditation Forge', exact: true }).waitFor();
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -14,7 +15,7 @@ async function mountTeam(page) {
     <link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css">
     <style>*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style>
     </head><body><div id="app"></div></body></html>`);
-  await page.evaluate(async () => {
+  await page.evaluate(async (servedDeps) => {
     const fixture = window.teamDownloadFixture = {
       installed: new Set(), downloads: [], cancellations: [], progressListeners: new Set(), pending: new Map(),
       mode: 'hold', inferenceCalls: [],
@@ -46,7 +47,7 @@ async function mountTeam(page) {
     fixture.emitProgress = (filename, percent) => {
       for (const listener of fixture.progressListeners) listener({}, { filename, percent });
     };
-    const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+    const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
     const { skillService } = await import('/src/services/skill.service.js');
     skillService.initializeSkills = async () => {};
     skillService.getAllSkills = () => [{
@@ -78,7 +79,7 @@ async function mountTeam(page) {
     fixture.charter = charter; fixture.state = state;
     fixture.app = createApp({ render: () => h(View, { charter, state, initialView: 'studio' }) }).use(createI18nPlugin());
     fixture.app.mount('#app');
-  });
+  }, await servedDepsVersion(url));
   await page.locator('.company-model-requirements').waitFor();
   await page.locator('.workflow-studio__brief').getByRole('heading', { name: 'Meditation Forge', exact: true }).waitFor();
 }

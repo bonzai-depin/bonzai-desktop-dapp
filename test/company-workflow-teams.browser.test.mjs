@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 async function stubWorkflowCatalog(page) {
   // Route the module, including Vite's HMR query, rather than mutating a second
@@ -20,9 +21,9 @@ test('production view keeps worker, task and results usable at desktop and narro
   await stubWorkflowCatalog(page);
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div id="app" class="company-screen"></div></body></html>');
-  await page.evaluate(async()=>{
+  await page.evaluate(async(servedDeps)=>{
    window.electronAPI={store:{get:async()=>[]},db:{companions:{list:async()=>[]}}};
-   const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
+   const {createApp,h,reactive}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const {skillService}=await import('/src/services/skill.service.js');
    skillService.initializeSkills=async()=>{};skillService.getAllSkills=()=>[{id:'test-brief',name:'Research studio',description:'Prepare a source-backed research brief.',inputs:{topic:{type:'string',label:'Topic',required:true}}}];
    const {default:View}=await import('/src/components/company/CompanyWorkflowStudio.vue');
@@ -30,7 +31,7 @@ test('production view keeps worker, task and results usable at desktop and narro
    const charter=reactive({id:'test',name:'Research team',workspace:{executionWorkflowId:'test-brief'},roles:{CEO:{companion:'saved-agent'}}});
    window.fixture={charter,navigation:[]};
    createApp({render:()=>h(View,{charter,state:{issues:[]},onOpenView:view=>window.fixture.navigation.push(view)})}).use(createI18nPlugin()).mount('#app');
-  });
+  }, await servedDepsVersion(url));
   await page.getByRole('heading',{name:'Research studio'}).waitFor({timeout:5000}).catch(async error => { throw new Error(`${error.message}\n${await page.locator('body').innerText()}\n${errors.join('\n')}`); });
   for(const width of [1440,390]) {
    await page.setViewportSize({width,height:900});
@@ -61,9 +62,9 @@ test('workflow setup forms a production team without sample tasks or unrelated c
   });
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<div id="app"></div>');
-  await page.evaluate(async()=>{
+  await page.evaluate(async(servedDeps)=>{
    window.electronAPI={store:{get:async()=>[]}};
-   const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+   const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const {skillService}=await import('/src/services/skill.service.js');
    skillService.initializeSkills=async()=>{};skillService.getAllSkills=()=>[{id:'test-brief',name:'Research studio',description:'Research and source review.'},{id:'roleplay-companion-v1.0.0',name:'Roleplay'}];
    const {default:store}=await import('/src/stores/companyStore.js');
@@ -71,7 +72,7 @@ test('workflow setup forms a production team without sample tasks or unrelated c
    const {default:View}=await import('/src/components/company/CompanyIntakeWizard.vue');
    const {createI18nPlugin}=await import('/src/i18n/index.js');
    createApp({render:()=>h(View,{initialWorkflowId:'test-brief',onDone:id=>window.createdId=id})}).use(createI18nPlugin()).mount('#app');
-  });
+  }, await servedDepsVersion(url));
   await page.getByLabel('Workspace name (optional)',{exact:true}).fill('Research');
   assert.equal(await page.locator('.connector-section').count(),0);
   await page.getByRole('button',{name:'Next',exact:true}).click();

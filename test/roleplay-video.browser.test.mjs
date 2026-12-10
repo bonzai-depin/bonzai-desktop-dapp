@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('roleplay plays raw generated video, reloaded URLs and recovers from a failed load', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
@@ -8,7 +9,7 @@ test('roleplay plays raw generated video, reloaded URLs and recovers from a fail
     const page = await browser.newPage();
     await page.goto(url + '/src/assets/tokens.css');
     await page.setContent('<div id="video-fixture"></div>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 90;
       const ctx = canvas.getContext('2d');
       const stream = canvas.captureStream(10);
@@ -24,12 +25,12 @@ test('roleplay plays raw generated video, reloaded URLs and recovers from a fail
       recorder.stop(); await done; stream.getTracks().forEach(t => t.stop());
       const blob = new Blob(chunks, { type: 'video/webm' });
       const data = await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob); });
-      const { createApp, h, ref } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h, ref } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Player } = await import('/src/components/skills/RoleplayVideoPlayer.vue');
       window.testVideoData = data;
       window.testVideoSource = ref(data.split(',')[1]);
       createApp({ render: () => h(Player, { source: window.testVideoSource.value }) }).mount('#video-fixture');
-    });
+    }, await servedDepsVersion(url));
     const video = page.locator('#video-fixture video');
     await page.waitForFunction(() => document.querySelector('#video-fixture video')?.readyState >= 2);
     assert.equal(await video.getAttribute('controls'), '');

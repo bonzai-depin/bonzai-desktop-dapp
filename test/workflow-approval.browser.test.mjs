@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 async function prepare(page) {
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
@@ -11,14 +12,14 @@ test('a stale desktop bridge blocks new task generation before expensive work be
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage(); await prepare(page);
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.fixture = { writes: 0 };
       window.electronAPI = { db: { issues: { create: async () => { fixture.writes++; throw Error('Should not create'); } } } };
-      const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Task } = await import('/src/components/company/CompanyWorkflowTask.vue');
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       createApp(Task, { charter: { id: 'team', name: 'Meditation', roles: { CEO: { companion: 'guide' } } }, roleKey: 'CEO', skill: { id: 'meditation-forge-v1.0.0', name: 'Meditation Forge', execution: { type: 'custom' } } }).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     await page.getByRole('status').filter({ hasText: 'Task saving needs the updated desktop app.' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Start task', exact: true }).isDisabled(), true);
     assert.equal(await page.evaluate(() => fixture.writes), 0);
@@ -28,18 +29,18 @@ test('broker actions approve exact arguments once and cannot claim unenforced po
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 900 } }); page.setDefaultTimeout(7000); page.on('pageerror', error => console.error('BROKER FIXTURE:', error.message)); await prepare(page);
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.fixture = { calls: [], outputs: [] };
       window.electronAPI = { robinhood: {
         status: async () => ({ status: 'connected', tools: [{ name: 'place_order', classification: 'mutation', description: 'Place exactly the reviewed order' }] }),
         onState: () => () => {},
         callTool: async args => { fixture.calls.push(args); return { receipt: 'fixture-order-123' }; },
       } };
-      const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Council } = await import('/src/components/RobinhoodCouncil.vue');
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       createApp(Council, { onResultCreated: result => fixture.outputs.push(result) }).use(createI18nPlugin()).mount('#app');
-    });
+    }, await servedDepsVersion(url));
     const run = page.getByRole('button', { name: 'Confirm & run', exact: true });
     await run.waitFor();
     assert.equal(await run.isDisabled(), true);

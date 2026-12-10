@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('wallet connection UI and send/receive modules load before a connection is requested',{skip:!url,timeout:90000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -28,8 +29,8 @@ test('wallet SDK layer receives clicks above tokenization and restores dialog fo
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="test"></div>');
-  await page.evaluate(async()=>{
-   const{createApp,h}=await import('/node_modules/.vite/deps/vue.js');
+  await page.evaluate(async(servedDeps)=>{
+   const{createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
    const storeSource=await(await fetch('/src/stores/web3.store.js')).text();
    const{createPinia}=await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
    const{default:Mint}=await import('/src/components/MintModal.vue');
@@ -55,7 +56,7 @@ test('wallet SDK layer receives clicks above tokenization and restores dialog fo
    });
    const wallet=document.createElement('wallet-layer-check');wallet.classList.add('open');document.body.append(wallet);
    window.walletLayer=wallet;
-  });
+  }, await servedDepsVersion(url));
   await page.getByRole('button',{name:'Test wallet',exact:true}).click();
   assert.equal(await page.evaluate(()=>walletClicked),true);
   const layers=await page.evaluate(()=>({wallet:Number(getComputedStyle(walletLayer).zIndex),mint:Number(getComputedStyle(document.querySelector('.mint-modal-overlay')).zIndex)}));

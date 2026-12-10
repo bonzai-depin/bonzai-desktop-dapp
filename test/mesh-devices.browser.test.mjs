@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_UI_SHOTS;
 
@@ -11,7 +12,7 @@ test('first run links a nearby device with a code and recommends a larger pooled
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html data-theme="warm"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body><div id="fixture"></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       // A laptop that finds one unlinked BonzAI device on its network.
       const view = { ok: true, started: true, self: { peerId: 'self', name: 'Laptop', memBudget: 16 * 0.7e9, persistentIdentity: true }, devices: [], nearby: 1, invitation: null, settings: { sharing: true, pooling: 'auto', name: '' }, pool: { active: false, devices: [] }, pooledBudget: 16 * 0.7e9 };
       window.meshCalls = [];
@@ -35,13 +36,13 @@ test('first run links a nearby device with a code and recommends a larger pooled
         },
       };
       localStorage.removeItem('bonzai.preferredLlm');
-      const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Welcome } = await import('/src/components/FirstRunWelcome.vue');
       const { default: meshStore } = await import('/src/stores/meshStore.js');
       await meshStore.refresh();
       const app = createApp(Welcome, { onComplete: mode => { window.completed = mode; } });
       app.config.globalProperties.$ui = text => text; app.mount('#fixture');
-    });
+    }, await servedDepsVersion(url));
 
     // Alone, a 16 GB laptop gets the 9B model; the nearby device is announced but shares nothing.
     await page.getByText('Qwen3.5 9B', { exact: false }).first().waitFor();

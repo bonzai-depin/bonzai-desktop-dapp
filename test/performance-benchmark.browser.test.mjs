@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "benchmark workspace records, reviews and exports without unsolicited upload; fits small screens",
@@ -30,7 +31,7 @@ test(
         if (r.url().includes("api.pinata.cloud")) uploads++;
       });
       await page.goto(url);
-      await page.evaluate(async () => {
+      await page.evaluate(async (servedDeps) => {
         document.body.innerHTML = '<div id="benchmark-shell"><div class="test-activity">Activity</div><div id="benchmark-test"></div></div>';
         const shellStyle = document.createElement('style');
         shellStyle.textContent = 'html,body{height:100%;margin:0;overflow:hidden}#benchmark-shell{height:100%;display:flex;flex-direction:column;overflow:hidden}.test-activity{flex:0 0 54px}#benchmark-test{flex:1;min-height:0;overflow:hidden}';
@@ -124,11 +125,11 @@ test(
             },
           },
         };
-        const { createApp } = await import("/node_modules/.vite/deps/vue.js");
+        const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { default: View } =
           await import("/src/components/PerformanceBenchmark.vue");
         createApp(View).mount("#benchmark-test");
-      });
+      }, await servedDepsVersion(url));
       await page.getByRole('heading', { name: 'Performance Benchmark', exact: true }).waitFor();
       // The app shell clips overflow: the report itself must own scrolling.
       for (const width of [1440, 375]) {

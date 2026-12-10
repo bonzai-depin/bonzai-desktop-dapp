@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "Record flow exposes linked invoices, reviewed email/SMS and persistent reminder controls across themes",
@@ -25,9 +26,9 @@ test(
       await page.setContent(
         '<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;background:var(--bz-canvas)}#app{padding:24px;max-width:900px;margin:auto}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>',
       );
-      await page.evaluate(async () => {
+      await page.evaluate(async (servedDeps) => {
         const { createApp, h, ref } =
-          await import("/node_modules/.vite/deps/vue.js");
+          await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { default: View } =
           await import("/src/components/company/CompanyRecordFlow.vue");
         const { createI18nPlugin, i18n } = await import("/src/i18n/index.js");
@@ -119,7 +120,7 @@ test(
         })
           .use(createI18nPlugin())
           .mount("#app");
-      });
+      }, await servedDepsVersion(url));
       await page.getByRole("heading", { name: "Parts & invoices" }).waitFor();
       for (const locale of ["en", "fr"])
         for (const theme of ["default", "light"])

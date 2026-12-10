@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('fee controls keep currencies separate, require explicit actions, and fit narrow layouts',{skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -9,7 +10,7 @@ test('fee controls keep currencies separate, require explicit actions, and fit n
   await page.route('**/src/services/liquidityVault.service.js*',r=>r.fulfill({contentType:'application/javascript',body:`export async function getLiquidityVault(){if(window.failFees)throw new Error('RPC unavailable');return {address:'vault',positionId:1n,currencies:[{address:'0x0000000000000000000000000000000000000000',symbol:'ETH',amount:'0.003',rewardAmount:'0.001',claimable:3n,rewards:1n},{address:'0x0000000000000000000000000000000000000002',symbol:'LONG_MODEL_SYMBOL',amount:'30',rewardAmount:'0',claimable:30n,rewards:0n}]}};export async function transactLiquidityFees(args){window.feeActions.push(args);return '0xconfirmed';}`}));
   await page.route('**/src/services/web3.service.js*',r=>r.fulfill({contentType:'application/javascript',body:`export const web3Service={state:{walletAddress:'0x0000000000000000000000000000000000000001'},connectWallet:async()=>{}};`}));
   await page.goto(url+'/src/assets/tokens.css');await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body><main id="fee-test" style="padding:24px"></main></body></html>');
-  await page.evaluate(async()=>{window.feeActions=[];const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');const {default:Fees}=await import('/src/components/markets/LiquidityFees.vue');createApp({render:()=>h(Fees,{token:'0x0000000000000000000000000000000000000002',kind:'fine_tuned'})}).mount('#fee-test');});
+  await page.evaluate(async(servedDeps)=>{window.feeActions=[];const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);const {default:Fees}=await import('/src/components/markets/LiquidityFees.vue');createApp({render:()=>h(Fees,{token:'0x0000000000000000000000000000000000000002',kind:'fine_tuned'})}).mount('#fee-test');}, await servedDepsVersion(url));
   await page.getByRole('button',{name:'Collect pool fees'}).waitFor();assert.deepEqual(await page.evaluate(()=>window.feeActions),[]);
   await page.getByRole('button',{name:'Collect pool fees'}).click();await page.getByRole('link',{name:'View confirmed transaction ↗'}).waitFor();
   await page.getByRole('button',{name:'Claim my fees'}).nth(1).click();

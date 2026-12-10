@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("the maintenance team takes nothing to do before the model's reading is back, and an order the model reads is refused", { skip: !url, timeout: 90000 }, async () => {
@@ -15,8 +16,8 @@ test("the maintenance team takes nothing to do before the model's reading is bac
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -30,7 +31,7 @@ test("the maintenance team takes nothing to do before the model's reading is bac
       window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance", roles: ["CEO", "Technician"], createTask: async (task) => { created.push(task); } }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const field = page.getByLabel("Question ou consigne pour l’équipe"), give = page.getByRole("button", { name: "Confier à l’équipe", exact: true });
     const confirm = page.locator(".brief-command").getByRole("button", { name: "Confier", exact: true });
     // The model's answer, once the reading has been asked of it.
@@ -74,8 +75,8 @@ test("a failed reading of the maintenance team's instruction hands nothing over 
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -88,7 +89,7 @@ test("a failed reading of the maintenance team's instruction hands nothing over 
       window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance", roles: ["CEO", "Technician"], createTask: async (task) => { created.push(task); } }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const confirm = page.locator(".brief-command").getByRole("button", { name: "Confier", exact: true });
     await page.getByLabel("Question ou consigne pour l’équipe").fill("Prépare les visites du site nord");
     await page.getByRole("button", { name: "Confier à l’équipe", exact: true }).click();

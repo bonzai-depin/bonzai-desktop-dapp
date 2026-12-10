@@ -8,12 +8,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 
-const html = view => `<!doctype html><html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><div id="app"></div><script type="module">
-  const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+const html = (view, servedDeps) => `<!doctype html><html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><div id="app"></div><script type="module">
+  const { createApp } = await import('/node_modules/.vite/deps/vue.js?v=${servedDeps}');
   const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
   const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
   const { createI18nPlugin } = await import('/src/i18n/index.js');
@@ -39,7 +40,8 @@ async function open(browser, view = 'GenerativeImage', kind = 'image') {
   });
   await page.exposeBinding('__main', async (_source, method, key, value) => { if (method === 'get') return service.saved[key] ?? null; service.saved[key] = value; return true; });
   await page.addInitScript(() => { window.electronAPI = { store: { get: async (key, fallback) => (await window.__main('get', key)) ?? fallback, set: async (key, value) => window.__main('set', key, JSON.parse(JSON.stringify(value))), has: async key => (await window.__main('get', key)) != null } }; });
-  await page.route('**/media-task-history.html', route => route.fulfill({ contentType: 'text/html', body: html(view) }));
+  const servedDeps = await servedDepsVersion(url);
+  await page.route('**/media-task-history.html', route => route.fulfill({ contentType: 'text/html', body: html(view, servedDeps) }));
   // The view as it stands once its model is installed and the person may use it: `load` brings the page up, and the
   // readiness check it starts is waited for before the view is told it may generate.
   const settle = () => page.evaluate(() => { window.vm.hasAccess = true; window.vm.readiness.ok = true; window.vm.readiness.authRequired = false; });
@@ -154,7 +156,8 @@ test('a question the window was refreshed in the middle of answering is still in
         abortChatStream: async () => false };
       window.electronAPI = new Proxy(known, { get: (target, key) => (key in target ? target[key] : typeof key === 'string' && key.startsWith('on') ? () => () => {} : async () => null) });
     });
-    await page.route('**/media-task-history.html', route => route.fulfill({ contentType: 'text/html', body: html('GenerativeText') }));
+    const servedDeps = await servedDepsVersion(url);
+    await page.route('**/media-task-history.html', route => route.fulfill({ contentType: 'text/html', body: html('GenerativeText', servedDeps) }));
     await page.goto(`${url}/media-task-history.html`);
     await page.waitForFunction(() => window.vm?.sendMessage, null, { timeout: 60000 });
     await page.evaluate(() => { window.vm.hasAccess = true; window.vm.sendMessage('What is the tide today?'); });

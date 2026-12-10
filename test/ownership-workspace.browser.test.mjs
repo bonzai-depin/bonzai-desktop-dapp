@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { parse } from '@vue/compiler-sfc';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test('ownership explores real asset shapes, handles unavailable data and fits every theme; 3D resolves Inkling 2 Mini', { skip: !url, timeout: 90000 }, async () => {
@@ -12,12 +13,13 @@ test('ownership explores real asset shapes, handles unavailable data and fits ev
     page.setDefaultTimeout(8000);
     const errors = [], external = [], origin = new URL(url).origin;
     page.on('pageerror', error => errors.push(error.message));
+    const servedDeps = await servedDepsVersion(url);
     const mocks = {
-      '/src/stores/inferenceStore.js': `import { ref } from '/node_modules/.vite/deps/vue.js'; export const allInferences = ref([]); export async function initializeStore() { allInferences.value = window.ownershipFixture.empty ? [] : window.ownershipFixture.creations; }`,
+      '/src/stores/inferenceStore.js': `import { ref } from '/node_modules/.vite/deps/vue.js?v=${servedDeps}'; export const allInferences = ref([]); export async function initializeStore() { allInferences.value = window.ownershipFixture.empty ? [] : window.ownershipFixture.creations; }`,
       '/src/services/contribution.service.js': `export function loadContributionLedger() { return window.ownershipFixture.empty ? [] : [{ id: 'pack', fileName: 'Customer language contribution pack', recordCount: 128, dataOwnerCount: 1, dataOwnerWallets: ['0xabc'], royaltyBearing: 40 }]; }`,
       '/src/services/memory.service.js': `export const memoryService = { getUserMemory: async () => ({ rawSources: [1,2], atomicNotes: [1,2,3] }) };`,
-      '/src/services/bonzaiStaking.service.js': `import { reactive, ref } from '/node_modules/.vite/deps/vue.js'; export const bonzaiStakingService = { state: reactive({}), isConfigured: ref(false) };`,
-      '/src/composables/useBonzaiWeb3.js': `import { ref } from '/node_modules/.vite/deps/vue.js'; export function useBonzaiWeb3() { return { walletAddress: ref(''), connect: () => { window.ownershipFixture.connections++; } }; }`,
+      '/src/services/bonzaiStaking.service.js': `import { reactive, ref } from '/node_modules/.vite/deps/vue.js?v=${servedDeps}'; export const bonzaiStakingService = { state: reactive({}), isConfigured: ref(false) };`,
+      '/src/composables/useBonzaiWeb3.js': `import { ref } from '/node_modules/.vite/deps/vue.js?v=${servedDeps}'; export function useBonzaiWeb3() { return { walletAddress: ref(''), connect: () => { window.ownershipFixture.connections++; } }; }`,
     };
     await page.route('**/*', async route => {
       const request = new URL(route.request().url());
@@ -33,15 +35,15 @@ test('ownership explores real asset shapes, handles unavailable data and fits ev
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body><div id="ownership-test" style="height:100vh"></div></body></html>');
     const { descriptor } = parse(await readFile(new URL('../src/App.vue', import.meta.url), 'utf8'));
     await page.addStyleTag({ content: descriptor.styles.filter(style => !style.scoped).map(style => style.content).join('\n') });
-    await page.evaluate(async () => {
-      const { createApp } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const canvas = document.createElement('canvas'); canvas.width = 480; canvas.height = 320;
       const ctx = canvas.getContext('2d'), fill = ctx.createLinearGradient(0, 0, 480, 320); fill.addColorStop(0, '#432d82'); fill.addColorStop(1, '#cf947e'); ctx.fillStyle = fill; ctx.fillRect(0, 0, 480, 320); ctx.fillStyle = '#eadbce'; ctx.beginPath(); ctx.arc(330, 100, 48, 0, Math.PI * 2); ctx.fill();
       window.ownershipFixture = { empty: false, failed: false, connections: 0, creations: Array.from({ length: 10 }, (_, index) => ({ id: `creation-${index}`, type: index % 3 === 0 ? 'image' : 'text', question: index === 1 ? 'An exceptionally long original creation title that must wrap gracefully at any screen width' : ['Stillness in orbit', 'Ideas for tomorrow', 'A story worth keeping'][index % 3], image: canvas.toDataURL(), timestamp: Date.now() - index * 1000, nft: { tokenId: index, mintedAt: Date.now() - index * 1000, marketplaceUrl: 'https://opensea.io/assets/example', trainingMaterial: { eligible: index % 2 === 0, downstreamRevenue: { dataOwners: [{ wallet: '0xabc' }] } } } })) };
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       const { default: Ownership } = await import('/src/components/ContributionOwnershipDashboard.vue');
       createApp(Ownership).use(createI18nPlugin(i18n)).mount('#ownership-test');
-    });
+    }, await servedDepsVersion(url));
     await page.locator('.ownership__asset').first().waitFor();
     await page.waitForFunction(() => document.querySelector('.ownership__library').getAttribute('aria-busy') === 'false');
     assert.equal(await page.locator('.ownership__asset').count(), 9);

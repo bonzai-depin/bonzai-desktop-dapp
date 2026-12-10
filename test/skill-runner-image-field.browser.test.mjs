@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // A workflow's image field is one picker drawn by the app's own rules, the same with or without Bulma: the whole row
 // opens the chooser, the keyboard reaches it and shows focus on the row, and a chosen image is named and previewed.
@@ -22,10 +23,10 @@ test('a workflow image field is one picker that names and previews the chosen im
       });
       await page.goto(new URL('/src/assets/tokens.css', url).href);
       await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/guide.css"><div id="fixture"></div>');
-      const failure = await page.evaluate(async (theme) => {
+      const failure = await page.evaluate(async ([theme, servedDeps]) => {
         document.documentElement.dataset.theme = theme;
         window.electronAPI = { store: { get: async (_k, f) => f, set: async () => true }, checkModel: async () => true, listModels: async () => [], onDownloadProgress: () => {}, removeDownloadProgress: () => {} };
-        const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+        const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const store = await (await fetch('/src/stores/web3.store.js')).text();
         const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
         const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
@@ -39,7 +40,7 @@ test('a workflow image field is one picker that names and previews the chosen im
         app.config.errorHandler = error => { failure ||= error.stack; };
         app.use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#fixture');
         return failure;
-      }, theme);
+      }, [theme, await servedDepsVersion(url)]);
       assert.equal(failure, null, failure);
       const picker = page.locator('.bz-file-picker').first();
       await picker.waitFor();

@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { parse } from '@vue/compiler-sfc'
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL
 
 test('markets discover all issued asset types, isolate feed failures and route trades without wallet actions', { skip: !url, timeout: 90000 }, async () => {
@@ -27,8 +28,8 @@ test('markets discover all issued asset types, isolate feed failures and route t
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body><div id="markets-test" style="height:100vh"></div></body></html>')
     const { descriptor } = parse(await readFile(new URL('../src/App.vue', import.meta.url), 'utf8'))
     await page.addStyleTag({ content: descriptor.styles.filter(style => !style.scoped).map(style => style.content).join('\n') })
-    await page.evaluate(async () => {
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js')
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`)
       const { CONFIG } = await import('/src/config/web3.config.js')
       const companion = {}, models = {}
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js')
@@ -60,7 +61,7 @@ test('markets discover all issued asset types, isolate feed failures and route t
       i18n.setLocale('en')
       const { default: Markets } = await import('/src/components/Markets.vue')
       window.remountMarkets = () => { window.marketApp?.unmount(); window.marketApp = createApp({ render: () => h(Markets) }).use(createI18nPlugin()); window.marketApp.mount('#markets-test') }; window.remountMarkets()
-    })
+    }, await servedDepsVersion(url))
     const markets = page.locator('.markets')
     await page.locator('.markets__table tbody tr').nth(4).waitFor().catch(async error => { throw new Error(`${error.message}\n${await page.locator('body').innerText()}\n${JSON.stringify(errors)}`) })
     assert.equal(await page.locator('.markets__table tbody tr').count(), 5)

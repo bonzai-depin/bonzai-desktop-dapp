@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 async function mount(page, mixed = false) {
   const errors = []; page.setDefaultTimeout(12000); page.on('pageerror', e => errors.push(e.message));
@@ -11,7 +12,8 @@ async function mount(page, mixed = false) {
     window.hubFixture = { opened: [], briefs: [], ticks: [], refreshes: 0, browses: 0 };
     window.electronAPI = { store: { get: async () => [] }, db: { teams: { list: async () => [], directory: async () => [], onChanged: () => () => {} } } };
     const source = await (await fetch('/src/components/company/CompanyAllTeamsRoom.vue')).text();
-    const runtime = source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)?.[1] || '/node_modules/.vite/deps/vue.js';
+    // The view's own Vue: a second copy would mount it with reactivity it never sees.
+    const runtime = source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1];
     const storeUrl = source.match(/from ["']([^"']*\/stores\/companyStore\.js[^"']*)["']/)?.[1] || '/src/stores/companyStore.js';
     const localeUrl = source.match(/from ["']([^"']*\/i18n\/index\.js[^"']*)["']/)?.[1] || '/src/i18n/index.js';
     const { createApp, h, reactive } = await import(runtime);

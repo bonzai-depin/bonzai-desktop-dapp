@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -129,7 +130,7 @@ test('finishing the missing LLM download enables agent generation without leavin
     await page.route('**/downloads/list', route => route.fulfill({ json: { pipelines: [] } }));
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><div id="agent-download-test"></div></body></html>');
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.fixtureLLMReady = false;
       window.fixtureModelChecks = 0;
       window.electronAPI = {
@@ -147,8 +148,8 @@ test('finishing the missing LLM download enables agent generation without leavin
         getActiveDownloads: async () => [],
         store: { get: async (_key, fallback) => fallback, set: async () => true },
       };
-      const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
-      const { createPinia } = await import('/node_modules/.vite/deps/pinia.js');
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { createPinia } = await import(`/node_modules/.vite/deps/pinia.js?v=${servedDeps}`);
       const { default: SmartAgent } = await import('/src/components/SmartAgent.vue');
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       const source = await (await fetch('/src/components/SmartAgent.vue')).text();
@@ -158,7 +159,7 @@ test('finishing the missing LLM download enables agent generation without leavin
       await useSkillStore(pinia).initialize();
       window.downloadAgentFixture = createApp({ render: () => h(SmartAgent) }).use(pinia).use(createI18nPlugin());
       window.downloadAgentFixture.mount('#agent-download-test');
-    });
+    }, await servedDepsVersion(url));
     const creator = page.locator('.is-agent-management');
     await creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true }).fill('An art director for product campaigns.');
     const download = creator.getByRole('button', { name: 'Download', exact: true });

@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("a finding is proposed to the sales team by name, on one click, from the maintenance brief", { skip: !url, timeout: 90000 }, async () => {
@@ -15,8 +16,8 @@ test("a finding is proposed to the sales team by name, on one click, from the ma
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -35,7 +36,7 @@ test("a finding is proposed to the sales team by name, on one click, from the ma
       window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance" }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     // The line opens on the finding, in the technician’s words.
     await page.locator(".brief-line__head").filter({ hasText: /constat de technicien à chiffrer/ }).first().click();
     await page.getByText("Remplacer le compresseur, prévoir 4 h à deux").first().waitFor();
@@ -63,8 +64,8 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -90,7 +91,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
       window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance" }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     // The case is read back with its price.
     await page.locator(".brief-line__head").filter({ hasText: /constat proposé à l’équipe qui vend/ }).first().click();
     await page.getByText(/Chiffré 1[\s ]250,00[\s ]€ par Ventes Froid · le client n’a pas répondu/).waitFor();
@@ -130,8 +131,8 @@ test("a finding filed after the sold work came back is priced apart, here or in 
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html data-theme="default"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-text);font-family:"Fira Sans",sans-serif}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -150,7 +151,7 @@ test("a finding filed after the sold work came back is priced apart, here or in 
       window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance" }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     await page.locator(".brief-line__head").filter({ hasText: /constat de technicien à chiffrer/ }).first().click();
     const item = page.locator(".brief-item").filter({ hasText: "OI-2026-0042" });
     await item.getByText("Classé après que Ventes Froid a conclu son dossier, qui garde son prix").waitFor();

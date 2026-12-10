@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('outcome review requires evidence, keeps exact task identity and surfaces persistence errors', { skip: !url, timeout: 45000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
@@ -10,15 +11,15 @@ test('outcome review requires evidence, keeps exact task identity and surfaces p
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:var(--bz-canvas)"><div id="fixture"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h, ref } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, ref } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Review } = await import('/src/components/company/CompanyTaskReview.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       window.reviewFixture = { failed: true, calls: [], saved: false };
       window.electronAPI = { db: { issues: { reconcileExecution: async (...args) => { window.reviewFixture.calls.push(args); if (window.reviewFixture.failed) throw new Error('Fixture storage unavailable'); } } } };
       const issue = { id: 'fixture-task', title: 'Prepare the approved maintenance invoice', lastError: 'Execution was interrupted. Verify the saved receipt.', assigneeRole: 'BillingController', execution: { version: 1, steps: [{ id: 'invoice', status: 'unknown', action: { type: 'gmao.saveInvoice', workOrderId: 'fixture-work-order' }, output: { id: 'fixture-invoice', status: 'draft', totalCents: 21000 } }] } };
       createApp({ setup() { const open = ref(true); return () => open.value ? h(Review, { companyId: 'fixture-company', issue, onClose: () => open.value = false, onSaved: () => window.reviewFixture.saved = true }) : h('p', 'Review saved'); } }).use(createI18nPlugin(i18n)).mount('#fixture');
-    });
+    }, await servedDepsVersion(url));
     await page.getByRole('dialog').waitFor();
     assert.equal(await page.getByRole('combobox').first().inputValue(), 'invoice');
     assert.equal(await page.getByRole('button', { name: 'Save review' }).isDisabled(), true);
@@ -55,8 +56,8 @@ test('a received answer is shown before approval, and a failed one can only be s
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:var(--bz-canvas)"><div id="fixture"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h, ref } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, ref } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Review } = await import('/src/components/company/CompanyTaskReview.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       window.fixtureI18n = i18n;
@@ -73,7 +74,7 @@ test('a received answer is shown before approval, and a failed one can only be s
         { id: 'empty-step', status: 'requires_input', action: { ...worker, capability: 'image' }, output: { status: 'requires_input', contentIds: ['empty'], received: true, checks: ['Nothing came back: the answer is empty.'] } },
       ] } };
       createApp({ setup() { const open = ref(true); window.reopen = () => { open.value = false; setTimeout(() => open.value = true); }; return () => open.value ? h(Review, { companyId: 'fixture-company', issue, onClose: () => open.value = false, onSaved: () => window.reviewFixture.saved++ }) : h('p', 'Review closed'); } }).use(createI18nPlugin(i18n)).mount('#fixture');
-    });
+    }, await servedDepsVersion(url));
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('heading', { name: 'Review received result' }).waitFor();
     await dialog.getByText('The tender closes in three weeks').waitFor();
@@ -117,8 +118,8 @@ test('a paid result is contested at its escrow job, never sent back', { skip: !u
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
     await page.goto(new URL('/src/assets/tokens.css', url).href);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:var(--bz-canvas)"><div id="fixture"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h, ref } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, ref } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Review } = await import('/src/components/company/CompanyTaskReview.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       window.fixtureI18n = i18n;
@@ -133,7 +134,7 @@ test('a paid result is contested at its escrow job, never sent back', { skip: !u
         { id: 'paid-step', status: 'requires_input', action: worker, output: { status: 'requires_input', contentIds: ['clip'], received: true, checks: ['A file that came back is not the kind of work asked for.'] } },
       ] } };
       createApp({ setup() { const open = ref(true); window.reopen = () => { open.value = false; setTimeout(() => open.value = true); }; return () => open.value ? h(Review, { companyId: 'fixture-company', issue, onClose: () => open.value = false, onOpenJobs: (job) => window.reviewFixture.jobs.push(job) }) : h('p', 'Review closed'); } }).use(createI18nPlugin()).mount('#fixture');
-    });
+    }, await servedDepsVersion(url));
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('heading', { name: 'Review received result' }).waitFor();
     await dialog.getByText('raise a dispute on job 7 in Jobs & Payments', { exact: false }).waitFor();

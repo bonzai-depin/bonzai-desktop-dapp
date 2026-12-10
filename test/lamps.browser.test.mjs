@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 // Open ground on a misty night with no cloud to drift across the picture: one street lamp, and one light left in mid
@@ -27,7 +28,7 @@ async function open(browser, graphics) {
   await page.route('**/*', route => (new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body style="margin:0"><div id="app" style="height:700px"></div></body></html>');
-  await page.evaluate(async graphics => {
+  await page.evaluate(async ([graphics, servedDeps]) => {
     const source = await fetch('/src/components/ThreeViewer.vue').then(r => r.text()), runtime = source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1];
     const { createApp } = await import(runtime), { default: Viewer } = await import('/src/components/ThreeViewer.vue');
     window.normalize = (await import('/src/components/Generative3D.vue')).normalizeLLMCode;
@@ -35,7 +36,7 @@ async function open(browser, graphics) {
     window.wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     // How bright the frame is around each of several points of the level, as the person sees it (0 to 255).
     window.seenAt = async points => {
-      const v = window.viewer, { Vector3 } = await import('/node_modules/.vite/deps/three.js');
+      const v = window.viewer, { Vector3 } = await import(`/node_modules/.vite/deps/three.js?v=${servedDeps}`);
       const shot = v.captureSnapshot('frame', { quality: 'interactive', preserveView: true, maxEdge: 1100 });
       const picture = new Image(); picture.src = shot.dataUrl; await picture.decode();
       const canvas = document.createElement('canvas'); canvas.width = picture.naturalWidth; canvas.height = picture.naturalHeight;
@@ -48,7 +49,7 @@ async function open(browser, graphics) {
       }
       return values;
     };
-  }, graphics);
+  }, [graphics, await servedDepsVersion(url)]);
   await page.waitForFunction(() => window.viewer?.isReady, { timeout: 60000 });
   return page;
 }

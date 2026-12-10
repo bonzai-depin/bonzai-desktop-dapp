@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 const styles = ['fonts/fonts', 'tokens', 'themes', 'buttons', 'fields', 'notices'].map(file => `<link rel="stylesheet" href="/src/assets/${file}.css">`).join('');
 
@@ -16,15 +17,15 @@ test('each production wizard creates its dedicated specialist team without busin
     });
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent(`${styles}<div id="test"></div>`);
-    await page.evaluate(async()=>{
+    await page.evaluate(async(servedDeps)=>{
       window.savedTeams=[];
       window.electronAPI={store:{get:async(_key,fallback)=>fallback}};
-      const {createApp,h,ref}=await import('/node_modules/.vite/deps/vue.js');
+      const {createApp,h,ref}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const {createI18nPlugin}=await import('/src/i18n/index.js');
       const {default:Wizard}=await import('/src/components/company/CompanyIntakeWizard.vue');
       window.selectedWorkflow=ref('podcast-studio-v1.0.0');
       createApp({render:()=>h(Wizard,{key:selectedWorkflow.value,initialWorkflowId:selectedWorkflow.value})}).use(createI18nPlugin()).mount('#test');
-    });
+    }, await servedDepsVersion(url));
     const ids=['podcast-studio-v1.0.0','music-video-forge-v1.0.0','manga-to-anime-v1.0.0'];
     for (const [index,id] of ids.entries()) {
       await page.evaluate(id=>{selectedWorkflow.value=id;},id);
@@ -51,7 +52,7 @@ test('production forms preserve handoff inputs, order manga panels, and queue th
     await page.route(/http:\/\/(?:127\.0\.0\.1|localhost):65000\//, route => route.fulfill({ json: { ok: true } }));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent(`${styles}<style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style><div id="test"></div>`);
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.savedTasks = [];
       window.electronAPI = {
         checkModel: async () => true,
@@ -60,7 +61,7 @@ test('production forms preserve handoff inputs, order manga panels, and queue th
         companyRuntime: { invoke: async () => {} },
         db: { issues: { create: async (companyId, value) => { savedTasks.push({companyId, ...value}); return { id:'new-task', ...value }; } }, audit: { append: async () => ({ id: 'audit' }) } },
       };
-      const { createApp, h, shallowRef } = await import('/node_modules/.vite/deps/vue.js');
+      const { createApp, h, shallowRef } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       const skills = await import('/src/skills/mediaProduction.js');
       const { default: Modal } = await import('/src/components/company/CompanyWorkflowTask.vue');
@@ -70,7 +71,7 @@ test('production forms preserve handoff inputs, order manga panels, and queue th
         charter:{id:'studio',name:'Creative Studio',roles:{CEO:{companion:'james'}}},
         initialInputs:{brief:'An entire answer worth turning into a finished episode.', soundtrack:selectedSkill.value.id === skills.musicVideoForge.id ? '/tmp/original-song.wav' : undefined},
       }) }).use(createI18nPlugin()).mount('#test');
-    });
+    }, await servedDepsVersion(url));
     for (const skillName of ['podcastStudio','musicVideoForge','mangaToAnime']) {
       await page.evaluate(name => { selectedSkill.value = skills[name]; }, skillName);
       await page.getByRole('heading',{ name: skillName === 'podcastStudio' ? 'Podcast Studio' : skillName === 'musicVideoForge' ? 'Music Video Studio' : 'Anime Studio', exact:true }).waitFor();
@@ -112,8 +113,8 @@ test('failed production resumes via owner recovery while uncertain outcomes requ
     const page = await browser.newPage();
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent(`${styles}<div id="test"></div>`);
-    await page.evaluate(async () => {
-      const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { createI18nPlugin } = await import('/src/i18n/index.js');
       const { default: Progress } = await import('/src/components/company/MediaProductionProgress.vue');
       window.task = reactive({id:'production-1',status:'blocked',assigneeRole:'CEO',execution:{steps:[{id:'step',status:'failed',action:{workflowId:'music-video-forge-v1.0.0'}}]}});
@@ -124,7 +125,7 @@ test('failed production resumes via owner recovery while uncertain outcomes requ
         companyRuntime:{invoke:async(...args)=>{calls.push(['runtime',...args]);}},
       };
       createApp({render:()=>h(Progress,{companyId:'team',workflowId:'music-video-forge-v1.0.0',tasks:[task]})}).use(createI18nPlugin()).mount('#test');
-    });
+    }, await servedDepsVersion(url));
     await page.getByRole('button',{name:'Resume production',exact:true}).click();
     assert.deepEqual((await page.evaluate(()=>calls))[0],['reopen','team','production-1']);
     await page.evaluate(()=>{task.execution.steps[0].status='unknown';});
@@ -141,8 +142,8 @@ test('a stage stopped for a file missing on this device says where to get it, un
     await page.goto(`${url}/src/assets/tokens.css`);
     const where = async (stopped, step = 'failed') => {
       await page.setContent(`${styles}<div id="test"></div>`);
-      await page.evaluate(async ({ stopped, step }) => {
-        const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+      await page.evaluate(async ([{ stopped, step }, servedDeps]) => {
+        const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { createI18nPlugin } = await import('/src/i18n/index.js');
         const { default: Progress } = await import('/src/components/company/MediaProductionProgress.vue');
         const task = reactive({ id: 'production-1', status: 'blocked', assigneeRole: 'CEO', execution: { steps: [{ id: 'step', status: step, action: { workflowId: 'music-video-forge-v1.0.0' } }] } });
@@ -152,7 +153,7 @@ test('a stage stopped for a file missing on this device says where to get it, un
           companyRuntime: { invoke: async () => {} },
         };
         createApp({ render: () => h(Progress, { companyId: 'team', workflowId: 'music-video-forge-v1.0.0', tasks: [task] }) }).use(createI18nPlugin()).mount('#test');
-      }, { stopped, step });
+      }, [{ stopped, step }, await servedDepsVersion(url)]);
       await page.locator('.production__headline').waitFor();
       return page.locator('.production__where').innerText();
     };
@@ -192,8 +193,8 @@ test('actual chat and music history expose working production handoffs', { skip:
     await page.route(/http:\/\/(?:127\.0\.0\.1|localhost):65000\//,r=>r.fulfill({json:{status:'ready',downloaded:false,models:[],pipelines:[],available:false}}));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent(`${styles}<div id="test"></div>`);
-    await page.evaluate(async()=>{
-      const {createApp,h,shallowRef}=await import('/node_modules/.vite/deps/vue.js');
+    await page.evaluate(async(servedDeps)=>{
+      const {createApp,h,shallowRef}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const storeSource=await(await fetch('/src/stores/web3.store.js')).text();
       const {createPinia}=await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
       const {createI18nPlugin}=await import('/src/i18n/index.js');
@@ -201,7 +202,7 @@ test('actual chat and music history expose working production handoffs', { skip:
       window.addEventListener('bonzai:run-agent-workflow',event=>handoffs.push(event.detail));
       window.view=shallowRef((await import('/src/components/GenerativeText.vue')).default);
       createApp({render:()=>h(view.value,{key:view.value.name,ref:vm=>window.currentView=vm})}).use(createPinia()).use(createI18nPlugin()).mount('#test');
-    });
+    }, await servedDepsVersion(url));
     await page.waitForFunction(()=>currentView?.currentModel);
     await page.evaluate(()=>{
       currentView.loadedModel={...currentView.currentModel};
@@ -234,7 +235,7 @@ test('chat answers have labeled actions and agent handoff saves the full answer 
     const errors=[]; page.on('pageerror',error=>errors.push(error.message));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent(`${styles}<style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}#test{padding:24px}</style><div id="test"></div>`);
-    await page.evaluate(async () => {
+    await page.evaluate(async (servedDeps) => {
       window.fullAnswer = 'The complete answer. '.repeat(200);
       window.calls=[];
       const teams=[{id:'team-a',name:'Podcast Team',status:'active',roles:{CEO:{companion:'james'}}},{id:'team-b',name:'Research Team',status:'active',roles:{'Producer:text':{companion:'aurore'}}}];
@@ -244,7 +245,7 @@ test('chat answers have labeled actions and agent handoff saves the full answer 
         issues:{create:async(companyId,input)=>{calls.push({companyId,input});return{id:'handoff',...input};}},
         audit:{append:async()=>({id:'audit'})},
       }};
-      const {createApp,h,ref}=await import('/node_modules/.vite/deps/vue.js');
+      const {createApp,h,ref}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const {createI18nPlugin}=await import('/src/i18n/index.js');
       const {default:Message}=await import('/src/components/chat/ChatMessage.vue');
       const {default:Modal}=await import('/src/components/company/SendToAgentModal.vue');
@@ -253,7 +254,7 @@ test('chat answers have labeled actions and agent handoff saves the full answer 
         h(Message,{role:'assistant',content:fullAnswer,mintable:true},{actions:()=>h('button',{class:'bz-btn',onClick:()=>showHandoff.value=true},'Send To Agent')}),
         showHandoff.value?h(Modal,{content:'&lt;think&gt;Hidden reasoning&lt;/think&gt;'+fullAnswer,sourceId:'answer-1',onClose:()=>showHandoff.value=false}):null,
       ])}).use(createI18nPlugin()).mount('#test');
-    });
+    }, await servedDepsVersion(url));
     assert.match(await page.getByRole('button',{name:'Tokenize answer',exact:true}).innerText(),/Tokenize/);
     await page.getByRole('button',{name:'Send To Agent',exact:true}).click();
     await page.getByRole('option',{name:/Aurore/}).waitFor({state:'attached'});
@@ -285,11 +286,11 @@ test('welcome offers every workflow demo and sends the selected template straigh
   await page.route('**/src/services/agentWorkflows.js*',route=>route.fulfill({contentType:'application/javascript',body:'import { flagshipSkills } from "/src/skills/flagship.js"; export async function getAvailableAgentWorkflows(){return flagshipSkills;}'}));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`${styles}<style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style><div id="test"></div>`);
-  await page.evaluate(async()=>{
+  await page.evaluate(async(servedDeps)=>{
    window.electronAPI={store:{get:async(_key,fallback)=>fallback}};
-   const {createApp,h}=await import('/node_modules/.vite/deps/vue.js');const {createI18nPlugin}=await import('/src/i18n/index.js');const {default:View}=await import('/src/components/company/CompanyWorkspaceAccess.vue');
+   const {createApp,h}=await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);const {createI18nPlugin}=await import('/src/i18n/index.js');const {default:View}=await import('/src/components/company/CompanyWorkspaceAccess.vue');
    createApp({render:()=>h(View,{'onChoose-template':id=>window.chosenTemplate=id})}).use(createI18nPlugin()).mount('#test');
-  });
+  }, await servedDepsVersion(url));
   const demo=page.getByRole('combobox',{name:'Demo workflow',exact:true});await demo.waitFor();
   assert.ok(await demo.locator('option').count()>25);
   assert.equal(await page.getByRole('heading',{name:'Try A Workflow',exact:true}).count(),1);

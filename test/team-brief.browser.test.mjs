@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("the sentence box shows what was understood, confirming files it, and a decision is the owner's click", { skip: !url, timeout: 90000 }, async () => {
@@ -14,8 +15,8 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       // The real readers, so the page shows what the product would understand.
@@ -38,7 +39,7 @@ test("the sentence box shows what was understood, confirming files it, and a dec
       window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const wrote = () => page.evaluate(() => window.__calls.filter((c) => !["brief", "rules", "autonomy", "corrections", "seen", "understand", "workFound"].includes(c.method)));
     await page.locator(".brief-line__head").first().waitFor();
     // The line agrees with its number and shows it once.
@@ -102,8 +103,8 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       // The real computation over records shaped as the purchasing repository keeps them.
@@ -127,7 +128,7 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
       window.__app = createApp({ render: () => h(Brief, { companyId: "buying", tasks: [], roles: ["CEO"], onOpenView: (view) => opened.push(view), onOpenRecord: (record) => opened.push(record) }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const head = page.locator(".brief-head, header").first();
     await page.getByText("2 commandes reçues en entier en 30 jours.").waitFor();
     // The standing is read at a glance: each figure is a count of the outcome under its own label, and
@@ -174,8 +175,8 @@ test("removing, forgetting and undoing take a second step that names the act, a 
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -204,7 +205,7 @@ test("removing, forgetting and undoing take a second step that names the act, a 
       window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const wrote = () => page.evaluate(() => window.__calls.filter((c) => !["brief", "rules", "autonomy", "corrections", "seen", "understand", "workFound"].includes(c.method)).map((c) => c.method));
     const standing = page.locator('[data-tour="overview-standing"]');
     await standing.waitFor();
@@ -269,8 +270,8 @@ test("a first-day brief leads with a decision that already waits", { skip: !url,
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><main id="app"></main></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -286,7 +287,7 @@ test("a first-day brief leads with a decision that already waits", { skip: !url,
       const app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
       app.use(createI18nPlugin());
       app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     await page.locator(".brief-head h3").getByText("1 décision vous attend.", { exact: true }).waitFor();
     assert.match(await page.locator(".brief-standing").innerText(), /^Aucun dossier client n’est encore suivi ici\./);
     // A waiting agent action reads as what it wants to do, in the owner's language, never as its kind in code.
@@ -311,8 +312,8 @@ test("a decision read without its customer asks for which customer before anythi
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
@@ -330,7 +331,7 @@ test("a decision read without its customer asks for which customer before anythi
       window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     await page.locator('[data-tour="overview-ask"] input').fill("Vu avec le voisin : il a signé le devis");
     await page.getByRole("button", { name: "Dire à l’équipe", exact: true }).click();
     const ask = page.locator(".brief-decision");
@@ -358,8 +359,8 @@ test("a follow-up of a customer with an open case is a day on that case, and wit
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       const { takeSentence } = await import("/src/shared/teamSentence.js");
@@ -384,7 +385,7 @@ test("a follow-up of a customer with an open case is a day on that case, and wit
       window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const ask = page.locator('[data-tour="overview-ask"] input');
     await ask.fill("Relancer Garage Martin vendredi");
     await page.getByRole("button", { name: "Dire à l’équipe", exact: true }).click();
@@ -421,8 +422,8 @@ test("a refusal read on one signal offers to take the words as a statement, and 
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       const { takeSentence } = await import("/src/shared/teamSentence.js");
@@ -439,7 +440,7 @@ test("a refusal read on one signal offers to take the words as a statement, and 
       window.__app = createApp({ render: () => h(Brief, { companyId: "team", tasks: [], roles: ["CEO"], createTask: async () => {} }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const ask = page.locator('[data-tour="overview-ask"] input'), say = page.getByRole("button", { name: "Dire à l’équipe", exact: true });
     const statement = page.getByRole("button", { name: "C’est un constat, pas un ordre", exact: true });
     await ask.fill("Dupont a signé, fais-le parvenir à Martin");
@@ -473,8 +474,8 @@ test("a failed reading is tried again and never replaced by the patterns, and a 
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       const { takeSentence } = await import("/src/shared/teamSentence.js");
@@ -501,7 +502,7 @@ test("a failed reading is tried again and never replaced by the patterns, and a 
       window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     const READING = JSON.stringify({ kind: "new_case", customer: "Dupont", decisions: [], case_type: "opportunity", offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null });
     const ask = page.locator('[data-tour="overview-ask"] input'), say = page.getByRole("button", { name: "Dire à l’équipe", exact: true });
     const understood = () => page.evaluate(() => window.__calls.filter((c) => c.method === "understand").length);
@@ -562,8 +563,8 @@ test("the sales view reads a new case's sentence with the brief's reader", { ski
     await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
-    await page.evaluate(async () => {
-      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Sales } = await import("/src/components/company/CompanySales.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       const { takeSentence } = await import("/src/shared/teamSentence.js");
@@ -580,7 +581,7 @@ test("the sales view reads a new case's sentence with the brief's reader", { ski
       window.__app = createApp({ render: () => h(Sales, { companyId: "sales-team" }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
-    });
+    }, await servedDepsVersion(url));
     await page.getByRole("button", { name: "Nouveau dossier client", exact: true }).click();
     await page.getByLabel("Le dossier en une phrase").fill("Dupont demande un devis pour une pompe");
     await page.getByRole("button", { name: "Lire", exact: true }).click();

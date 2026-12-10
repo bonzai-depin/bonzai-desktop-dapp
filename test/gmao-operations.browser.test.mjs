@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "maintenance cockpit, client scope, planning, dossier and approval forms work across themes and widths",
@@ -26,9 +27,9 @@ test(
       await page.setContent(
         '<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:28px;background:var(--bz-canvas);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}@media(max-width:700px){body{padding:16px}}</style></head><body><main id="app"></main></body></html>',
       );
-      await page.evaluate(async () => {
+      await page.evaluate(async (servedDeps) => {
         const { createApp, reactive, h } =
-          await import("/node_modules/.vite/deps/vue.js");
+          await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { default: Component } =
           await import("/src/components/company/CompanyGmao.vue");
         const {i18n,createI18nPlugin}=await import("/src/i18n/index.js");
@@ -226,7 +227,7 @@ test(
         createApp({ render: () => h(Component, { gmao: data, store }) }).use(createI18nPlugin()).mount(
           "#app",
         );
-      });
+      }, await servedDepsVersion(url));
       await page
         .getByRole("heading", { name: "Actions à traiter" })
         .waitFor().catch(async error => { await page.screenshot({path:"/tmp/bonzai-gmao-failure.png"}); throw new Error(error.message + " Rendered: " + await page.locator("body").innerText()); });

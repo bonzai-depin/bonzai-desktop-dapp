@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "file readers, background intake, mail replay and review UI",
@@ -21,12 +22,12 @@ test(
       await page.setContent(
         '<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}*{box-sizing:border-box}</style><div id="fixture"></div>',
       );
-      const parsing = await page.evaluate(async () => {
+      const parsing = await page.evaluate(async (servedDeps) => {
         const { extractIntakeFile } =
           await import("/src/services/company/intakeFiles.js");
         const { tableIntakeActions } =
           await import("/src/shared/intakeTables.js");
-        const XLSX = await import("/node_modules/.vite/deps/xlsx.js");
+        const XLSX = await import(`/node_modules/.vite/deps/xlsx.js?v=${servedDeps}`);
         const book = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(
           book,
@@ -97,7 +98,7 @@ test(
           actions: completed.actions.length,
           modelCalls,
         };
-      });
+      }, await servedDepsVersion(url));
       assert.deepEqual(parsing, {
         chunks: 101,
         records: 1010,
@@ -268,9 +269,9 @@ test(
       assert.equal(mail.unreadableAttachment.advanced, true);
       assert.equal(mail.disabledMailbox, true);
       assert.doesNotMatch(mail.html, /must not run/);
-      await page.evaluate(async () => {
+      await page.evaluate(async (servedDeps) => {
         const { createApp, h } =
-          await import("/node_modules/.vite/deps/vue.js");
+          await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
         const { default: Intake } =
           await import("/src/components/company/CompanyIntake.vue");
         // Use the same singleton as the component, including Vite's HMR timestamp.
@@ -339,7 +340,7 @@ test(
         createApp({ render: () => h(Intake, { companyId: "team" }) }).mount(
           "#fixture",
         );
-      });
+      }, await servedDepsVersion(url));
       await page.getByRole("button", { name: /Client import/ }).click();
       await page.getByRole("button", { name: "Review fields" }).click();
       await page
