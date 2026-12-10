@@ -1,5 +1,14 @@
 {
   "files": {
+    "src/components/AgentCreator.vue": {
+      "untipped": 2,
+      "titles": 1,
+      "unnamed": 0,
+      "uncatalogued": 37,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 71
+    },
     "src/components/AgentJobBoard.vue": {
       "untipped": 1,
       "titles": 0,
@@ -1234,13 +1243,13 @@
       "bulma": 0
     },
     "src/components/skills/RoleplayChat.vue": {
-      "untipped": 62,
-      "titles": 40,
+      "untipped": 60,
+      "titles": 39,
       "unnamed": 16,
-      "uncatalogued": 160,
+      "uncatalogued": 117,
       "dynamic": 0,
       "legacy": 6,
-      "bulma": 404
+      "bulma": 333
     },
     "src/components/skills/VideoCaptioningSkill.vue": {
       "untipped": 2,

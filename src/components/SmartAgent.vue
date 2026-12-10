@@ -134,6 +134,8 @@
                 />
                 <p v-if="!isCompanionDemo && modelAvailabilityChecked && desktopDownloadRequired" class="bz-meta" role="status">{{ $t('rcWorkflows.desktopModelRequired') }}</p>
               </template>
+              <!-- 03 / Launch: the third stage of agent creation, bound to RoleplayChat's creator -->
+              <template #launch="step"><AgentLaunchStep v-bind="step" /></template>
             </RoleplayChat>
           </div>
 
@@ -411,6 +413,7 @@ import { CONFIG } from "../config/web3.config.js";
 import SkillRunner from "./skills/SkillRunner.vue";
 import { cancelLocalDownloads } from '../services/downloadCancellation.js';
 import RoleplayChat from "./skills/RoleplayChat.vue";
+import AgentLaunchStep from "./AgentLaunchStep.vue";
 import SkillDownloader from "./skills/SkillDownloader.vue";
 import PolymarketSkill from "./skills/PolymarketSkill.vue";
 import DSLASkill from "./skills/DSLASkill.vue";
@@ -641,6 +644,7 @@ export default {
     VueMarkdown,
     SkillRunner,
     RoleplayChat,
+    AgentLaunchStep,
     SkillDownloader,
     PolymarketSkill,
     DSLASkill,

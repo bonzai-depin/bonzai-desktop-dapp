@@ -508,354 +508,11 @@
         <div v-if="managementOnly" class="agent-creation-requirements"><slot name="requirements" /></div>
 
         <!-- Custom Companion Generator -->
-        <div v-if="managementOnly || showCustomCompanion" class="custom-companion-form" :class="managementOnly ? 'agent-creation-layout' : 'mt-5 p-5'">
-          <div class="companion-creation-editor">
-          <header v-if="managementOnly" class="agent-creation-heading">
-            <span class="agent-stage-label">01 / CREATE</span>
-            <h2 class="fira-sans-condensed-black-italic">Give it a purpose</h2>
-            <p v-if="setupSlot" class="agent-slot-context">Agent #{{ setupSlot.tokenId }} · Generate → Saved automatically → Publish identity → Launch token</p>
-            <p>Start with a role. Generate its identity, portrait and personality.</p>
-          </header>
-          <div class="field">
-            <label v-if="managementOnly" class="agent-creation-label" for="agent-creation-prompt">Describe your agent</label>
-            <div class="control">
-              <textarea
-                v-model="customCompanionPrompt"
-                :id="managementOnly ? 'agent-creation-prompt' : undefined"
-                :disabled="isGenerating"
-                class="textarea is-large"
-                :placeholder="managementOnly ? 'A creative director who turns product ideas into thoughtful campaigns. Curious, precise, and warm.' : 'Describe your ideal companion...'"
-                :aria-label="managementOnly ? 'Describe your smart agent' : 'Describe your companion'"
-                :rows="managementOnly ? 4 : 3"
-              ></textarea>
-            </div>
-          </div>
-          <div class="buttons" :class="{ 'agent-creation-controls': managementOnly }">
-            <div class="agent-identity-control">
-            <label v-if="managementOnly" class="agent-creation-label" for="agent-creation-gender">Gender</label>
-            <div class="select is-medium mr-5">
-              <select v-model="customCompanionGender" :id="managementOnly ? 'agent-creation-gender' : undefined" aria-label="Agent gender" :disabled="isGenerating">
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-              </select>
-            </div>
-            </div>
-            <div class="agent-identity-control">
-            <label v-if="managementOnly" class="agent-creation-label" for="agent-creation-style">Personality</label>
-            <div class="select is-medium mr-5">
-              <select v-model="customCompanionStyle" :id="managementOnly ? 'agent-creation-style' : undefined" aria-label="Personality style" :disabled="isGenerating">
-                <option value="openness">Openness</option>
-                <option value="conscientiousness">Conscientiousness</option>
-                <option value="extraversion">Extraversion</option>
-                <option value="agreeableness">Agreeableness</option>
-                <option value="neuroticism">Neuroticism</option>
-              </select>
-            </div>
-            </div>
-            <div class="agent-generate-actions">
-            <!-- Generate button - gated by access level -->
-            <template v-if="hasAccess">
-              <button
-                class="bz-btn bz-btn--agent-cta is-medium mt-2 mr-5"
-                @click="generateCustomCompanion"
-                :disabled="!customCompanionPrompt.trim() || isGenerating || (managementOnly && !canGenerateCompanion)"
-                :title="managementOnly && !canGenerateCompanion ? 'Download the required models to generate your agent' : undefined"
-              >
-                <span
-                  v-if="isGenerating"
-                  class="material-symbols-outlined rotating mr-1"
-                >
-                  progress_activity
-                </span>
-                <span v-else class="material-symbols-outlined mr-1">
-                  magic_button
-                </span>
-                {{ isGenerating ? "Generating..." : "Generate" }}
-              </button>
-            </template>
-            <button
-              v-else
-              class="bz-btn bz-btn--agent-cta is-medium mt-2 mr-5 fira-sans-condensed-black-italic"
-              @click="openUnlockModal"
-            >
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 18px"
-              >
-                lock_open
-              </span>
-              UNLOCK LVL4
-              <span
-                v-for="icon in skillContentIcons"
-                :key="icon"
-                class="material-symbols-outlined ml-1"
-                style="font-size: 16px"
-              >
-                {{ icon }}
-              </span>
-            </button>
-            <button
-              v-if="!isGenerating && (!managementOnly || customCompanion || customCompanionPrompt)"
-              class="bz-btn bz-btn--ghost is-medium mt-2 skill-float-right"
-              @click="cancelCustomCompanion"
-            >
-              {{ managementOnly ? 'Reset' : 'Cancel' }}
-            </button>
-            </div>
-          </div>
-          <!-- Generation Error -->
-          <div v-if="generationError" class="bz-notice bz-notice--danger mt-4 mb-0">
-            <BzCloseButton size="sm" aria-label="Close" @click="generationError = null" />
-            <p class="is-size-7">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 14px; vertical-align: middle"
-              >
-                error
-              </span>
-              {{ generationError }}
-            </p>
-          </div>
-          <button v-if="agentCreation.pendingSave && agentCreation.status === 'failed'" class="bz-btn bz-btn--primary" @click="retryAgentCompletion">Retry completion</button>
-          <div v-if="managementOnly && managedCompanions.length" class="agent-saved-picker">
-            <label class="agent-creation-label" for="saved-smart-agents">Your saved agents</label>
-            <select id="saved-smart-agents" aria-label="Saved smart agents" :value="managementSavedCompanion?.id || ''" :disabled="isGenerating" @change="selectManagedCompanion($event.target.value)">
-              <option value="">New agent</option>
-              <option v-for="agent in managedCompanions" :key="agent.id" :value="agent.id">{{ agent.name }}</option>
-            </select>
-          </div>
-
-          </div>
-          <!-- The existing progressive preview is also the initial placeholder. -->
-          <div
-            v-if="managementOnly || customCompanion || isGenerating"
-            class="custom-companion-preview has-text-left"
-            :class="{ 'agent-preview-placeholder': managementOnly && !customCompanion, 'mt-4': !managementOnly }"
-            :aria-busy="isGenerating"
-          >
-            <span v-if="managementOnly" class="agent-stage-label">02 / PREVIEW</span>
-            <div v-if="managementOnly" class="agent-preview-heading">
-              <h3 class="companion-name fira-sans-condensed-black-italic" :aria-label="customCompanion?.name ? undefined : 'Agent name preview'">
-                <span class="material-symbols-outlined" aria-hidden="true">{{ customCompanion?.gender || 'person' }}</span>
-                <span v-if="customCompanion?.name" class="has-text-brand">{{ customCompanion.name }}</span>
-                <span v-else class="agent-placeholder-line agent-placeholder-line--name" aria-hidden="true"></span>
-              </h3>
-              <span class="agent-preview-state">{{ isGenerating ? 'Generating' : isSavingCompanion ? 'Saving…' : managementSavedCompanion ? 'Saved on this device' : 'Preview' }}</span>
-            </div>
-            <!-- Progress Status -->
-            <div
-              v-if="isGenerating && typingStatus"
-              class="generation-status mb-3"
-            >
-              <span
-                class="material-symbols-outlined rotating mr-2 has-text-white"
-                style="font-size: 16px; vertical-align: middle"
-              >
-                progress_activity
-              </span>
-              <span class="has-text-warning is-size-7">{{ typingStatus }}</span>
-            </div>
-
-            <div class="columns is-vcentered p-5">
-              <!-- Portrait image -->
-              <div class="column is-narrow">
-                <div class="custom-preview-portrait" :class="{ 'agent-portrait-preview': managementOnly }">
-                  <img
-                    v-if="customCompanion?.image"
-                    :src="getImageSrc(customCompanion.image)"
-                    :alt="customCompanion?.name || 'Companion'"
-                    class="companion-preview-img"
-                  />
-                  <div
-                    v-else
-                    class="no-portrait"
-                    :class="{
-                      'skeleton-pulse': isGenerating && !customCompanion?.name,
-                    }"
-                  >
-                    <span
-                      class="material-symbols-outlined"
-                      style="font-size: 64px; opacity: 0.3"
-                    >
-                      {{
-                        customCompanion
-                          ? getAvatarIcon(
-                              customCompanion.avatar,
-                              customCompanion.gender,
-                            )
-                          : "person"
-                      }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <!-- Info -->
-              <div class="column p-4">
-                <!-- Name -->
-                <h5 v-if="!managementOnly && (customCompanion?.name || isGenerating)" class="fira-sans-condensed-black-italic is-size-4">
-                  <span v-if="customCompanion?.name" class="has-text-brand">
-                    {{ customCompanion.name }}
-                  </span>
-                  <span
-                    v-else-if="isGenerating"
-                    class="skeleton-text"
-                    style="width: 150px; height: 28px"
-                  ></span>
-                </h5>
-
-                <!-- Description -->
-                <div class="agent-preview-bio" :class="{ 'mt-2': !managementOnly }">
-                  <p
-                    v-if="customCompanion?.shortBio || customCompanion?.description"
-                    class="is-size-6 has-text-grey-light"
-                  >
-                    {{ managementOnly ? (customCompanion.shortBio || customCompanion.description) : customCompanion.description }}
-                  </p>
-                  <div v-else-if="managementOnly" class="agent-placeholder-bio" aria-label="Agent biography preview">
-                    <span class="agent-placeholder-line" aria-hidden="true"></span>
-                    <span class="agent-placeholder-line" aria-hidden="true"></span>
-                    <span class="agent-placeholder-line" aria-hidden="true"></span>
-                  </div>
-                  <div v-else-if="isGenerating" class="skeleton-lines">
-                    <span
-                      class="skeleton-text"
-                      style="width: 100%; height: 16px"
-                    ></span>
-                    <span
-                      class="skeleton-text mt-1"
-                      style="width: 80%; height: 16px"
-                    ></span>
-                  </div>
-                </div>
-
-                <figure v-if="managementOnly" class="agent-preview-spending" :data-profile="previewSpendingHabits ? 'generated' : 'placeholder'">
-                  <figcaption>Spending profile</figcaption>
-                  <div class="spending-chart-container">
-                    <canvas ref="previewSpendingChart" width="320" height="320" role="img" :aria-label="previewSpendingHabits ? 'Agent spending profile' : 'Spending profile preview — generated interests will appear here'"></canvas>
-                  </div>
-                </figure>
-
-                <!-- Personality Tags -->
-                <div class="tags mt-3">
-                  <template v-if="customCompanion?.personality">
-                    <span
-                      v-for="(trait, idx) in customCompanion.personality
-                        .split(',')
-                        .slice(0, 5)"
-                      :key="idx"
-                      class="skill-chip skill-chip--warning is-small mr-1"
-                      style="text-transform: capitalize"
-                    >
-                      {{ trait.trim() }}
-                    </span>
-                    <span
-                      v-if="customCompanion.personality.split(',').length > 5"
-                      class="skill-chip is-small"
-                    >
-                      +{{ customCompanion.personality.split(",").length - 5 }}
-                      more
-                    </span>
-                  </template>
-                  <template v-else-if="managementOnly">
-                    <span v-for="index in 3" :key="index" class="agent-placeholder-line agent-placeholder-line--trait" aria-hidden="true"></span>
-                  </template>
-                  <template v-else-if="isGenerating">
-                    <span
-                      class="skeleton-text mr-1"
-                      style="width: 60px; height: 20px; border-radius: 4px"
-                    ></span>
-                    <span
-                      class="skeleton-text mr-1"
-                      style="width: 70px; height: 20px; border-radius: 4px"
-                    ></span>
-                    <span
-                      class="skeleton-text"
-                      style="width: 50px; height: 20px; border-radius: 4px"
-                    ></span>
-                  </template>
-                </div>
-
-                <!-- Appearance (collapsible) -->
-                <details v-if="customCompanion?.appearance" class="mt-3">
-                  <summary class="has-text-grey is-size-7 is-clickable">
-                    <span
-                      class="material-symbols-outlined mr-1"
-                      style="font-size: 14px; vertical-align: middle"
-                    >
-                      visibility
-                    </span>
-                    Appearance
-                  </summary>
-                  <p class="is-size-7 has-text-grey-light mt-1 pl-3">
-                    {{ customCompanion.appearance }}
-                  </p>
-                </details>
-
-                <!-- Background (collapsible) -->
-                <details v-if="customCompanion?.background" class="mt-2">
-                  <summary class="has-text-grey is-size-7 is-clickable">
-                    <span
-                      class="material-symbols-outlined mr-1"
-                      style="font-size: 14px; vertical-align: middle"
-                    >
-                      history_edu
-                    </span>
-                    Background
-                  </summary>
-                  <p class="is-size-7 has-text-grey-light mt-1 pl-3">
-                    {{ customCompanion.background }}
-                  </p>
-                </details>
-
-
-
-                <!-- Action Buttons (only when generation complete) -->
-                <div
-                  v-if="!isGenerating && customCompanion?.name"
-                  class="buttons mt-3"
-                >
-                  <button
-                    class="bz-btn bz-btn--agent-cta is-medium mr-3"
-                    v-if="!managementOnly"
-                    @click="useCustomCompanion"
-                  >
-                    <span class="material-symbols-outlined mr-2">check</span>
-                    Pick
-                  </button>
-                  <button
-                    class="bz-btn bz-btn--agent-cta is-medium"
-                    aria-label="Regenerate portrait"
-                    @click="regenerateCompanionImage(customCompanion)"
-                    :disabled="isRegeneratingImage"
-                  >
-                    <span
-                      v-if="
-                        isRegeneratingImage &&
-                        regeneratingId === customCompanion.id
-                      "
-                      class="material-symbols-outlined rotating mr-1"
-                    >
-                      progress_activity
-                    </span>
-                    <span v-else class="material-symbols-outlined mr-1">
-                      image
-                    </span>
-                    Regenerate portrait
-                  </button>
-                </div>
-
-              </div>
-            </div>
-          </div>
-          <AgentLaunchStep v-if="managementOnly"
-            :agent="managementSavedCompanion || setupSlot" :network="economyNetwork.name" :symbol="agentLaunchSymbol"
-            :attached="hasMintReference(managementSavedCompanion || setupSlot)" :owned="canIssueAgentToken(managementSavedCompanion)"
-            :ready="isCompanionMinted(managementSavedCompanion) && !agentNeedsPersonalization(managementSavedCompanion)"
-            :token="verifiedAgentToken(managementSavedCompanion)" :pending="managementSavedCompanion?.tokenLaunchStatus === 'pending'"
-            :configured="agentLaunchConfigured" :launching="isLaunchingToken" :generating="isGenerating || isSavingCompanion || !managementSavedCompanion"
-            :connected="!!walletAddress" :connect="connectWallet" :attach="attachGeneratedAgentSlot" :publish="publishAgentIdentity" :launch="launchCompanionToken"
-            :check="refreshTokenIssuance" :start-roleplay="startGeneratedRoleplay" />
-        </div>
+        <AgentCreator v-if="managementOnly || showCustomCompanion" :creator="agentCreator" :management-only="managementOnly"
+          :has-access="hasAccess" :skill-content-icons="skillContentIcons" :open-unlock-modal="openUnlockModal"
+          :get-image-src="getImageSrc" :get-avatar-icon="getAvatarIcon">
+          <template v-if="managementOnly" #launch><slot name="launch" v-bind="agentLaunchStep" /></template>
+        </AgentCreator>
       </div>
 
       <nav v-if="!managementOnly && selectedCompanion" class="roleplay-audience" aria-label="Augment your conversation">
@@ -2784,7 +2441,7 @@ import RoleplayMediaProgress from '../roleplay/RoleplayMediaProgress.vue';
 import RelationshipJourney from '../roleplay/RelationshipJourney.vue';
 import HeartbeatStudio from '../roleplay/HeartbeatStudio.vue';
 import { loadJourneys, importJourneys } from '../../services/roleplayJourney.js';
-import AgentLaunchStep from '../AgentLaunchStep.vue';
+import AgentCreator from '../AgentCreator.vue';
 import AgentTeamServices from '../chat/AgentTeamServices.vue';
 import PublicAgentSession from '../chat/PublicAgentSession.vue';
 import ChatWorkflowResult from '../chat/ChatWorkflowResult.vue';
@@ -2802,6 +2459,7 @@ import {
   onMounted,
   onUnmounted,
   toRaw,
+  toRef,
   watch,
 } from "vue";
 import {
@@ -2820,7 +2478,7 @@ import {
   isDefaultSpendingProfile,
 } from "../../skills/flagship.js";
 import { useSkillStore } from "../../stores/skillStore.js";
-import { agentCreation, beginAgentCreation, updateAgentCreation } from "../../stores/agentCreation.js";
+import { agentCreation } from "../../stores/agentCreation.js";
 import * as roleplayStore from "../../services/roleplayStore.service.js";
 import { themeService } from "../../services/theme.service.js";
 import { moltbookService } from "../../services/moltbook.service.js";
@@ -2830,12 +2488,13 @@ import { companionService, Gender } from "../../services/companion.service.js";
 import { CONFIG, ECONOMY_NETWORK_KEY } from "../../config/web3.config.js";
 import { getAvailableAgentWorkflows, normalizeAssignedWorkflowIds, getAgentWorkflowIds } from "../../services/agentWorkflows.js";
 import { io } from "socket.io-client";
-import { ethers } from "ethers";
 import { agentWalletService } from "../../services/agentWallet.service.js";
 import { walletProviderService } from "../../services/walletProvider.service.js";
 import { purchaseExecutorService } from "../../services/purchaseExecutor.service.js";
 import { sellerRegistryService } from "../../services/sellerRegistry.service.js";
 import { useBonzaiWeb3 } from "../../composables/useBonzaiWeb3.js";
+import { useAgentCreator } from "../../composables/useAgentCreator.js";
+import { useAgentLaunch } from "../../composables/useAgentLaunch.js";
 import { requestOpenLevelModal } from "../../services/level.service.js";
 import { hasMintReference } from "../../services/agentMintEligibility.js";
 import { companionTokenService } from "../../services/companionToken.service.js";
@@ -2887,7 +2546,7 @@ export default {
   name: "RoleplayChat",
   components: {
     RoleplayVideoPlayer, RoleplayMediaProgress, RelationshipJourney, HeartbeatStudio,
-    AgentLaunchStep, AgentTeamServices, PublicAgentSession, ChatWorkflowResult,
+    AgentCreator, AgentTeamServices, PublicAgentSession, ChatWorkflowResult,
     DownloadRequirement,
     BzCloseButton,
     BonzaiWaveform,
@@ -2908,7 +2567,6 @@ export default {
     refreshRemoteInference().catch(() => {});
     // Skill store for autonomous mode (global state)
     const skillStore = useSkillStore();
-    const economyNetwork = CONFIG.networks[ECONOMY_NETWORK_KEY];
     const availableWorkflows = ref([]);
     const sessionAudience = ref('local');
     const journeyPanel = ref(null);
@@ -2931,7 +2589,6 @@ export default {
     const rosterLoadError = ref("");
     const rosterLoading = ref(false);
     const companionsLoaded = ref(false);
-    const isSavingCompanion = ref(false);
     const loadAgentWorkflows = async () => {
       try {
         availableWorkflows.value = await getAvailableAgentWorkflows();
@@ -2984,19 +2641,10 @@ export default {
     // Setup state
     const selectedCompanion = ref(null);
     const selectedScenario = ref(null);
-    const showCustomCompanion = ref(props.managementOnly);
     const showCustomScenario = ref(false);
-    const customCompanionPrompt = ref("");
-    const customCompanionStyle = ref("openness");
-    const customCompanionGender = ref("female");
     const customScenarioPrompt = ref("");
     const customScenarioMood = ref("intimate");
-    const customCompanion = ref(null);
     const customScenario = ref(null);
-    const isGenerating = ref(false);
-    const generationError = ref(null);
-    const generationCancelled = ref(false);
-    let companionGenerationRevision = 0;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // KEYWORD CYCLING ANIMATION
@@ -3711,8 +3359,6 @@ export default {
     const deployingUPForCompanionId = ref(null); // Track UP deployment per companion
 
     // Companion Token Launch state
-    const isLaunchingToken = ref(false);
-    const launchingTokenCompanionId = ref(null);
     const tokenLaunchEthAmounts = ref({}); // { companionId: ethAmount }
     const tokenLaunchResult = ref(null); // { success, tokenAddress, pairAddress, error }
     const refreshingLaunchId = ref(null);
@@ -3807,16 +3453,6 @@ export default {
         console.error("[Roleplay] Failed to copy address:", e);
       }
     };
-
-    const verifiedMints = ref({});
-    const mintVerificationRetry = ref(0);
-    const mintReferenceKey = c => `${c?.chainId}:${c?.contractAddress?.toLowerCase()}:${c?.tokenId}`;
-    const agentNeedsPersonalization = c => Boolean(c?.needsSetup) || verifiedMints.value[mintReferenceKey(c)]?.ready === false;
-    const verifiedAgentToken = c => verifiedMints.value[mintReferenceKey(c)]?.tokenAddress || null;
-    const isCompanionMinted = c => Boolean(verifiedMints.value[mintReferenceKey(c)]);
-    const canIssueAgentToken = c => isCompanionMinted(c) && agentLaunchConfigured.value &&
-      c.contractAddress?.toLowerCase() === CONFIG.smartAgentIssuance.contractAddress.toLowerCase() &&
-      verifiedMints.value[mintReferenceKey(c)].owner.toLowerCase() === walletAddress.value?.toLowerCase();
 
     // Helper functions for minted badge display
     const getMintedBadgeClass = (companion) => {
@@ -4319,82 +3955,6 @@ export default {
     // ═══════════════════════════════════════════════════════════════════════════
     // COMPANION OPERATIONS (unified list)
     // ═══════════════════════════════════════════════════════════════════════════
-
-    // Save a generated custom companion to the store
-    const saveCustomCompanionToStore = async () => {
-      if (!customCompanion.value || isSavingCompanion.value || (props.managementOnly && !companionsLoaded.value)) throw new Error("Agent is not ready to save.");
-      const savedPreview = customCompanion.value;
-
-      // Final age validation safeguard
-      const ageValidation = validateCompanionAge(customCompanion.value);
-      if (!ageValidation.valid) {
-        alert(`Cannot save companion: ${ageValidation.reason}`);
-        return;
-      }
-
-      // Generate a unique ID if not present
-      const companionToSave = {
-        ...roleplayStore.serializeCompanionData(customCompanion.value),
-        id: customCompanion.value.id || `companion_${Date.now()}`,
-        createdAt: Date.now(),
-        isCustom: true,
-      };
-
-      // Sanitize age
-      sanitizeCompanionAge(companionToSave);
-
-      // Generate spending profile if missing or has default values
-      if (
-        !companionToSave.spendingHabits ||
-        isDefaultSpendingProfile(companionToSave.spendingHabits)
-      ) {
-        companionToSave.spendingHabits =
-          generateSpendingProfile(companionToSave);
-        console.log(
-          `[Roleplay] Generated spending profile for ${companionToSave.name}`,
-        );
-      }
-
-      // Generate firstName/familyName from name if missing
-      if (!companionToSave.firstName && companionToSave.name) {
-        const nameParts = companionToSave.name.trim().split(/\s+/);
-        companionToSave.firstName = nameParts[0];
-        if (nameParts.length > 1) {
-          companionToSave.familyName = nameParts.slice(1).join(" ");
-        }
-      }
-
-      // A new agent may share a name with an issued identity. Only its stable
-      // companion ID can select an existing record for an update.
-      const existingIdx = companions.value.findIndex((c) => c.id === companionToSave.id);
-      const previous = existingIdx >= 0 ? companions.value[existingIdx] : null;
-      if (previous) companionToSave.createdAt = previous.createdAt || companionToSave.createdAt;
-      isSavingCompanion.value = true;
-      if (existingIdx >= 0) companions.value[existingIdx] = companionToSave;
-      else companions.value.push(companionToSave);
-      try {
-        companions.value = await roleplayStore.upsertCompanion(companionToSave);
-        emit("companions-changed", companions.value);
-        window.dispatchEvent(new CustomEvent("bonzai:agents-changed"));
-      } catch (error) {
-        if (existingIdx >= 0) companions.value[existingIdx] = previous;
-        else companions.value = companions.value.filter(c => c.id !== companionToSave.id);
-        throw error;
-      } finally {
-        isSavingCompanion.value = false;
-      }
-      // Saving is durable even if the user resets or switches drafts while
-      // storage is busy. Do not reopen that previous preview afterward.
-      if (customCompanion.value !== savedPreview) return;
-      selectedCompanion.value = companions.value.find(c => c.id === companionToSave.id);
-      if (props.managementOnly) {
-        customCompanion.value = selectedCompanion.value;
-        showCustomCompanion.value = true;
-      } else {
-        showCustomCompanion.value = false;
-        customCompanion.value = null;
-      }
-    };
 
     // Delete a companion (NFT companions cannot be deleted — ownership is on-chain)
     const deleteCompanion = async (companionId) => {
@@ -5171,56 +4731,6 @@ export default {
     };
 
     /**
-     * Issue a token from the verified minted slot’s reserve
-     * @param {Object} companion - The companion to launch token for
-     */
-    const refreshTokenIssuance = async companion => {
-      try {
-        const result = await companionTokenService.refreshIssuance(companion);
-        Object.assign(companion, result.success ? { tokenAddress: result.tokenAddress, poolId: result.poolId, tokenLaunchStatus: result.tokenLaunchStatus } : { tokenLaunchStatus: result.tokenLaunchStatus });
-        await saveCompanions();
-        mintVerificationRetry.value++;
-        if (result.error) alert(result.error);
-      } catch (error) { alert(error.message); }
-    };
-
-    const publishAgentIdentity = async companion => {
-      if (!canIssueAgentToken(companion) || isLaunchingToken.value) return;
-      if (!confirm('Publish this minted agent’s profile and portrait? Public storage fees and network gas may apply. Token issuance remains a separate action.')) return;
-      isLaunchingToken.value = true;
-      try {
-        const result = await companionTokenService.personalizeAgent(roleplayStore.serializeCompanionData(companion));
-        Object.assign(companion, result);
-        await saveCompanions();
-        mintVerificationRetry.value++;
-      } catch (error) { alert(error.message); }
-      finally { isLaunchingToken.value = false; }
-    };
-
-    const launchCompanionToken = async companion => {
-      if (!canIssueAgentToken(companion) || isLaunchingToken.value) return;
-      isLaunchingToken.value = true; launchingTokenCompanionId.value = companion.id;
-      try {
-        const terms = await companionTokenService.getIssuanceTerms(companion);
-        const minimum = prompt('Minimum NVDA to receive for the reserved 1 ETH (use a current swap quote):');
-        if (minimum == null) return;
-        const minNvdaOut = ethers.parseUnits(minimum.trim(), terms.decimals);
-        if (minNvdaOut <= 0n) throw new Error('Enter a positive minimum NVDA amount.');
-        if (!confirm(`Issue ${terms.name} (${terms.symbol})?\n\nUse the slot’s reserved 1 ETH to purchase at least ${minimum} NVDA. Allocate 96% of supply to permanent liquidity and 4% to ${terms.wallet}. Zero LP trading fees. Your wallet pays network gas only.`)) return;
-        const result = await companionTokenService.launchToken(companion, {
-          reviewedIdentity: terms, minNvdaOut: minNvdaOut.toString(), deadline: Math.floor(Date.now()/1000) + 600,
-          onSubmitted: async () => saveCompanions(),
-        });
-        if (result.success) Object.assign(companion, { tokenAddress: result.tokenAddress, poolId: result.poolId, tokenSymbol: terms.symbol, tokenLaunchTx: result.txHash, tokenLaunchStatus: 'confirmed' });
-        else if (result.tokenLaunchStatus) companion.tokenLaunchStatus = result.tokenLaunchStatus;
-        await saveCompanions();
-        mintVerificationRetry.value++;
-        if (result.error) alert(result.error);
-      } catch (error) { alert(error.message); }
-      finally { isLaunchingToken.value = false; launchingTokenCompanionId.value = null; }
-    };
-
-    /**
      * Get Uniswap trade URL for a token
      * @param {string} tokenAddress - Token address
      * @returns {string} Uniswap swap URL
@@ -5500,18 +5010,6 @@ export default {
 
     // Reactive lists
     const companions = ref([]);
-    let mintVerificationRevision = 0;
-    watch(() => [mintVerificationRetry.value, walletAddress.value, web3Service.state.currentChainId,
-      ...companions.value.map(mintReferenceKey)], async () => {
-      const revision = ++mintVerificationRevision;
-      verifiedMints.value = {};
-      const verified = {};
-      await Promise.all(companions.value.filter(hasMintReference).map(async companion => {
-        try { verified[mintReferenceKey(companion)] = await companionTokenService.verifyMint(companion); }
-        catch { /* Unavailable RPC and unverified imports never grant issuance access. */ }
-      }));
-      if (revision === mintVerificationRevision) verifiedMints.value = verified;
-    }, { immediate: true });
     const carouselId = ref(null);
     const carouselButtons = ref({});
     const carouselIndex = computed(() => Math.max(0, companions.value.findIndex(c => c.id === carouselId.value)));
@@ -5533,54 +5031,6 @@ export default {
     };
     watch(selectedCompanion, companion => { if (companion) carouselId.value = companion.id; });
 
-    const managedCompanions = computed(() => companions.value.filter(companion => !companion.isDefault && !DEFAULT_COMPANIONS.some(builtIn => builtIn.id === companion.id)));
-    const agentLaunchConfigured = computed(() => Boolean(CONFIG.smartAgentIssuance?.contractAddress && CONFIG.smartAgentIssuance?.factoryAddress));
-    const agentLaunchSymbol = computed(() => customCompanion.value?.tokenSymbol || String(customCompanion.value?.name || '').trim().split(/\s+/)[0].toUpperCase().replace(/[^A-Z0-9]/g, ''));
-    const managementSavedCompanion = computed(() => customCompanion.value?.id ? companions.value.find(companion => companion.id === customCompanion.value.id) : null);
-    const setupSlot = ref(null);
-    const prepareOwnedSlot = async reference => {
-      const owned = await companionTokenService.getOwnedAgentSlots({ includeIssued: true });
-      const slot = owned.find(item => mintReferenceKey(item) === mintReferenceKey(reference));
-      if (!slot) throw new Error('Agent is no longer owned by this wallet.');
-      const existing = companions.value.find(item => mintReferenceKey(item) === mintReferenceKey(slot));
-      setupSlot.value = { ...slot, id: existing?.id || `agent-${slot.chainId}-${slot.contractAddress.toLowerCase()}-${slot.tokenId}` };
-      customCompanion.value = existing || null;
-      customCompanionPrompt.value = '';
-      generationError.value = null;
-      await nextTick();
-      document.getElementById('agent-creation-prompt')?.focus();
-    };
-    const attachGeneratedAgentSlot = async tokenId => {
-      const companion = managementSavedCompanion.value;
-      if (!companion || hasMintReference(companion)) throw new Error('Choose a saved local agent without an attached slot.');
-      const slot = (await companionTokenService.getOwnedAgentSlots()).find(item => item.tokenId === tokenId);
-      if (!slot) throw new Error('This slot is no longer available in your wallet.');
-      const duplicate = companions.value.find(item => item.id !== companion.id && mintReferenceKey(item) === mintReferenceKey(slot));
-      if (duplicate && !duplicate.isBare && !duplicate.needsSetup) throw new Error('This slot is already attached to another local agent. Select that agent to update its identity.');
-      const previous = [...companions.value], original = { ...companion };
-      Object.assign(companion, { tokenId: slot.tokenId, contractAddress: slot.contractAddress, chainId: slot.chainId, network: ECONOMY_NETWORK_KEY, isNFT: true, needsSetup: true });
-      if (duplicate) companions.value = companions.value.filter(item => item !== duplicate);
-      try { await saveCompanions(); }
-      catch (error) { for (const key of Object.keys(companion)) delete companion[key]; Object.assign(companion, original); companions.value = previous; throw error; }
-      mintVerificationRetry.value++;
-    };
-    const startGeneratedRoleplay = async () => {
-      const companion = managementSavedCompanion.value;
-      if (!companion) throw new Error('Wait for your agent to finish saving.');
-      emit('start-roleplay', roleplayStore.serializeCompanionData(companion));
-    };
-    const selectManagedCompanion = (id) => {
-      setupSlot.value = null;
-      if (!id) { cancelCustomCompanion(); return; }
-      const companion = managedCompanions.value.find(entry => entry.id === id);
-      if (!companion) return;
-      customCompanion.value = companion;
-      customCompanionPrompt.value = '';
-      customCompanionGender.value = companion.gender || 'female';
-      customCompanionStyle.value = companion.style || 'openness';
-      generationError.value = null;
-      rosterSaveError.value = '';
-    };
     const isLoadingNFTCompanions = ref(false);
     const scenarios = ref([]);
     const stageId = ref(null);
@@ -6121,27 +5571,8 @@ export default {
       showCustomScenario.value = false;
     };
 
-    const openCustomCompanion = () => {
-      phase.value = "setup";
-      showCustomCompanion.value = true;
-    };
-    expose({ openCustomCompanion, prepareOwnedSlot, refreshModelAvailability: checkModelAvailability });
-
     const openCustomScenario = () => {
       showCustomScenario.value = true;
-    };
-
-    const cancelCustomCompanion = () => {
-      if (agentCreation.status === "running") return;
-      setupSlot.value = null;
-      companionGenerationRevision++;
-      generationCancelled.value = true;
-      isGenerating.value = false;
-      typingStatus.value = "";
-      customCompanion.value = null;
-      showCustomCompanion.value = props.managementOnly;
-      if (props.managementOnly) customCompanionPrompt.value = '';
-      generationError.value = null;
     };
 
     const cancelCustomScenario = () => {
@@ -6151,199 +5582,6 @@ export default {
       customScenario.value = null;
       showCustomScenario.value = false;
       generationError.value = null;
-    };
-
-    const generateCustomCompanion = async () => {
-      if (agentCreation.status === "running" || !customCompanionPrompt.value.trim() || isGenerating.value || (props.managementOnly && !canGenerateCompanion.value)) return;
-      let selectedSlot = customCompanion.value && canIssueAgentToken(customCompanion.value) && agentNeedsPersonalization(customCompanion.value)
-        ? roleplayStore.serializeCompanionData(customCompanion.value) : null;
-      if (setupSlot.value) {
-        try {
-          const owned = await companionTokenService.getOwnedAgentSlots();
-          if (!owned.some(item => mintReferenceKey(item) === mintReferenceKey(setupSlot.value))) throw new Error('Refresh My Agents before generating for this slot.');
-          selectedSlot = { ...setupSlot.value, network: ECONOMY_NETWORK_KEY, needsSetup: true };
-        } catch { generationError.value = 'This slot is no longer available for personalization. Refresh My Agents.'; return; }
-      }
-      if (!beginAgentCreation(customCompanionPrompt.value, { gender: customCompanionGender.value, style: customCompanionStyle.value })) return;
-      const generationRevision = ++companionGenerationRevision;
-      const isCurrentGeneration = () => generationRevision === companionGenerationRevision && !generationCancelled.value;
-      isGenerating.value = true;
-      generationError.value = null;
-      generationCancelled.value = false;
-      customCompanion.value = null; // Clear any previous
-
-      try {
-        // Use progressive generation with real-time updates
-        const result =
-          await roleplayCompanion.execution.generateCompanionProgressive(
-            {
-              description: customCompanionPrompt.value,
-              style: customCompanionStyle.value,
-              gender: customCompanionGender.value,
-              onProgress: (update) => {
-                if (!isCurrentGeneration()) {
-                  // The generator reports errors before releasing its LLM.
-                  // Let that final callback return so cancellation cleans up.
-                  if (update.phase === 'error') return;
-                  throw new Error("Generation cancelled");
-                }
-                console.log(
-                  "[Roleplay] Progress:",
-                  update.phase,
-                  update.message,
-                );
-                typingStatus.value = update.message || "";
-                updateAgentCreation({ stage: typingStatus.value, ...(update.companion ? { preview: { ...update.companion } } : {}) });
-
-                // Update the preview card in real-time
-                if (update.companion) {
-                  customCompanion.value = { ...update.companion };
-                }
-
-                // Check for cancellation
-                if (!isCurrentGeneration()) {
-                  throw new Error("Generation cancelled");
-                }
-              },
-            },
-            { updateStatus: (s) => console.log("[Roleplay]", s) },
-          );
-
-        if (!isCurrentGeneration()) return;
-
-        // Sanitize generated text to remove blocked terms before validation
-        // LLMs may generate these words despite prompt instructions
-        for (const field of ['description', 'appearance', 'background', 'personality']) {
-          if (result[field] && typeof result[field] === 'string') {
-            // Replace blocked terms with neutral alternatives
-            result[field] = result[field]
-              .replace(/\b(teen|teenager|teenage)\b/gi, 'young adult')
-              .replace(/\b(adolescent)\b/gi, 'young')
-              .replace(/\b(minor)\b/gi, 'emerging')
-              .replace(/\b(schoolgirl|schoolboy)\b/gi, 'student')
-              .replace(/\b(freshman|sophomore)\b/gi, 'student')
-              .replace(/\b(prom)\b/gi, 'gala');
-            // Migrate any age references 18-20 to 21
-            result[field] = result[field]
-              .replace(/\b(1[89]|20)\s*(years?\s*old|yo\b|y\.o\.)/gi, `${result.age || 21} years old`)
-              .replace(/\b(1[89]|20)[- ]year[- ]?old\b/gi, `${result.age || 21}-year-old`)
-              .replace(/\b(eighteen|nineteen|twenty)\s*(years?\s*old|yo\b|y\.o\.)/gi, `${result.age || 21} years old`)
-              .replace(/\b(eighteen|nineteen|twenty)[- ]year[- ]?old\b/gi, `${result.age || 21}-year-old`);
-          }
-        }
-
-        // Ensure age is at least 21
-        if (typeof result.age === 'number' && result.age < 21) {
-          result.age = 21;
-        }
-
-        // Age validation - reject underage companions
-        const ageValidation = validateCompanionAge(result);
-        if (!ageValidation.valid) {
-          updateAgentCreation({ status: "failed", stage: "Needs attention", error: ageValidation.reason });
-          generationError.value = `Cannot create companion: ${ageValidation.reason}`;
-          customCompanion.value = null;
-          isGenerating.value = false;
-          typingStatus.value = "";
-          return;
-        }
-
-        // Sanitize age to ensure it's at least 18
-        sanitizeCompanionAge(result);
-
-        // Generate companion portrait image using /image/quality (square)
-        try {
-          if (!isCurrentGeneration()) return;
-          const { generateCompanionPicture } =
-            await import("../../skills/flagship.js");
-          if (!isCurrentGeneration()) return;
-          typingStatus.value = "Generating portrait...";
-          updateAgentCreation({ stage: "Generating portrait" });
-
-          const imageResult = await generateCompanionPicture(result, {
-            width: 768,
-            height: 768, // Square for companion portraits
-            style: "professional portrait photography",
-          });
-
-          if (!isCurrentGeneration()) return;
-
-          if (imageResult.success && imageResult.image) {
-            result.image = imageResult.image;
-            result.imageGeneration = imageResult.generation;
-            console.log(`[Roleplay] Generated portrait for ${result.name}`);
-          }
-        } catch (imgErr) {
-          console.warn(
-            "[Roleplay] Portrait generation failed:",
-            imgErr.message,
-          );
-        }
-
-        if (!isCurrentGeneration()) return;
-        if (selectedSlot) {
-          for (const key of ['id', 'tokenId', 'chainId', 'contractAddress', 'network', 'standard', 'txHash', 'launchStatus', 'agentWallet']) {
-            result[key] = selectedSlot[key];
-          }
-          result.isBare = true; result.needsSetup = true;
-        }
-        customCompanion.value = result;
-        updateAgentCreation({ preview: result, stage: "Saving agent", pendingSave: true });
-        await saveCustomCompanionToStore();
-        updateAgentCreation({ status: "completed", pendingSave: false, stage: result.image ? "Agent saved" : "Agent saved · Regenerate portrait to add an image", preview: result });
-      } catch (e) {
-        console.error("[Roleplay] Failed to generate companion:", e);
-        updateAgentCreation({ status: "failed", stage: "Needs attention", error: "Your agent could not be completed. Please try again." });
-        if (isCurrentGeneration()) {
-          generationError.value = "Your agent could not be completed. Please try again.";
-          if (!agentCreation.preview?.name) customCompanion.value = null;
-        }
-      } finally {
-        if (generationRevision === companionGenerationRevision) {
-          isGenerating.value = false;
-          typingStatus.value = "";
-        }
-      }
-    };
-
-    const retryAgentCompletion = async () => {
-      if (!agentCreation.pendingSave || agentCreation.status === 'running') return;
-      customCompanion.value = agentCreation.preview;
-      updateAgentCreation({ status: 'running', stage: 'Saving agent', error: null });
-      try {
-        await saveCustomCompanionToStore();
-        updateAgentCreation({ status: 'completed', pendingSave: false, stage: 'Agent saved' });
-      } catch {
-        updateAgentCreation({ status: 'failed', stage: 'Needs attention', error: 'Your agent is ready but could not be saved. Free some storage and retry completion.' });
-      }
-    };
-
-    const useCustomCompanion = async () => {
-      if (customCompanion.value) {
-        // Final age validation safeguard
-        const ageValidation = validateCompanionAge(customCompanion.value);
-        if (!ageValidation.valid) {
-          alert(`Cannot use companion: ${ageValidation.reason}`);
-          return;
-        }
-
-        // Add to companions list if not already there
-        const existingIdx = companions.value.findIndex(
-          (c) => c.id === customCompanion.value.id,
-        );
-        if (existingIdx === -1) {
-          companions.value.push({ ...customCompanion.value });
-          await saveCompanions();
-          console.log(
-            `[Roleplay] Added custom companion to list: ${customCompanion.value.name}`,
-          );
-        }
-
-        selectedCompanion.value = customCompanion.value;
-        showCustomCompanion.value = false;
-        customCompanion.value = null;
-        customCompanionPrompt.value = "";
-      }
     };
 
     const generateCustomScenario = async () => {
@@ -6441,18 +5679,8 @@ export default {
       }
     };
 
-    // State for image regeneration
-    const isRegeneratingImage = ref(false);
-    const regeneratingId = ref(null);
-
     // Spending chart canvas refs
     const spendingChartRefs = ref({});
-    const previewSpendingChart = ref(null);
-    const previewSpendingHabits = computed(() => {
-      const companion = customCompanion.value;
-      if (!companion?.name || isGenerating.value) return null;
-      return companion.spendingHabits || generateSpendingProfile(companion);
-    });
 
     // Draw spider/radar chart for spending habits
     const drawSpendingChart = (canvas, spendingHabits) => {
@@ -6593,60 +5821,8 @@ export default {
       });
     };
 
-    watch([previewSpendingChart, previewSpendingHabits, () => themeService.state.current], () => {
-      drawSpendingChart(previewSpendingChart.value, previewSpendingHabits.value);
-    }, { deep: true, flush: 'post' });
     watch(() => themeService.state.current, renderSpendingCharts, { flush: 'post' });
     watch(featuredCompanion, () => nextTick(renderSpendingCharts), { flush: 'post' });
-
-    /**
-     * Regenerate companion portrait image (uses /image/quality)
-     */
-    const regenerateCompanionImage = async (companion) => {
-      if (!companion || isRegeneratingImage.value) return;
-      isRegeneratingImage.value = true;
-      regeneratingId.value = companion.id;
-
-      try {
-        const { generateCompanionPicture } =
-          await import("../../skills/flagship.js");
-
-        const imageResult = await generateCompanionPicture(companion, {
-          width: 768,
-          height: 768,
-          style: "professional portrait photography",
-        });
-
-        if (imageResult.success && imageResult.image) {
-          companion.image = imageResult.image;
-          companion.imageGeneration = imageResult.generation;
-
-          // Update in companions list
-          const idx = companions.value.findIndex((c) => c.id === companion.id);
-          if (idx >= 0) {
-            companions.value[idx].image = imageResult.image;
-            companions.value[idx].imageGeneration = imageResult.generation;
-            companions.value = await roleplayStore.upsertCompanion(companions.value[idx]);
-            window.dispatchEvent(new CustomEvent("bonzai:agents-changed"));
-          }
-
-          // Update selected companion if it's the same
-          if (selectedCompanion.value?.id === companion.id) {
-            selectedCompanion.value = { ...companion };
-          }
-
-          console.log(`[Roleplay] Regenerated portrait for ${companion.name}`);
-        } else {
-          generationError.value = "The portrait could not be generated. Your previous portrait is unchanged; please try again.";
-        }
-      } catch (e) {
-        console.error("[Roleplay] Failed to regenerate companion image:", e);
-        generationError.value = "The portrait could not be updated. Please try again.";
-      } finally {
-        isRegeneratingImage.value = false;
-        regeneratingId.value = null;
-      }
-    };
 
     /**
      * Regenerate spending profile based on companion personality
@@ -8412,18 +7588,29 @@ export default {
       await processMessageQueue();
     };
 
-    function restoreAgentCreation(job) {
-      if (!props.managementOnly || !job.id) return;
-      isGenerating.value = job.status === 'running';
-      typingStatus.value = job.stage;
-      customCompanionPrompt.value = job.prompt;
-      customCompanionGender.value = job.inputs.gender || "female";
-      customCompanionStyle.value = job.inputs.style || "openness";
-      if (job.preview) customCompanion.value = job.preview;
-      generationError.value = job.error;
-      if (job.status === 'completed' && companionsLoaded.value) loadCompanions();
-    }
-    watch(() => ({ ...agentCreation }), restoreAgentCreation);
+    // Agent creation: the creator's panels (AgentCreator) and Smart Agents' launch step (AgentLaunchStep) run on this
+    // state. The roster, the selected companion, the phase and the chat status stay here and are passed in.
+    const agentLaunch = useAgentLaunch({ companions, saveCompanions, walletAddress });
+    const {
+      economyNetwork, isLaunchingToken, launchingTokenCompanionId, mintVerificationRetry, mintReferenceKey,
+      agentNeedsPersonalization, verifiedAgentToken, isCompanionMinted, canIssueAgentToken, agentLaunchConfigured,
+      refreshTokenIssuance, publishAgentIdentity, launchCompanionToken,
+    } = agentLaunch;
+    const agentCreator = useAgentCreator({
+      managementOnly: toRef(props, "managementOnly"), emit, launch: agentLaunch, walletAddress, connectWallet,
+      companions, companionsLoaded, loadCompanions, saveCompanions, rosterSaveError,
+      selectedCompanion, phase, typingStatus, canGenerateCompanion, drawSpendingChart,
+    });
+    const {
+      showCustomCompanion, customCompanionPrompt, customCompanionStyle, customCompanionGender, customCompanion,
+      isGenerating, generationError, generationCancelled, isSavingCompanion,
+      generateCustomCompanion, retryAgentCompletion, restoreAgentCreation,
+      openCustomCompanion, cancelCustomCompanion, useCustomCompanion, saveCustomCompanionToStore,
+      managedCompanions, managementSavedCompanion, selectManagedCompanion, setupSlot, prepareOwnedSlot,
+      isRegeneratingImage, regeneratingId, regenerateCompanionImage, previewSpendingChart, previewSpendingHabits,
+      agentLaunchSymbol, attachGeneratedAgentSlot, startGeneratedRoleplay, agentLaunchStep,
+    } = agentCreator;
+    expose({ openCustomCompanion, prepareOwnedSlot, refreshModelAvailability: checkModelAvailability });
 
     // Load sessions, companions, scenarios, and check model availability on mount
     onMounted(async () => {
@@ -8945,6 +8132,7 @@ export default {
       openCustomCompanion,
       openCustomScenario,
       generateCustomCompanion, agentCreation, retryAgentCompletion,
+      agentCreator, agentLaunchStep,
       useCustomCompanion,
       generateCustomScenario,
       useCustomScenario,
@@ -9310,11 +8498,6 @@ export default {
 .is-agent-management .section-header { justify-content: flex-start; }
 .is-agent-management .companion-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); margin-top: 1rem !important; padding-top: 0 !important; }
 .is-agent-management .models__activity--payouts { background: transparent; border: 0; padding: 0; }
-.is-agent-management .custom-companion-form { background: var(--bz-panel); border: 1px solid var(--bz-border); border-radius: var(--bz-r-md); }
-.is-agent-management .custom-companion-form .textarea,
-.is-agent-management .custom-companion-form select { background: var(--bz-card); border-color: var(--bz-border-strong); color: var(--bz-fg); }
-.is-agent-management .custom-companion-form .textarea::placeholder { color: var(--bz-fg-muted); opacity: 1; }
-.is-agent-management .custom-companion-form :is(textarea, select):focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 
 /* Setup Phase */
 .companion-grid {
@@ -9917,7 +9100,7 @@ export default {
 }
 
 /* Rotating animation for refresh buttons */
-.rotating {
+:deep(.rotating) {
   animation: bz-spin 1s linear infinite;
 }
 
@@ -10109,7 +9292,7 @@ hr {
   text-align: center;
 }
 
-.companion-name,
+:deep(.companion-name),
 .scenario-name {
   color: var(--bz-fg);
   margin-bottom: 0.25rem;
@@ -10129,7 +9312,7 @@ hr {
 }
 
 /* Spending Profile Spider Chart */
-.spending-chart-container {
+:deep(.spending-chart-container) {
   width: 100%;
   display: flex;
   justify-content: center;
@@ -10138,7 +9321,7 @@ hr {
   margin-top: 0.5rem;
 }
 
-.spending-chart-container canvas {
+:deep(.spending-chart-container canvas) {
   width: 100%;
   max-width: 320px;
   height: auto;
@@ -10151,7 +9334,7 @@ hr {
   border-radius: 8px;
 }
 
-.custom-companion-preview,
+:deep(.custom-companion-preview),
 .custom-scenario-preview {
   /* background: var(--bz-purple-soft); */
   background: linear-gradient(
@@ -10165,14 +9348,14 @@ hr {
 }
 
 /* Generation status */
-.generation-status {
+:deep(.generation-status) {
   padding: 8px 12px;
   background: var(--bz-scrim-soft);
   border-radius: 4px;
 }
 
 /* Skeleton loading animations */
-.skeleton-text {
+:deep(.skeleton-text) {
   display: inline-block;
   background: linear-gradient(
     90deg,
@@ -10185,12 +9368,12 @@ hr {
   border-radius: 4px;
 }
 
-.skeleton-lines {
+:deep(.skeleton-lines) {
   display: flex;
   flex-direction: column;
 }
 
-.skeleton-pulse {
+:deep(.skeleton-pulse) {
   animation: skeleton-pulse 1.5s infinite;
 }
 
@@ -10308,32 +9491,6 @@ hr {
 .scenario-mood {
   margin-top: 0.5rem;
   opacity: 0.7;
-}
-
-/* Custom companion preview portrait */
-.custom-preview-portrait {
-  width: 150px;
-  height: 150px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--bz-scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.companion-preview-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.no-portrait {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* Custom scenario preview image */
@@ -11359,7 +10516,7 @@ hr {
   animation-delay: -0.16s;
 }
 
-.has-text-brand {
+:deep(.has-text-brand) {
   -webkit-text-fill-color: transparent;
   background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
     text;
@@ -11481,7 +10638,7 @@ hr {
   color: var(--bz-fg) !important;
 }
 
-.rotating {
+:deep(.rotating) {
   animation: bz-spin 1s linear infinite;
 }
 
@@ -11876,7 +11033,6 @@ hr {
 }
 
 /* Agent creation uses the existing generator and progressive preview. */
-.is-agent-management .agent-launch-section { margin-top: var(--bz-space-6); padding-top: var(--bz-space-5); border-top: 1px solid var(--bz-border-strong); }
 .is-agent-management .agent-launch-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .is-agent-management .agent-launch-heading h2 { margin: 0; font-size: 21px; color: var(--bz-fg); }
 .is-agent-management .agent-launch-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin: 20px 0 16px; }
@@ -11887,100 +11043,15 @@ hr {
 .is-agent-management .agent-launch-section .agent-preview-economy { border: 0; padding: 0; }
 
 .is-agent-management { container-type: inline-size; }
-.is-agent-management .custom-companion-form.agent-creation-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
-  align-items: start;
-  gap: var(--bz-space-7);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.is-agent-management .companion-creation-editor { min-width: 0; padding: 0; }
 .is-agent-management .agent-creation-requirements { width: 100%; min-width: 0; }
 .is-agent-management .agent-creation-requirements:not(:empty) { margin-bottom: var(--bz-space-6); }
 .is-agent-management .agent-creation-requirements :deep(.bz-download-requirement) { margin-top: 0; }
 .is-agent-management .agent-creation-requirements :deep(.bz-meta) { margin: var(--bz-space-2) 0 0; font-size: 12px; line-height: 1.5; color: var(--bz-fg-muted); }
-.is-agent-management .agent-creation-heading { margin: 0 0 var(--bz-space-6); }
-.is-agent-management .agent-creation-heading h2 { margin: 0 0 var(--bz-space-2); font-size: 30px; line-height: 1.15; color: var(--bz-fg); }
-.is-agent-management .agent-creation-heading p { margin: 0; color: var(--bz-fg-muted); font-size: 13px; line-height: 1.5; }
-.is-agent-management .agent-creation-label { display: block; margin: 0 0 var(--bz-space-2); color: var(--bz-fg); font-weight: 500; font-size: 12px; }
-.is-agent-management .custom-companion-form .textarea { width: 100%; min-height: 136px; padding: var(--bz-space-4); font-size: 14px; line-height: 1.65; border-radius: var(--bz-r-md); resize: vertical; }
-.is-agent-management .agent-creation-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--bz-space-4); margin: var(--bz-space-4) 0 0; }
-.is-agent-management .agent-identity-control { min-width: 0; }
-.is-agent-management .agent-identity-control .select { display: block; margin: 0 !important; width: 100%; font-size: 13px; }
-.is-agent-management .agent-identity-control select { width: 100%; height: 40px; border-radius: var(--bz-r-md); }
-.is-agent-management .agent-generate-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3); padding-top: var(--bz-space-2); }
-.is-agent-management .agent-generate-actions .bz-btn { margin: 0 !important; font-size: 13px; min-height: 40px; }
-.is-agent-management .agent-generate-actions .bz-btn--agent-cta { min-width: 160px; padding-inline: var(--bz-space-5); }
-.is-agent-management .agent-generate-actions .bz-btn--ghost { min-width: 80px; }
-.is-agent-management .agent-saved-picker { margin-top: var(--bz-space-6); padding-top: var(--bz-space-5); border-top: 1px solid var(--bz-border); }
-.is-agent-management .agent-saved-picker select { width: 100%; padding: 10px 12px; border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-md); font: inherit; font-size: 13px; }
-.is-agent-management .custom-companion-preview { min-width: 0; width: 100%; max-width: 340px; margin: 0; padding: 0; border: 0; background: transparent; border-radius: 0; overflow: visible; }
-.is-agent-management .agent-preview-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--bz-space-2); margin-bottom: var(--bz-space-4); }
-.is-agent-management .agent-preview-heading .companion-name { display: flex; align-items: center; gap: var(--bz-space-2); min-width: 0; margin: 0; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
-.is-agent-management .agent-preview-heading .companion-name > .material-symbols-outlined { flex: none; font-size: 20px; color: var(--bz-accent); }
-.is-agent-management .agent-preview-state { font-size: 10px; color: var(--bz-fg-muted); }
-.is-agent-management .custom-companion-preview .columns { display: flex; flex-direction: column; align-items: stretch; padding: 0 !important; margin: 0; }
-.is-agent-management .custom-companion-preview .column { width: 100%; min-width: 0; padding: 0 !important; }
-.is-agent-management .custom-companion-preview .column + .column { margin-top: var(--bz-space-4); }
-/* Show the actual square artwork without adding a printed-photo frame. */
-.is-agent-management .custom-preview-portrait.agent-portrait-preview { position: relative; display: block; box-sizing: border-box; width: 100%; height: auto; aspect-ratio: 1 / 1; padding: 0; border: 0; border-radius: var(--bz-r-sm); overflow: hidden; background: var(--bz-card); }
-.is-agent-management .agent-portrait-preview img, .is-agent-management .agent-portrait-preview .no-portrait { display: flex; width: 100%; height: auto; aspect-ratio: 1 / 1; box-sizing: border-box; object-fit: cover; border-radius: 0; }
-.is-agent-management .agent-portrait-preview .no-portrait { min-height: 0; color: var(--bz-fg-muted); background: var(--bz-card); }
-.is-agent-management .no-portrait .material-symbols-outlined { font-size: 48px !important; opacity: 0.6 !important; }
-.is-agent-management .custom-companion-preview h5 { margin: 0; line-height: 1.2; font-size: 24px !important; overflow-wrap: anywhere; }
 .is-agent-management .agent-placeholder-copy { margin: 0; color: var(--bz-fg-muted); font-size: 13px; line-height: 1.5; }
-.is-agent-management .agent-placeholder-line { display: block; height: 8px; border-radius: var(--bz-r-sm); background: var(--bz-border-strong); }
-.is-agent-management .agent-placeholder-line--name { width: 120px; height: 14px; }
-.is-agent-management .agent-placeholder-bio { display: grid; gap: 10px; padding: 4px 0; }
-.is-agent-management .agent-placeholder-bio .agent-placeholder-line:last-child { width: 65%; }
-.is-agent-management .agent-placeholder-line--trait { width: 62px; height: 20px; }
-.is-agent-management .agent-preview-bio { padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
-.is-agent-management .agent-preview-bio p { margin: 0; }
-.is-agent-management .agent-preview-spending { margin: var(--bz-space-4) 0 0; padding: var(--bz-space-3) 0 0; border-block: 1px solid var(--bz-border); }
-.is-agent-management .agent-preview-spending figcaption { font-size: 11px; font-weight: 500; color: var(--bz-fg-mid); }
-.is-agent-management .agent-preview-spending .spending-chart-container { margin: 0; padding: 0; }
-.is-agent-management .agent-preview-spending canvas { display: block; max-width: 280px; }
-.is-agent-management .custom-companion-preview .is-size-6 { font-size: 13px !important; line-height: 1.55; }
-.is-agent-management .custom-companion-preview .buttons { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); margin-bottom: 0; }
-.is-agent-management .custom-companion-preview .buttons .bz-btn { margin: 0 !important; font-size: 12px; }
 .is-agent-management .agent-preview-economy { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); margin-top: var(--bz-space-4); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
 .is-agent-management .agent-preview-economy .bz-btn { font-size: 12px; }
 .is-agent-management .companion-workflow-skills { border-bottom: 1px solid var(--bz-border); }
 .is-agent-management .companion-workflow-option small { display: none; }
-.is-agent-management .generation-status { color: var(--bz-fg); font-size: 12px; }
-/* Three continuous, equal-height stages occupy the full creation workspace. */
-.is-agent-management .agent-creation-layout {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  align-items: stretch !important;
-  gap: var(--bz-space-4) !important;
-  min-height: max(640px, calc(100dvh - 350px));
-  min-width: 0;
-}
-.is-agent-management .companion-creation-editor,
-.is-agent-management .custom-companion-preview,
-.is-agent-management .agent-launch-section {
-  box-sizing: border-box; min-width: 0; max-width: none; width: 100%;
-  margin: 0; padding: clamp(16px, 2cqw, 28px);
-  border: 1px solid var(--bz-border); border-radius: var(--bz-r-md);
-  background: var(--bz-panel); display: flex; flex-direction: column;
-}
-.is-agent-management .agent-stage-label { display: block; font-size: 10px; font-weight: 600; letter-spacing: .08em; color: var(--bz-accent); margin-bottom: 16px; }
-.is-agent-management .agent-creation-heading h2,
-.is-agent-management .agent-launch-heading h2 { font-size: clamp(23px, 2.4cqw, 32px); line-height: 1.15; }
-.is-agent-management .agent-creation-heading { margin-bottom: 24px; }
-.is-agent-management .companion-creation-editor > .field { display: flex; flex-direction: column; flex: 1; }
-.is-agent-management .companion-creation-editor > .field > .control { display: flex; flex: 1; }
-.is-agent-management .custom-companion-form .textarea { min-height: 220px; resize: vertical; background: var(--bz-canvas); }
-.is-agent-management .agent-creation-controls { gap: 12px; }
-.is-agent-management .agent-generate-actions .bz-btn--agent-cta { width: 100%; min-width: 0; min-height: 44px; }
-.is-agent-management .agent-preview-heading { min-height: 28px; margin-bottom: 20px; }
-.is-agent-management .agent-preview-heading .companion-name > .material-symbols-outlined { display: none; }
-.is-agent-management .agent-portrait-preview { max-width: 320px; margin-inline: auto; }
-.is-agent-management .agent-preview-spending canvas { max-width: 200px; margin-inline: auto; }
-.is-agent-management .agent-preview-spending .spending-chart-container { display: flex; justify-content: center; }
 .is-agent-management .agent-launch-heading { display: block; }
 .is-agent-management .agent-launch-heading .skill-chip { display: inline-flex; margin-top: 12px; }
 .is-agent-management .agent-token-emblem { width: 100px; height: 100px; margin: 32px auto; display: grid; place-items: center; border: 1px solid var(--bz-border-brand); border-radius: 50%; background: var(--bz-purple-soft); color: var(--bz-accent); }
@@ -11991,10 +11062,6 @@ hr {
 .is-agent-management .agent-launch-copy { margin-block: 20px; }
 .is-agent-management .agent-launch-section .agent-preview-economy { margin-top: auto; padding-top: 24px; }
 .is-agent-management .agent-preview-economy .bz-btn { width: 100%; min-height: 44px; white-space: normal; }
-@container (max-width: 900px) {
-  .is-agent-management .agent-creation-layout { grid-template-columns:1fr !important; min-height:0; }
-  .is-agent-management .agent-creation-controls { grid-template-columns: 1fr; }
-}
 /* Card actions remain readable on photographs and in every theme. */
 :is(.card-action-btn,
 .regenerate-portrait-btn,
@@ -12170,17 +11237,10 @@ button:is(.card-action-btn,
 .chat-creation-selection .bz-iconbtn { margin-left:auto; }
 
 .is-agent-management .agent-creation-requirements { min-width:0; }
-.is-agent-management .custom-companion-form .textarea { min-height:180px; height:220px; max-height:400px; }
-.is-agent-management .agent-creation-heading h2 { font-family:var(--bz-font-metric); font-weight:900; font-style:italic; }
 /* Keep actual dialogue visible when the journal and composer stack on small screens. */
 @media (max-width: 600px) {
   .chat-phase { height: auto; min-height: 0; }
   .roleplay-stage .chat-messages-container { flex: none; height: 50vh; min-height: 260px; }
 }
 .roleplay-h3-terms{display:flex;align-items:flex-start;gap:10px;margin:16px 0;font-size:13px;line-height:1.5}.roleplay-h3-terms input{flex-shrink:0;margin-top:4px}
-</style>
-
-<style scoped>
-.is-agent-management .agent-creation-heading h2 { font:900 italic 28px/1.2 var(--bz-font-metric); margin:8px 0 12px; }
-.agent-slot-context { padding-block:8px; color:var(--bz-accent); }
 </style>
