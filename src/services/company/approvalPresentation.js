@@ -1,6 +1,7 @@
 import { actionDisplayName } from "./actionLabels.js";
 import { approvalRecordTarget, approvalRecordTitle } from "./approvalRecord.js";
 import { operationText } from "../../i18n/operations.js";
+import { factsOf } from "../../shared/actionFacts.js";
 const titles = {
   "team.requestWork": "Transmettre une demande à une équipe",
   "team.reply": "Répondre à une équipe",
@@ -138,14 +139,14 @@ export function approvalSummary(
         .join("\n"),
     );
   }
-  // An amount is always shown with its currency: the action's own, else its team's.
-  const currency = { style: "currency", currency: teamCurrency(action, teams) };
+  // An amount is shown with the currency it counts in (amountCurrency): a currency code formatted in the owner's
+  // language, a token's symbol after its exact figure, and a plain figure when no currency is known.
   add(
     "Montant",
     action.amountCents != null
-      ? new Intl.NumberFormat(locale, currency).format(action.amountCents / 100)
+      ? formatAmount(locale, action.amountCents / 100, amountCurrency(action, teams))
       : action.amount != null && action.amount !== "" && Number.isFinite(Number(action.amount))
-        ? new Intl.NumberFormat(locale, currency).format(Number(action.amount))
+        ? formatAmount(locale, action.amount, amountCurrency(action, teams))
         : action.amount,
   );
   add(
@@ -173,8 +174,33 @@ export function approvalSummary(
 
 /** The currency a team counts in: the action's own, else its team's charter, else the euro. */
 function teamCurrency(action, teams = []) {
+  return action.currency || ledgerCurrency(action, teams) || "EUR";
+}
+
+/** The currency of the team's ledger, as its charter states it, or "" when the team is not known here. */
+export function ledgerCurrency(action = {}, teams = []) {
   const team = (teams || []).find((t) => t && t.id && t.id === (action.companyId || action.teamId));
-  return action.currency || team?.charter?.rules?.currency || team?.rules?.currency || "EUR";
+  return team?.charter?.rules?.currency || team?.rules?.currency || "";
+}
+
+/**
+ * The currency an action's amount counts in. Its own when it names one. A ledger outflow (shared/actionFacts.js)
+ * counts in its team's; another money row (an ad budget, a card charge, an agent's token) only in the one it names,
+ * so none is ever made up for it. Anything else keeps the team's, else the euro, as before.
+ */
+export function amountCurrency(action = {}, teams = []) {
+  if (action.currency) return String(action.currency);
+  const row = factsOf(action.type);
+  if (row.money) return row.ledger ? ledgerCurrency(action, teams) : "";
+  return teamCurrency(action, teams);
+}
+
+const CURRENCY_CODES = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : []);
+function formatAmount(locale, value, currency) {
+  if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(Number(value));
+  // A token is not a currency Intl knows: its exact figure, never rounded to cents, and its symbol.
+  if (!CURRENCY_CODES.has(String(currency).toUpperCase())) return `${String(value)} ${currency}`;
+  return new Intl.NumberFormat(locale, { style: "currency", currency: String(currency).toUpperCase() }).format(Number(value));
 }
 
 /**

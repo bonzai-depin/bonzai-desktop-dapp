@@ -453,6 +453,9 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       if (!allowed.includes(action.type)) return { pass: false, error: 'Outside this role’s allowed actions.' };
       if (await _counselWouldVeto(charter, action)) return { pass: false, error: 'Blocked by company content policy.' };
       if (['publishFinancialReport', 'publishProductReport', 'publishComplianceReport', 'publishExperimentReport'].includes(action.type) && !String(action.text || '').trim()) return {pass:false,correctable:true,error:'Provide the report content in the text field before requesting approval.'};
+      // A withdrawal moves the agent's whole balance: the figure on its card is read here by code, never taken from
+      // the agent. Unread (market unreachable), it carries none and cannot be allowed.
+      if (action.type === 'smartAgent.withdrawEarnings') action = await withWithdrawalFigures(action);
       return gov.gateAction(companyId, charter, action, { role: roleKey, companion, issueId: issue.id, stepId: step.id, sentenceBorn });
     },
     dispatch: async (action, step, pendingId) => {
@@ -569,6 +572,13 @@ async function resumeApprovedTaskClaimed(charter, pending, run, scope = 'once') 
 // Action dispatch — routes typed actions to BonzAI services
 // ─────────────────────────────────────────────────────────────────────────
 
+/** A withdrawal with the balance it would move, as read now; what the agent wrote in those fields is dropped. */
+export async function withWithdrawalFigures(action, read = async (jobId) => (await import('../smartAgentJobs.service.js')).agentWithdrawalFigures(jobId)) {
+  const { amount, currency, amountUnits, ...rest } = action;
+  for (const key of ['params', 'input', 'payload']) if (rest[key] && typeof rest[key] === 'object') { const { amount: a, currency: c, amountUnits: u, ...kept } = rest[key]; rest[key] = kept; }
+  try { return { ...rest, ...(await read(action.jobId)) }; } catch { return rest; }
+}
+
 export async function dispatchAction(charter, roleKey, companion, action, ctx = {}) {
   const companyId = charter.id;
   if ((gov.requiresOwnerApproval(action) || (ctx.sentenceBorn && gov.actOfAction(action)) || ctx.pendingId) && !gov.consumeOwnerApproval(companyId, ctx.pendingId, action)) throw new Error('This action requires an explicit owner approval for these exact details.');
@@ -624,7 +634,7 @@ export async function dispatchAction(charter, roleKey, companion, action, ctx = 
       if (!action.jobId) throw new Error('An existing funded job ID is required.');
       const { actOnSmartAgentJob, withdrawAgentJobPayment } = await import('../smartAgentJobs.service.js');
       const result = action.type === 'smartAgent.withdrawEarnings'
-        ? await withdrawAgentJobPayment(agent, action.jobId, { approved: true })
+        ? await withdrawAgentJobPayment(agent, action.jobId, { approved: true, expectedUnits: action.amountUnits })
         : await actOnSmartAgentJob(action.type === 'smartAgent.acceptJob' ? 'acceptJob' : 'submitWork', action.jobId, action.resultURI || action.detail || '', { agent, approved: true });
       await append(companyId, { kind: 'action', role: roleKey, action: action.type, status: 'executed', note: `Smart agent job ${action.jobId}`, txOrLink: result.txHash, pendingId: ctx.pendingId });
       return { ...result, summary: action.type === 'smartAgent.acceptJob' ? 'Smart agent accepted the funded job.' : action.type === 'smartAgent.withdrawEarnings' ? 'Smart agent withdrew its settled earnings.' : 'Smart agent submitted the work for customer review.' };

@@ -1,21 +1,25 @@
 /**
  * The approval card of any action that waits for the owner, whatever its source: a veto class, an action that
  * always waits, an operational action, a connector action of a skill manifest, or a rendering purchase. One
- * presentation for all, built by code from the action itself:
+ * presentation for all, built by code from the action and its row in the fact table (shared/actionFacts.js), which
+ * says what its executor really does, so the effect, what leaves and the undo line can never disagree:
  *   - `title`, the action named in the owner's language, and `effect`, one sentence on what it does;
  *   - `args`, its exact arguments (recipient, subject, body, amount with currency, provider, files);
  *   - `undo`, whether it can be undone ("yes", "no", or null for a read), and `leaves`, where what is shown goes
  *     when it leaves this device (null when nothing leaves);
  *   - `once`, true when it is allowed once each time (pay, transfer, delete, publish, send, anything that leaves
  *     the device or cannot be undone), and `forTask`, true when "Allow for this task" may be offered;
- *   - `missing`, the figures it lacks: while one is missing, it cannot be allowed.
+ *   - `missing`, what it lacks of what its row requires (an amount with its currency for anything that spends, a
+ *     recipient, a text, the record it acts on): while one is missing, it cannot be allowed.
  */
-import { approvalSummary } from "./approvalPresentation.js";
+import { approvalSummary, ledgerCurrency } from "./approvalPresentation.js";
 import { actOfAction, EXTERNAL_ACTIONS } from "./governance.solo.js";
 import { OPERATIONAL_ACTIONS } from "./operationalActions.js";
 import { SKILL_MANIFESTS } from "./skillManifests.js";
 import { operationText } from "../../i18n/operations.js";
 import { taskGrantClass } from "../../shared/taskGrants.js";
+import { factsOf, fieldOf, missingFacts, recipientOf } from "../../shared/actionFacts.js";
+import { mayUseProviders } from "../../shared/teamPrivacy.js";
 
 // A service is named as it names itself, in every language.
 const SERVICES = {
@@ -25,8 +29,6 @@ const SERVICES = {
   google_ads: "Google Ads", convertkit: "ConvertKit", teachable: "Teachable", calendly: "Calendly", slack: "Slack", linear: "Linear", notion: "Notion",
 };
 const OPERATIONAL_SERVICES = { "billing.chorusAction": "Chorus Pro" };
-// The first word of an action's verb that only reads: nothing is changed.
-const READS = new Set(["list", "read", "get", "fetch", "report", "check", "search", "find", "query", "lookup", "snapshot", "history", "preview", "inspect", "analyze", "summarize", "compare", "estimate", "monitor", "track", "detect", "review", "score", "forecast", "audit", "explain", "plan", "verify", "calculate", "match", "evaluate", "export", "asset", "sla", "overview", "status", "browse", "messages", "message", "document", "monographic", "approval"]);
 // Records the law or a customer holds the team to once written: an issued invoice, a customer's acceptance.
 const FINAL = new Set(["billing.transitionInvoice", "billing.chorusAction", "billing.reconcileChorusAction", "gmao.recordServiceAcceptance", "field.completeJob", "invoice.send"]);
 // Keys that only route the action, and amounts the summary shows formatted with their currency.
@@ -45,14 +47,6 @@ export function actionReach(action = {}) {
   if (manifest?.requiredConnectors?.length) return SERVICES[manifest.requiredConnectors[0]] || manifest.requiredConnectors[0];
   if (EXTERNAL_ACTIONS.has(action.type)) return "outside";
   return "here";
-}
-
-/** Whether the action only reads. */
-export function actionReads(action = {}) {
-  const operational = OPERATIONAL_ACTIONS[action.type];
-  if (operational) return !!operational.read;
-  if (action.type === "produce" || String(action.type).startsWith("produce.")) return false;
-  return READS.has(words(action.type)[0]);
 }
 
 // The verb an action starts with says its act: "records.sendMessage" sends, "purchasing.recordSupplierReply" records.
@@ -82,7 +76,8 @@ export function onceAct(action = {}) {
  * (src/shared/taskGrants.js), with arguments that commit nothing. The main process enforces the same list.
  */
 export function allowsForTask(action = {}) {
-  return taskGrantClass(action) !== null && !onceAct(action) && !actOfAction(action) && actionReach(action) === "here" && !FINAL.has(action.type);
+  const row = factsOf(action.type);
+  return taskGrantClass(action) !== null && row.leaves === false && row.undo !== "no" && !onceAct(action) && !actOfAction(action) && actionReach(action) === "here" && !FINAL.has(action.type);
 }
 
 function argsOf(action, locale, teams, gmao) {
@@ -101,52 +96,81 @@ function argsOf(action, locale, teams, gmao) {
   return { title: summary.title, args };
 }
 
-function effectOf({ act, reach, reads, final, recipient, produce }, locale) {
-  const service = reach !== "here" && reach !== "outside" ? reach : "";
+// The sentence of each effect, from the action's row (shared/actionFacts.js); {service}, {recipient} and {team} are
+// filled from the action.
+function effectOf(type, row, { service, recipient, team, providers }, locale) {
   const t = (source, params) => operationText(source, locale, params);
-  if (act === "pay") return t("Moves money as shown below. A payment cannot be taken back once made.");
-  if (act === "send") return recipient ? t("Sends what is shown below to {recipient}. A message sent cannot be taken back.", { recipient })
-    : service ? t("Sends what is shown below through {service}. A message sent cannot be taken back.", { service })
-      : t("Sends what is shown below outside this device. A message sent cannot be taken back.");
-  if (act === "publish") return service ? t("Publishes what is shown below on {service}. Others may copy it before it is withdrawn.", { service })
-    : t("Makes what is shown below public outside this device. Others may copy it before it is withdrawn.");
-  if (act === "delete") return service ? t("Deletes what is shown below in {service}. It cannot be restored.", { service }) : t("Deletes what is shown below. It cannot be restored.");
-  if (reads) return reach === "here" ? t("Reads this team’s records on this device. Nothing is changed and nothing leaves it.")
-    : service ? t("Reads from {service}. Nothing is changed there; the request leaves this device.", { service })
+  switch (row.effect) {
+    case "read": return t("Reads this team’s records on this device. Nothing is changed and nothing leaves it.");
+    case "look": return service ? t("Reads from {service}. Nothing is changed there; the request leaves this device.", { service })
       : t("Reads outside this device. Nothing is changed there; the request leaves this device.");
-  if (produce) return t("Made on this device with a local model. Nothing leaves it.");
-  if (reach === "here") return final ? t("Saved in this team’s records on this device as a final record: it cannot be undone. Nothing leaves it.")
-    : t("Saved in this team’s records on this device, where it can be changed afterwards. Nothing leaves it.");
-  return service ? t("Changes {service}: what is shown below leaves this device, and the change cannot be taken back from here.", { service })
-    : t("Acts outside this device: what is shown below leaves it, and the act cannot be taken back from here.");
+    case "search": return service ? t("Sends the search terms shown below to {service}. Nothing is changed there; only the terms leave this device.", { service })
+      : t("Sends the search terms shown below outside this device. Nothing is changed there; only the terms leave it.");
+    case "save": return t("Saved in this team’s records on this device, where it can be changed afterwards. Nothing leaves it.");
+    case "final": return t("Saved in this team’s records on this device as a final record: it cannot be undone. Nothing leaves it.");
+    case "draft": return t("Saved as a draft in this team’s records on this device. Nothing is sent and nothing leaves it.");
+    case "local": return providers ? t("Made by this team and saved as a draft in its records. Its request may go to the provider selected in Network.")
+      : t("Made on this device and saved as a draft in this team’s records. Nothing leaves it.");
+    case "team": return team ? t("Goes to {team} on this device, which reads it. It cannot be taken back; nothing leaves this device.", { team })
+      : t("Goes to another team on this device, which reads it. It cannot be taken back; nothing leaves this device.");
+    case "teamWrite": return t("Writes what is shown below on another team’s record on this device. It cannot be taken back; nothing leaves this device.");
+    case "send": return recipient ? t("Sends what is shown below to {recipient}. A message sent cannot be taken back.", { recipient })
+      : service ? t("Sends what is shown below through {service}. A message sent cannot be taken back.", { service })
+        : t("Sends what is shown below outside this device. A message sent cannot be taken back.");
+    case "call": return t("Phones {recipient} and reads the script shown below. A call cannot be taken back.", { recipient: recipient || "?" });
+    case "broadcast": return t("Sends what is shown below to every recipient listed, through {service}. Messages sent cannot be taken back.", { service: service || "?" });
+    case "publish": return service ? t("Publishes what is shown below on {service}. Others may copy it before it is withdrawn.", { service })
+      : t("Makes what is shown below public outside this device. Others may copy it before it is withdrawn.");
+    case "submit": return t("Submits what is shown below to {service}. A submission cannot be taken back.", { service: service || "?" });
+    case "pay": return type === "smartAgent.withdrawEarnings" ? t("Withdraws the agent’s whole balance in this currency from the job market to its wallet. A withdrawal cannot be taken back.")
+      : t("Moves money as shown below. A payment cannot be taken back once made.");
+    case "spend": return t("Commits spending at {service} as shown below. Money committed cannot be taken back from here.", { service: service || "?" });
+    case "change": return service ? t("Changes {service}: what is shown below leaves this device, and the change cannot be taken back from here.", { service })
+      : t("Acts outside this device: what is shown below leaves it, and the act cannot be taken back from here.");
+    case "cancel": return t("Cancels what is shown below in {service}. It cannot be restored from here.", { service: service || "?" });
+    case "portal": return t("Acts on the portal page open on this device: what is shown below is sent to the site, and the act cannot be taken back from here.");
+    case "portalRead": return t("Reads the portal page open on this device. Nothing is changed and nothing is sent.");
+    case "portalClose": return t("Closes the portal page open on this device. Nothing is sent.");
+    case "job": return t("Acts on the job shown below in the agent job market. It is recorded on the network and cannot be taken back.");
+    default: return t("BonzAI has no way to carry this out: allowing it records your decision and does nothing else.");
+  }
 }
 
+// The act an effect performs, for the "allowed once each time" note.
+const ACTS = { pay: "pay", spend: "pay", send: "send", call: "send", broadcast: "send", submit: "send", publish: "publish", cancel: "delete" };
+
 /**
- * The card of a waiting action. `teams` and `gmao` resolve names and work orders; `locale` is the owner's language;
- * `inTask` is false for an action that belongs to no task, which can only be allowed once.
+ * The card of a waiting action, from its row in the fact table (shared/actionFacts.js): the effect sentence, what
+ * leaves and whether it can be undone all come from that one row, and so do the fields it cannot be allowed
+ * without. `teams` and `gmao` resolve names and work orders; `team` is the id of the team that asks; `locale` is the
+ * owner's language; `inTask` is false for an action that belongs to no task, which can only be allowed once.
  */
-export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}, inTask = true } = {}) {
-  const act = onceAct(action), reach = actionReach(action), reads = actionReads(action), final = FINAL.has(action.type);
-  const produce = action.type === "produce" || String(action.type).startsWith("produce.");
-  const recipient = text(action.recipient || action.to || action.input?.to || action.params?.to || "");
+export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}, inTask = true, team = null } = {}) {
+  const row = factsOf(action.type);
+  const reach = actionReach(action);
+  const service = row.service || (reach !== "here" && reach !== "outside" ? reach : "");
+  const recipient = recipientOf(action);
+  const target = fieldOf(action, "targetTeamId") || fieldOf(action, "input.targetTeamId");
+  const teamName = target ? (teams.find((item) => item.id === target)?.name || "") : "";
+  const own = teams.find((item) => item.id === (team || action.companyId));
+  // A team that keeps its work on this device makes it here; any other, or one not known here, may use a provider.
+  const providers = row.leaves === "providers" ? !own || mayUseProviders({ templateId: own.templateId || own.template?.id || own.charter?.template?.id, charter: own.charter || own }) : false;
+  const leaves = row.leaves === "providers" ? providers : row.leaves;
   const { title, args } = argsOf(action, locale, teams, gmao);
-  const missing = [];
-  if (act === "pay" && action.amountCents == null && action.amount == null && action.input?.amountCents == null && action.params?.amount == null) missing.push("amount");
-  // A message is sent to someone the card names, or as the saved message it opens.
-  if (act === "send" && !recipient && !action.recordId && !action.targetTeamId && !action.conversationId && !action.outboxId && !action.input?.recipient && !action.params?.phone && !action.params?.email && !action.params?.channel) missing.push("recipient");
-  // Anything that reaches a service or acts outside sends what is shown there: a read sends its request.
-  const leavesDevice = reach !== "here";
   return {
     type: action.type,
     title,
-    effect: effectOf({ act, reach, reads, final, recipient, produce }, locale),
+    effect: effectOf(action.type, row, { service, recipient, team: teamName, providers }, locale),
     args,
-    undo: reads ? null : act || final || reach !== "here" ? "no" : "yes",
-    leaves: leavesDevice ? { to: recipient || (reach === "outside" ? "" : reach) } : null,
-    act,
+    // A draft made through a provider stays changeable here, but the request that left cannot be called back.
+    undo: leaves && row.undo === "yes" ? "no" : row.undo,
+    leaves: leaves ? { to: recipient || teamName || service || (providers ? operationText("the provider selected in Network", locale) : "") } : null,
+    act: ACTS[row.effect] || null,
+    money: row.money,
     once: !allowsForTask(action) || !inTask,
     forTask: allowsForTask(action) && inTask,
-    missing,
+    // A ledger outflow counts in its team's currency when it names none, as the spending gate reads it.
+    missing: missingFacts(action, row.ledger && ledgerCurrency(action, teams) ? { currency: ledgerCurrency(action, teams) } : {}),
   };
 }
 

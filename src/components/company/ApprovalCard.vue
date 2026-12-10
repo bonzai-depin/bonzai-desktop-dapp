@@ -73,9 +73,18 @@ const t = (key, params) => i18n.t(key, params);
 // A view shows one card per action and keys it by the action, so a reason being typed survives a refresh of the card.
 const denying = ref(false), reason = ref("");
 
+// What a waiting action lacks of what its row in the fact table requires (shared/actionFacts.js), as catalog keys.
 const MISSING = {
   amount: "companyScreen.approvalNoAmount",
+  currency: "companyScreen.approvalNoCurrency",
   recipient: "companyScreen.approvalNoRecipient",
+  recipients: "companyScreen.approvalNoRecipients",
+  text: "companyScreen.approvalNoText",
+  charge: "companyScreen.approvalNoCharge",
+  customer: "companyScreen.approvalNoCustomer",
+  invoice: "companyScreen.approvalNoInvoice",
+  record: "companyScreen.approvalNoRecord",
+  job: "companyScreen.approvalNoJob",
   figures: "companyScreen.approvalNoFigure",
 };
 const missingText = computed(() => (props.card.missing || []).map((m) => t(MISSING[m] || MISSING.figures)));

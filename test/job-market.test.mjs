@@ -73,3 +73,62 @@ test('the dispatcher grants and runs the market only as the rules above allow, a
   assert.match(dashboard, /const marketReady = computed\(\(\) => marketServes\(/);
   assert.doesNotMatch(dashboard, /marketConfigured\(\)/);
 });
+
+// The owner approves an agent's withdrawal on the balance its card showed. The escrow withdraws the agent's whole
+// balance in that currency, so if more has settled since, the same approval would move money the owner never saw:
+// the withdrawal is refused before any signer is asked for, and only the approved balance goes to the wallet.
+test('an agent withdrawal moves only the balance the owner approved', async () => {
+  const { ethers } = await import('ethers');
+  const { CONFIG } = await import('../src/config/web3.config.js');
+  const { BonzaiJobEscrowABI } = await import('../src/contracts/abi/BonzaiJobEscrow.abi.js');
+  const worker = `0x${'7'.repeat(40)}`, currency = `0x${'8'.repeat(40)}`, jobId = ethers.id('fixture job');
+  Object.assign(CONFIG.contributionEconomy, configured.contributionEconomy);
+  CONFIG.companionTokenFactory = { ...CONFIG.companionTokenFactory, ...configured.companionTokenFactory };
+  const iface = new ethers.Interface([...BonzaiJobEscrowABI, 'function decimals() view returns(uint8)', 'function symbol() view returns(string)']);
+  let balance = 150n, signerAsked = 0, sent = null;
+  const call = async ({ data }) => {
+    const method = iface.getFunction(data.slice(0, 10));
+    if (method.name === 'jobs') return iface.encodeFunctionResult(method, [`0x${'6'.repeat(40)}`, worker, 1n, 150n, ethers.ZeroHash, ethers.ZeroHash, ethers.ZeroHash, 4]);
+    if (method.name === 'jobTerms') return iface.encodeFunctionResult(method, [ethers.ZeroAddress, 0, 0, 0, 0, 0]);
+    if (method.name === 'jobCurrency') return iface.encodeFunctionResult(method, [currency]);
+    if (method.name === 'tokenWithdrawable') return iface.encodeFunctionResult(method, [balance]);
+    if (method.name === 'decimals') return iface.encodeFunctionResult(method, [6]);
+    if (method.name === 'symbol') return iface.encodeFunctionResult(method, ['AGENT']);
+    throw new Error(`Unexpected call ${method.name}`);
+  };
+  const provider = { call, send: async () => ethers.toBeHex(Number(CONFIG.contributionEconomy.chainId || 1)) };
+  globalThis.__withdrawalWeb3 = { state: { walletAddress: null }, getProvider: async () => provider };
+  globalThis.__withdrawalWallets = { getAgentJobSigner: async () => { signerAsked++; return { provider, call, getAddress: async () => worker, sendTransaction: async (tx) => { sent = tx; throw new Error('Stopped at wallet review'); } }; } };
+  const url = new URL('../src/services/smartAgentJobs.service.js', import.meta.url);
+  let source = readFileSync(url, 'utf8')
+    .replace(/^import \{ web3Service \} from .*;?$/m, 'const web3Service = globalThis.__withdrawalWeb3;')
+    .replace(/^import \{ walletProviderService \} from .*;?$/m, 'const walletProviderService = globalThis.__withdrawalWallets;');
+  source = source.replace(/from ['"]([^'"]+)['"]/g, (_, specifier) => `from '${specifier.startsWith('.') ? new URL(specifier, url).href : import.meta.resolve(specifier)}'`);
+  const { withdrawAgentJobPayment, agentWithdrawalFigures } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  const agent = { id: 'agent-1' };
+  // The figure the card shows: the exact units, and the same balance in the token's own precision and symbol.
+  assert.deepEqual(await agentWithdrawalFigures(jobId), { amountUnits: '150', amount: '0.00015', currency: 'AGENT' });
+  // Approved at 100, 150 now: refused, and no signer is asked for.
+  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '100' }), /balance changed/);
+  // An approval that named no balance is not an approval of this one.
+  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true }), /balance changed/);
+  assert.equal(signerAsked, 0);
+  // The balance approved is the balance there: the withdrawal goes to the wallet for review.
+  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '150' }), /Stopped at wallet review/);
+  assert.equal(signerAsked, 1);
+  assert.equal(iface.parseTransaction(sent).name, 'withdrawTokenPayments');
+});
+
+// A role may propose a withdrawal, but the figure on its card is read by code at the gate: what the agent wrote in
+// the amount, currency or units fields is dropped, and an unreadable balance leaves none, so it cannot be allowed.
+test('a role-proposed withdrawal carries the balance code read, never the one the agent wrote', async () => {
+  const { withWithdrawalFigures } = await import('../src/services/company/dispatcher.js');
+  const { approvalCard } = await import('../src/services/company/approvalCard.js');
+  const proposed = { type: 'smartAgent.withdrawEarnings', agentId: 'a', jobId: '0x01', amount: '1', currency: 'BNZ', amountUnits: '1', params: { amount: '1', total: '1' } };
+  const read = await withWithdrawalFigures(proposed, async () => ({ amountUnits: '150000000000000000000', amount: '150.0', currency: 'BNZ' }));
+  assert.deepEqual([read.amount, read.amountUnits, read.params], ['150.0', '150000000000000000000', { total: '1' }]);
+  assert.deepEqual(approvalCard(read).missing, []);
+  const unread = await withWithdrawalFigures(proposed, async () => { throw new Error('market unreachable'); });
+  assert.equal(unread.amount ?? unread.amountUnits ?? unread.params.amount, undefined);
+  assert.deepEqual(approvalCard(unread).missing, ['amount', 'currency']);
+});

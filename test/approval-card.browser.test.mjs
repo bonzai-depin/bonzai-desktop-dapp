@@ -12,8 +12,8 @@ const shots = process.env.BONZAI_SHOTS_DIR;
 const approvals = [
   { id: 'save', issueId: 'task-1', role: 'Paralegal', action: { type: 'casework.saveRecord', recordId: 'case-7', input: { title: 'Dossier Martin', note: 'Pièces reçues le 9 décembre.' } } },
   { id: 'mail', issueId: 'task-1', role: 'Paralegal', action: { type: 'email.send', to: 'client@example.com', subject: 'Votre devis', body: 'Bonjour,\nVoici le devis demandé.\nCordialement' } },
-  { id: 'pay', role: 'Finance', action: { type: 'paySupplier', supplierName: 'Atelier Durand', amountCents: 125000, currency: 'EUR' } },
-  { id: 'nopay', role: 'Finance', action: { type: 'paySupplier', supplierName: 'Atelier Durand' } },
+  { id: 'pay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand', amountCents: 125000, currency: 'EUR' } },
+  { id: 'nopay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand' } },
 ];
 
 async function mount(page, { theme = 'dark', locale = 'en' } = {}) {
@@ -73,18 +73,20 @@ test('each waiting action shows its effect, its arguments, and only the choices 
     await confirm.click();
     await page.waitForFunction(() => window.fixture.decisions.length === 2);
 
-    // A payment with its amount and currency, allowed once; one with no amount cannot be allowed.
-    const payments = page.locator('.inbox-item').filter({ hasText: 'Pay a supplier' });
+    // A payment with its amount and currency, allowed once; one with no amount or currency cannot be allowed.
+    const payments = page.locator('.inbox-item').filter({ hasText: 'Pay bill' });
     assert.equal(await payments.count(), 2);
     for (let i = 0; i < 2; i++) {
       await payments.nth(i).click();
       await card.getByText('Moves money as shown below. A payment cannot be taken back once made.').waitFor();
       await card.getByText('Atelier Durand', { exact: true }).waitFor();
+      await card.getByText('Leaves this device for QuickBooks: what is shown above.').waitFor();
       if (await card.getByText('€1,250.00', { exact: true }).count()) {
         await card.getByRole('button', { name: 'Allow once', exact: true }).click();
         await page.waitForFunction(() => window.fixture.decisions.some((d) => d[1] === 'pay'));
       } else {
         await card.getByText('This payment has no amount: it cannot be allowed.').waitFor();
+        await card.getByText('This amount has no currency: it cannot be allowed.').waitFor();
         assert.equal(await card.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), true, 'no amount, no payment');
       }
     }
@@ -108,6 +110,17 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       await page.locator('.approval-card').waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-${theme}-${width}.png`, fullPage: true });
+      // A payment missing its figures: the lines saying what it lacks fit too.
+      const lacking = page.locator('.approval-card').getByText('This amount has no currency: it cannot be allowed.');
+      for (let i = 0; i < 2 && !(await lacking.count()); i++) {
+        await page.locator('.inbox-item').filter({ hasText: 'Pay bill' }).nth(i).click();
+        await page.locator('.approval-card').getByText('Atelier Durand', { exact: true }).waitFor();
+      }
+      await lacking.waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll with missing figures`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-missing-${theme}-${width}.png`, fullPage: true });
+      await open(page, 'Votre devis');
+      await page.locator('.approval-card').getByText(/client@example\.com/).first().waitFor();
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
         await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
         await page.waitForFunction(() => !document.querySelector('.approval-card')?.innerText.includes('Allow once')).catch(async () => assert.fail(`${locale}: ${await page.locator('.approval-card').innerText()}`));

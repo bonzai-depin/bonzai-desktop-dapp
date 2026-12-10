@@ -1,60 +1,49 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { approvalCard, allowsForTask, onceAct, purchaseCard } from "../src/services/company/approvalCard.js";
-import { ACTION_CLASSES } from "../src/services/company/charter.js";
-import { EXTERNAL_ACTIONS } from "../src/services/company/governance.solo.js";
-import { OPERATIONAL_ACTIONS } from "../src/services/company/operationalActions.js";
-import { SKILL_MANIFESTS } from "../src/services/company/skillManifests.js";
 import { runFixture } from "./helpers/company-fixture.mjs";
 import { TASK_GRANTABLE, taskGrantClass } from "../src/shared/taskGrants.js";
 import { actionReach } from "../src/services/company/approvalCard.js";
+import { REAL_ACTION_TYPES, sampleAction } from "./helpers/action-universe.mjs";
 
 // The owner decides a waiting action from its card alone: what it does in one sentence of their language, its exact
 // arguments, whether it can be undone and what leaves the device. A card that hides one of these is a decision made
 // blind. Paying, sending, publishing and deleting are allowed once each time: a standing "yes" would let the next
 // payment or message go out on an approval given for another.
 const LOCALES = ["en", "fr", "es", "ja", "ko", "ru", "zh"];
-const SERVICES = /\b(?:Brave Search|Qonto|Stripe|Twilio|SendGrid|QuickBooks|Sage|Google Calendar|HubSpot|Shopify|Printful|Printify|OptimoRoute|DocuSign|Google Business Profile|Clio|Meta Ads|Google Ads|ConvertKit|Teachable|Calendly|Slack|Linear|Notion|Chorus Pro)\b/g;
-const sources = {
-  classes: ACTION_CLASSES.map((type) => (type.startsWith("produce.") ? { type: "produce", pipeline: type.slice(8) } : { type })),
-  external: [...EXTERNAL_ACTIONS].map((type) => ({ type })),
-  operational: Object.keys(OPERATIONAL_ACTIONS).map((type) => ({ type, recordId: "r-1", input: { note: "fixture" } })),
-  manifests: Object.values(SKILL_MANIFESTS).flatMap((m) => (m.actions || []).map((a) => ({ type: a.type, params: Object.fromEntries(Object.keys(a.params || {}).map((k) => [k, `${k}-value`])) }))),
-};
+const SERVICES = /\b(?:Brave Search|Qonto|Stripe|Twilio|SendGrid|QuickBooks|Sage|Google Calendar|HubSpot|Shopify|Printful|Printify|OptimoRoute|DocuSign|Google Business Profile|Clio|Meta Ads|Google Ads|ConvertKit|Teachable|Calendly|Slack|Linear|Notion|Chorus Pro|BonzAI)\b/g;
 
-test("every action of every source shows its effect in each of the seven languages, with its arguments", () => {
-  let count = 0;
-  for (const [source, actions] of Object.entries(sources)) {
-    assert.ok(actions.length > 0, source);
-    for (const action of actions) {
-      const en = approvalCard(action, { locale: "en" });
-      assert.ok(en.effect.length > 20, `${source} ${action.type}: an effect sentence`);
-      assert.ok(en.title, `${source} ${action.type}: a title`);
-      for (const locale of LOCALES.slice(1)) {
-        const card = approvalCard(action, { locale });
-        assert.notEqual(card.effect, en.effect, `${locale} ${action.type}: the effect is in the owner's language`);
-        if (["ja", "ko", "ru", "zh"].includes(locale)) assert.doesNotMatch(card.effect.replace(SERVICES, "").replace(/[\w.-]+-value/g, ""), /[a-z]{4,}/, `${locale} ${action.type}: ${card.effect}`);
-      }
-      // The exact arguments: every one the agent gave is on the card, with its value.
-      for (const [key, value] of Object.entries({ ...action.input, ...action.params })) assert.ok(en.args.some((a) => a.value === value), `${action.type}: ${key} shown`);
-      // Undo is said for everything that changes something, and where it goes for everything that leaves.
-      assert.ok(en.undo === null || ["yes", "no"].includes(en.undo), action.type);
-      if (en.leaves) assert.equal(en.undo === "yes", false, `${action.type}: what leaves the device cannot be called undoable`);
-      count++;
+test("every action a team can request shows its effect in each of the seven languages, with its arguments", () => {
+  for (const type of REAL_ACTION_TYPES) {
+    const action = sampleAction(type);
+    const en = approvalCard(action, { locale: "en" });
+    assert.ok(en.effect.length > 20, `${type}: an effect sentence`);
+    assert.ok(en.title, `${type}: a title`);
+    for (const locale of LOCALES.slice(1)) {
+      const card = approvalCard(action, { locale });
+      assert.notEqual(card.effect, en.effect, `${locale} ${type}: the effect is in the owner's language`);
+      if (["ja", "ko", "ru", "zh"].includes(locale)) assert.doesNotMatch(card.effect.replace(SERVICES, "").replace(/[\w.-]+-value/g, ""), /[a-z]{4,}/, `${locale} ${type}: ${card.effect}`);
     }
+    // The exact arguments: every one the agent gave is on the card, with its value.
+    for (const [key, value] of Object.entries({ ...action.input, ...action.params })) assert.ok(en.args.some((a) => a.value === value), `${type}: ${key} shown`);
+    // Undo is said for everything that changes something, and where it goes for everything that leaves.
+    assert.ok(en.undo === null || ["yes", "no"].includes(en.undo), type);
+    if (en.leaves) assert.equal(en.undo === "yes", false, `${type}: what leaves the device cannot be called undoable`);
   }
-  assert.ok(count >= 300, `${count} actions`);
+  assert.equal(REAL_ACTION_TYPES.length, 314, "the real action types, counted from their executors");
 });
 
-test("paying, sending, publishing and deleting are allowed once each time, and only work that stays here and can be changed is allowed for a task", () => {
-  for (const action of [{ type: "paySupplier", amount: 40 }, { type: "transfer", amount: 900 }, { type: "spend.over.250" }, { type: "records.sendMessage", recordId: "m" }, { type: "email.send", to: "a@b.c" }, { type: "publishContent" }, { type: "newsletter.publish" }, { type: "slack.postMessage", params: { channel: "#a" } }, { type: "crm.deleteContact" }, { type: "smartAgent.withdrawEarnings" }]) {
+test("paying, sending, publishing and cancelling are allowed once each time, and only work that stays here and can be changed is allowed for a task", () => {
+  for (const action of [{ type: "qbo.payBill", amount: 40, currency: "EUR" }, { type: "stripe.refund", params: { chargeId: "ch_1", amount: 9, currency: "EUR" } }, { type: "records.sendMessage", recordId: "m" },
+    { type: "email.send", to: "a@b.c", html: "Bonjour" }, { type: "newsletter.publish", params: { segmentId: "s", html: "x" } }, { type: "slack.postMessage", params: { channel: "#a", text: "x" } },
+    { type: "gcal.cancelEvent", params: { eventId: "e" } }, { type: "smartAgent.withdrawEarnings", jobId: "1", amount: "4.5", currency: "BNZ" }, { type: "shopify.createProduct" }]) {
     const card = approvalCard(action);
     assert.ok(card.act, `${action.type}: its act is named`);
     assert.deepEqual([card.once, card.forTask, allowsForTask(action)], [true, false, false], action.type);
     assert.equal(card.undo, "no", action.type);
   }
-  // A connector change, an external act or a final record is allowed once too, even with no paying or sending verb.
-  for (const type of ["calendly.cancelEvent", "billing.chorusAction", "runWorkflow", "gmao.recordServiceAcceptance"]) assert.equal(approvalCard({ type, recordId: "r" }).once, true, type);
+  // A connector change, a public portal submission, a workflow run or a final record is allowed once too.
+  for (const type of ["hubspot.upsertContact", "billing.chorusAction", "runWorkflow", "gmao.recordServiceAcceptance"]) assert.equal(approvalCard({ type, recordId: "r" }).once, true, type);
   // Internal, reversible work can be allowed for its task.
   for (const type of ["casework.saveRecord", "purchasing.saveItem", "sales.saveRecord"]) {
     const card = approvalCard({ type, recordId: "r", input: {} });
@@ -62,14 +51,17 @@ test("paying, sending, publishing and deleting are allowed once each time, and o
   }
 });
 
-test("a payment without an amount or a message without a recipient cannot be allowed, and an amount always shows its currency", () => {
-  assert.deepEqual(approvalCard({ type: "paySupplier" }).missing, ["amount"]);
-  assert.deepEqual(approvalCard({ type: "paySupplier", amount: 40 }).missing, []);
-  assert.deepEqual(approvalCard({ type: "email.send", subject: "Devis" }).missing, ["recipient"]);
-  assert.deepEqual(approvalCard({ type: "email.send", to: "client@example.com" }).missing, []);
-  assert.equal(approvalCard({ type: "paySupplier", amount: 40 }, { locale: "fr" }).args.find((a) => a.label === "Montant").value, "40,00 €");
+test("a payment without an amount and its currency, or a message without a recipient, cannot be allowed, and an amount always shows its currency", () => {
+  assert.deepEqual(approvalCard({ type: "qbo.payBill" }).missing, ["amount", "currency"]);
+  assert.deepEqual(approvalCard({ type: "qbo.payBill", amount: 40 }).missing, ["currency"]);
+  assert.deepEqual(approvalCard({ type: "qbo.payBill", amount: 40, currency: "EUR" }).missing, []);
+  assert.deepEqual(approvalCard({ type: "email.send", subject: "Devis", html: "Bonjour" }).missing, ["recipient"]);
+  assert.deepEqual(approvalCard({ type: "email.send", to: "client@example.com", html: "Bonjour" }).missing, []);
+  assert.match(approvalCard({ type: "qbo.payBill", amount: 40, currency: "EUR" }, { locale: "fr" }).args.find((a) => a.label === "Montant").value, /^40,00\s€$/u);
+  // With no currency known, the figure stands alone: none is made up, and it cannot be allowed.
+  assert.equal(approvalCard({ type: "qbo.payBill", amount: 40 }, { locale: "fr" }).args.find((a) => a.label === "Montant").value, "40");
   const team = [{ id: "t", charter: { rules: { currency: "CHF" } } }];
-  assert.match(approvalCard({ type: "paySupplier", amount: 40, companyId: "t" }, { locale: "en", teams: team }).args.find((a) => a.label === "Amount").value, /CHF/);
+  assert.match(approvalCard({ type: "qbo.payBill", amount: 40, companyId: "t" }, { locale: "en", teams: team }).args.find((a) => a.label === "Amount").value, /CHF/);
   // Where a message goes is part of its effect.
   assert.equal(approvalCard({ type: "email.send", to: "client@example.com" }, { locale: "fr" }).effect, "Envoie ce qui est indiqué ci-dessous à client@example.com. Un message envoyé ne peut pas être repris.");
 });
@@ -87,7 +79,7 @@ test("allowed for its task, internal and reversible work runs again without aski
   runFixture("test/fixtures/company/approval-scope.js", /Approval scope passed/));
 
 test("only kinds of work named on the task-grant list can be allowed for a task, and none of them pays, signs, orders or leaves", () => {
-  const known = new Set(Object.values(sources).flat().map((action) => action.type));
+  const known = new Set(REAL_ACTION_TYPES);
   for (const type of TASK_GRANTABLE) {
     assert.ok(known.has(type), `${type} is a real action`);
     assert.equal(actionReach({ type }), "here", `${type} stays on this device`);

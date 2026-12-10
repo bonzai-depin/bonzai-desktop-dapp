@@ -48,7 +48,6 @@ const WORK = {
   "gmao.generateDocument": ["kind"],
   "gmao.scheduleWorkOrder": [],
   "gmao.transitionWorkOrder": ["status"],
-  "gmao.updateStatus": ["status"],
   "grants.attachDocument": ["documentType"],
   "grants.draftDocument": ["documentType"],
   "grants.linkDocument": [],
