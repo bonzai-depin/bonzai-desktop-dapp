@@ -33,6 +33,7 @@ import { meshDeviceMessages } from '../src/i18n/mesh.js'
 import { publicMarketMessages } from '../src/i18n/public-markets.js'
 import { levelEditorMessages } from '../src/i18n/level-editor.js'
 import { companyScreenMessages } from '../src/i18n/screen-company.js'
+import { protocolRecoveryMessages } from '../src/i18n/protocol-recovery.js'
 import { isSafeCatalogPhrase, translationIssue } from '../src/i18n/catalogQuality.js'
 import { reviewedCatalogOverrides } from '../src/i18n/reviewed-catalog.js'
 
@@ -50,6 +51,7 @@ const catalogs = Object.fromEntries(supportedLocales.map(({ code }) => [code, {
   ...rcDownloadMessages[code],
   ...basketMessages[code],
   ...companyScreenMessages[code],
+  ...protocolRecoveryMessages[code],
   ...smartAgentMessages[code],
   ...meshDeviceMessages[code],
   ...publicMarketMessages[code],

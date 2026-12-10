@@ -329,7 +329,7 @@
           rel="noopener noreferrer"
           >{{ tx.hash.slice(0, 12) }}…</a
         ><span
-          >{{ tx.status
+          >{{ statusText(tx.status)
           }}<small v-if="tx.storageWarning"
             >Local saving failed. Keep this transaction link before closing the
             app.</small
@@ -351,6 +351,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { ZeroAddress } from "ethers";
 import { CONFIG, ECONOMY_NETWORK_KEY } from "../config/web3.config.js";
 import { web3Service } from "../services/web3.service.js";
+import { i18n } from "../i18n/index.js";
 import {
   discoverPayments,
   discoverRoyalties,
@@ -392,6 +393,14 @@ const rows = ref([]),
   recipient = ref("");
 let revision = 0;
 const key = (r) => `${r.kind}:${r.assetId || ""}:${r.currency}`;
+// A receipt's status as the owner reads it; a status the journal does not write yet shows as it is.
+const statusText = (status) => ({
+  pending: i18n.t("protocolRecovery.statusPending"),
+  confirmed: i18n.t("protocolRecovery.statusConfirmed"),
+  reverted: i18n.t("protocolRecovery.statusReverted"),
+  replaced: i18n.t("protocolRecovery.statusReplaced"),
+  cancelled: i18n.t("protocolRecovery.statusCancelled"),
+})[status] ?? status;
 function receipts() {
   transactions.value = listTransactions(
     CONFIG.contributionEconomy.chainId,
