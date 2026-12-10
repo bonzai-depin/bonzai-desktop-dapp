@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
 
 // AGENTS.md: muted text must still be legible, in every theme, and sizes come from the type tokens. The Smart Agents
 // Create view is read while an agent is made: its stages, the preview's state, the agent's traits and details, and its
@@ -146,13 +147,14 @@ test('the Create view and the Roleplay it opens read at the micro size and 4.5:1
     }
 
     const themes = await themeIds(page);
-    assert.ok(themes.length > 20, 'every theme is walked');
+    // Every theme themes.css defines is walked, buttons and the download card included: their colours are each theme's.
+    const defined = [...readFileSync(new URL('../src/assets/themes.css', import.meta.url), 'utf8').matchAll(/^\[data-theme="([a-z-]+)"\] \{/gm)].map(match => match[1]);
+    assert.ok(defined.length >= 30);
+    assert.deepEqual(defined.filter(theme => !themes.includes(theme)), [], 'every theme is walked');
     const create = [];
     for (const theme of themes) {
       await setTheme(page, theme);
-      // Shared buttons and the download card take their colours from each theme's button and surface tokens, not
-      // from this view: their contrast is a theme matter, checked on its own.
-      for (const line of await unreadable(page, '.agent-agents-view *:not(.bz-btn, .bz-download-requirement, .bz-download-requirement *)')) create.push(`${theme}: ${line}`);
+      for (const line of await unreadable(page, '.agent-agents-view *')) create.push(`${theme}: ${line}`);
     }
     assert.deepEqual(create, [], 'text in the Create view below the micro size or its contrast floor');
 

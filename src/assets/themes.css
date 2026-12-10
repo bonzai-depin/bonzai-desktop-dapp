@@ -410,7 +410,7 @@
  color-scheme:dark;
  --bz-canvas:#282a36; --bz-panel:#343746; --bz-card:#343746;
  --bz-raised:color-mix(in srgb,#343746 85%,#f8f8f2); --bz-overlay:color-mix(in srgb,#282a36 90%,transparent);
- --bz-fg:#f8f8f2; --bz-fg-mid:#c1bed8; --bz-fg-low:#c1bed8; --bz-fg-faint:#c1bed8;
+ --bz-fg:#f8f8f2; --bz-fg-mid:#cbc8e2; --bz-fg-low:#cbc8e2; --bz-fg-faint:#cbc8e2;
  --bz-purple-100:#bd93f9; --bz-purple-300:#bd93f9; --bz-purple-500:#bd93f9;
  --bz-purple-700:color-mix(in srgb,#bd93f9 75%,#282a36); --bz-purple-900:#343746;
  --bz-purple-soft:color-mix(in srgb,#bd93f9 13%,transparent); --bz-purple-glow:transparent;
@@ -436,7 +436,7 @@
  color-scheme:dark;
  --bz-canvas:#272e29; --bz-panel:#343f35; --bz-card:#343f35;
  --bz-raised:color-mix(in srgb,#343f35 85%,#d3c6aa); --bz-overlay:color-mix(in srgb,#272e29 90%,transparent);
- --bz-fg:#d3c6aa; --bz-fg-mid:#b9b29a; --bz-fg-low:#b9b29a; --bz-fg-faint:#b9b29a;
+ --bz-fg:#d3c6aa; --bz-fg-mid:#ccc5ad; --bz-fg-low:#ccc5ad; --bz-fg-faint:#ccc5ad;
  --bz-purple-100:#a7c080; --bz-purple-300:#a7c080; --bz-purple-500:#a7c080;
  --bz-purple-700:color-mix(in srgb,#a7c080 75%,#272e29); --bz-purple-900:#343f35;
  --bz-purple-soft:color-mix(in srgb,#a7c080 13%,transparent); --bz-purple-glow:transparent;
@@ -462,7 +462,7 @@
  color-scheme:dark;
  --bz-canvas:#002b36; --bz-panel:#073642; --bz-card:#073642;
  --bz-raised:color-mix(in srgb,#073642 85%,#e1e8dc); --bz-overlay:color-mix(in srgb,#002b36 90%,transparent);
- --bz-fg:#e1e8dc; --bz-fg-mid:#a7babb; --bz-fg-low:#a7babb; --bz-fg-faint:#a7babb;
+ --bz-fg:#e1e8dc; --bz-fg-mid:#adc0c1; --bz-fg-low:#adc0c1; --bz-fg-faint:#adc0c1;
  --bz-purple-100:#51bab0; --bz-purple-300:#2aa198; --bz-purple-500:#2aa198;
  --bz-purple-700:color-mix(in srgb,#2aa198 75%,#002b36); --bz-purple-900:#073642;
  --bz-purple-soft:color-mix(in srgb,#2aa198 13%,transparent); --bz-purple-glow:transparent;
@@ -475,7 +475,7 @@
  color-scheme:dark;
  --bz-canvas:#272822; --bz-panel:#35362f; --bz-card:#35362f;
  --bz-raised:color-mix(in srgb,#35362f 85%,#f8f8f2); --bz-overlay:color-mix(in srgb,#272822 90%,transparent);
- --bz-fg:#f8f8f2; --bz-fg-mid:#c6c6b5; --bz-fg-low:#c6c6b5; --bz-fg-faint:#c6c6b5;
+ --bz-fg:#f8f8f2; --bz-fg-mid:#c9c9b8; --bz-fg-low:#c9c9b8; --bz-fg-faint:#c9c9b8;
  --bz-purple-100:#a6e22e; --bz-purple-300:#a6e22e; --bz-purple-500:#a6e22e;
  --bz-purple-700:color-mix(in srgb,#a6e22e 75%,#272822); --bz-purple-900:#35362f;
  --bz-purple-soft:color-mix(in srgb,#a6e22e 13%,transparent); --bz-purple-glow:transparent;
@@ -488,7 +488,7 @@
  color-scheme:light;
  --bz-canvas:#fbf1f4; --bz-panel:#f3e3eb; --bz-card:#f3e3eb;
  --bz-raised:color-mix(in srgb,#f3e3eb 85%,#392a3a); --bz-overlay:color-mix(in srgb,#fbf1f4 90%,transparent);
- --bz-fg:#392a3a; --bz-fg-mid:#6f5268; --bz-fg-low:#6f5268; --bz-fg-faint:#6f5268;
+ --bz-fg:#392a3a; --bz-fg-mid:#694c62; --bz-fg-low:#694c62; --bz-fg-faint:#694c62;
  --bz-purple-100:#a63269; --bz-purple-300:#a63269; --bz-purple-500:#a63269;
  --bz-purple-700:color-mix(in srgb,#a63269 75%,#fbf1f4); --bz-purple-900:#f3e3eb;
  --bz-purple-soft:color-mix(in srgb,#a63269 13%,transparent); --bz-purple-glow:transparent;
@@ -501,7 +501,7 @@
  color-scheme:light;
  --bz-canvas:#f3f4e8; --bz-panel:#e5e9d5; --bz-card:#e5e9d5;
  --bz-raised:color-mix(in srgb,#e5e9d5 85%,#29342a); --bz-overlay:color-mix(in srgb,#f3f4e8 90%,transparent);
- --bz-fg:#29342a; --bz-fg-mid:#56634e; --bz-fg-low:#56634e; --bz-fg-faint:#56634e;
+ --bz-fg:#29342a; --bz-fg-mid:#4c5944; --bz-fg-low:#4c5944; --bz-fg-faint:#4c5944;
  --bz-purple-100:#486934; --bz-purple-300:#486934; --bz-purple-500:#486934;
  --bz-purple-700:color-mix(in srgb,#486934 75%,#f3f4e8); --bz-purple-900:#e5e9d5;
  --bz-purple-soft:color-mix(in srgb,#486934 13%,transparent); --bz-purple-glow:transparent;
@@ -514,7 +514,7 @@
  color-scheme:light;
  --bz-canvas:#f7f3e8; --bz-panel:#eae4d4; --bz-card:#eae4d4;
  --bz-raised:color-mix(in srgb,#eae4d4 85%,#302e29); --bz-overlay:color-mix(in srgb,#f7f3e8 90%,transparent);
- --bz-fg:#302e29; --bz-fg-mid:#656057; --bz-fg-low:#656057; --bz-fg-faint:#656057;
+ --bz-fg:#302e29; --bz-fg-mid:#58534a; --bz-fg-low:#58534a; --bz-fg-faint:#58534a;
  --bz-purple-100:#8c462f; --bz-purple-300:#8c462f; --bz-purple-500:#8c462f;
  --bz-purple-700:color-mix(in srgb,#8c462f 75%,#f7f3e8); --bz-purple-900:#eae4d4;
  --bz-purple-soft:color-mix(in srgb,#8c462f 13%,transparent); --bz-purple-glow:transparent;
@@ -527,7 +527,7 @@
  color-scheme:light;
  --bz-canvas:#fdf6e3; --bz-panel:#eee8d5; --bz-card:#eee8d5;
  --bz-raised:color-mix(in srgb,#eee8d5 85%,#344b52); --bz-overlay:color-mix(in srgb,#fdf6e3 90%,transparent);
- --bz-fg:#344b52; --bz-fg-mid:#52686e; --bz-fg-low:#52686e; --bz-fg-faint:#52686e;
+ --bz-fg:#344b52; --bz-fg-mid:#465c61; --bz-fg-low:#465c61; --bz-fg-faint:#465c61;
  --bz-purple-100:#076e76; --bz-purple-300:#076e76; --bz-purple-500:#076e76;
  --bz-purple-700:color-mix(in srgb,#076e76 75%,#fdf6e3); --bz-purple-900:#eee8d5;
  --bz-purple-soft:color-mix(in srgb,#076e76 13%,transparent); --bz-purple-glow:transparent;
@@ -540,7 +540,7 @@
  color-scheme:light;
  --bz-canvas:#eff1f5; --bz-panel:#e6e9ef; --bz-card:#e6e9ef;
  --bz-raised:color-mix(in srgb,#e6e9ef 85%,#353849); --bz-overlay:color-mix(in srgb,#eff1f5 90%,transparent);
- --bz-fg:#353849; --bz-fg-mid:#62677c; --bz-fg-low:#62677c; --bz-fg-faint:#62677c;
+ --bz-fg:#353849; --bz-fg-mid:#51566a; --bz-fg-low:#51566a; --bz-fg-faint:#51566a;
  --bz-purple-100:#7331bd; --bz-purple-300:#7331bd; --bz-purple-500:#7331bd;
  --bz-purple-700:color-mix(in srgb,#7331bd 75%,#eff1f5); --bz-purple-900:#e6e9ef;
  --bz-purple-soft:color-mix(in srgb,#7331bd 13%,transparent); --bz-purple-glow:transparent;
