@@ -196,7 +196,7 @@ export default {
     const result = computed(() => analysisHistory.value[0] || null);
     const resultMeta = computed(() => result.value?.meta || {});
     const traders = computed(() => result.value?.topTraders || []);
-    const positions = computed(() => result.value?.recommendations || []);
+    const positions = computed(() => result.value?.holdings || []);
     const tradersMissing = computed(() => traders.value.filter((t) => !(t.positionCount > 0)).length);
     const viewState = computed(() => {
       if (isAnalyzing.value) return 'loading';
@@ -293,8 +293,8 @@ export default {
         analysisHistory.value = [
           {
             ...results,
-            // The team informs and advises nobody: the size the service computes for copying a position is not kept.
-            recommendations: (results.recommendations || []).map(({ suggestedSize, ...position }) => position),
+            // The team informs and advises nobody: the service reads what is held and proposes no size.
+            holdings: results.holdings || [],
             meta: {
               ...results.meta,
               categoryLabel: selectedCat?.label || selectedCategory.value,

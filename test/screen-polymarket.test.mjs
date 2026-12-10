@@ -41,7 +41,38 @@ test("the screen informs its owner and advises nobody", () => {
   assert.doesNotMatch(template.replace(/\brec\b|rec\.\w+|recommendations/g, ""), advice);
   // No model is asked to write about a market, and the size the service computes for copying is not kept in the result.
   assert.doesNotMatch(script, /electronAPI\??\.chat\(/, "a model is asked to write about a position");
-  assert.match(script, /map\(\(\{ suggestedSize, \.\.\.position \}\) => position\)/, "the copy size reaches the saved result");
+  assert.doesNotMatch(script, /suggestedSize|copyFraction/, "the screen handles a copy size");
+});
+
+// BonzAI never gives investment advice, on the screen or outside it: the service, the skill the chat runs and the chat's
+// summary of it report what listed traders hold, by how many and when it was read. No size, no copy fraction, no recommendation.
+test("the service and the skill report holdings, and size or recommend nothing", async () => {
+  const leaderboard = [{ rank: 1, proxyWallet: "0xa", userName: "ana", pnl: 9000, vol: 1 }, { rank: 2, proxyWallet: "0xb", userName: "bo", pnl: 7000, vol: 1 }, { rank: 3, proxyWallet: "0xc", userName: "cy", pnl: -5, vol: 1 }];
+  const held = (size) => ({ conditionId: "m1", title: "Will it rain in Paris on Friday?", outcome: "Yes", eventSlug: "rain-paris", curPrice: 0.42, endDate: "2026-12-12", size, avgPrice: 0.3, cashPnl: 12, redeemable: false });
+  const reply = (endpoint, params) => (endpoint === "leaderboard" || endpoint === "polymarket_leaderboard" ? leaderboard : params.user === "0xc" ? [] : [held(params.user === "0xa" ? 500 : 300)]);
+  const advice = /\b(recommend\w*|suggest\w*|copy|advis\w*|position siz\w*|whale)\b/i;
+  const check = (out, where) => {
+    assert.deepEqual(Object.keys(out).sort(), ["holdings", "meta", "topTraders"], where);
+    assert.deepEqual(out.holdings.map((h) => [h.question, h.outcome, h.conviction.traderCount, h.market.currentPrice]), [["Will it rain in Paris on Friday?", "Yes", 2, 0.42]], where);
+    assert.ok(out.holdings.every((h) => !("suggestedSize" in h)), `${where}: a size is proposed`);
+    assert.ok(Number.isFinite(Date.parse(out.meta.analyzedAt)), `${where}: when it was read`);
+  };
+  const { default: agent } = await import("../src/components/polymarketAgent.js");
+  const quiet = console.log;
+  globalThis.window = { polymarketProxy: { fetch: async (endpoint, params) => ({ success: true, data: reply(endpoint, params) }) } };
+  try { console.log = () => {}; check(await agent.execute({ numTraders: 3, timePeriod: "WEEK", minConviction: 2, copyFraction: 0.5 }, {}), "service"); }
+  finally { console.log = quiet; delete globalThis.window; }
+  assert.ok(!("copyFraction" in agent.inputs));
+  assert.doesNotMatch(JSON.stringify(agent.inputs) + agent.description, advice);
+  const { polymarketTopPerformers: skill } = await import("../src/skills/flagship.js");
+  check(await skill.execution.execute({ numTraders: 3, timePeriod: "WEEK", minConviction: 2, copyFraction: 0.5 }, { fetchTool: async (name, params) => reply(name, params) }), "skill");
+  assert.ok(!("copyFraction" in skill.inputs));
+  assert.ok(!skill.tags.includes("copy-trading"));
+  assert.doesNotMatch(skill.description + JSON.stringify(skill.inputs) + skill.prompt.task, advice);
+  assert.match(skill.prompt.system, /never recommend, size/, "the model is told it informs only");
+  assert.deepEqual(skill.prompt.outputFormat.fields, ["topTraders", "holdings", "meta"]);
+  const handler = readFileSync(new URL("../src/services/openclaw.handler.js", import.meta.url), "utf8");
+  assert.doesNotMatch(handler, /suggestedSize|Top Recommendations/, "the chat's summary proposes a size");
 });
 
 test("nothing leaves the device before the owner asks, and the source and time of the data are on the page", () => {

@@ -1,13 +1,11 @@
 /*
- * Polymarket Top Performers Copy-Trading Agent
+ * Polymarket Top Performers: what the listed traders hold
  *
- * This agent identifies the highest performing traders on Polymarket's
- * leaderboard and analyzes their current positions. It then finds positions
- * where multiple top performers agree (high conviction) and suggests copy
- * trades based on collective whale intelligence.
- *
- * Strategy: If the best traders are all betting on the same outcome,
- * that's a strong signal worth following.
+ * Reads the traders Polymarket's leaderboard lists for a period and the
+ * positions each of them holds, and reports the outcomes several of them
+ * hold: what is held, by how many listed traders, at what price, as read
+ * at a stated time. It is information only: it sizes nothing, recommends
+ * nothing and places nothing. BonzAI never gives investment advice.
  *
  * NOTE: This agent uses the Electron proxy (window.polymarketProxy) to
  * bypass CORS restrictions when fetching from Polymarket endpoints.
@@ -67,12 +65,7 @@ export default {
     minConviction: {
       type: 'number',
       default: 2,
-      label: 'Min traders agreeing on position'
-    },
-    copyFraction: {
-      type: 'number',
-      default: 0.1,
-      label: 'Fraction of average position to copy'
+      label: 'Minimum listed traders holding an outcome'
     }
   },
 
@@ -81,7 +74,7 @@ export default {
    *
    * @param {Object} inputs - User provided input values merged with defaults.
    * @param {Object} context - Execution context.
-   * @returns {Promise<Object>} Results including top traders and recommendations.
+   * @returns {Promise<Object>} The listed traders, the outcomes several of them hold, and when they were read.
    */
   async execute(inputs, context) {
     // Validate inputs
@@ -92,10 +85,6 @@ export default {
     const validCategories = ['OVERALL', 'POLITICS', 'SPORTS', 'CRYPTO', 'CULTURE', 'ECONOMICS', 'TECH', 'FINANCE', 'WEATHER', 'MENTIONS'];
     const category = validCategories.includes(inputs.category) ? inputs.category : 'OVERALL';
     const minConviction = Math.max(1, Math.min(10, Math.floor(inputs.minConviction || 2)));
-    let copyFraction = parseFloat(inputs.copyFraction);
-    if (Number.isNaN(copyFraction) || copyFraction <= 0 || copyFraction > 1) {
-      copyFraction = 0.1;
-    }
 
     /**
      * Helper to fetch JSON via the Electron proxy to bypass CORS.
@@ -204,9 +193,9 @@ export default {
     const traderPositions = await Promise.all(positionPromises);
 
     // =========================================================================
-    // STEP 3: Aggregate positions by market+outcome (conviction scoring)
+    // STEP 3: Count the listed traders holding each market outcome
     // =========================================================================
-    console.log('[Polymarket Agent] Aggregating positions by conviction...');
+    console.log('[Polymarket Agent] Counting listed traders per outcome...');
 
     // Map: "conditionId|outcome" -> aggregated position data
     const positionMap = new Map();
@@ -257,15 +246,13 @@ export default {
         return b.totalSize - a.totalSize;
       });
 
-    console.log(`[Polymarket Agent] Found ${aggregatedPositions.length} positions with ${minConviction}+ trader agreement`);
+    console.log(`[Polymarket Agent] ${aggregatedPositions.length} outcomes held by ${minConviction} or more listed traders`);
 
     // =========================================================================
-    // STEP 4: Build recommendations
+    // STEP 4: What is held, by how many listed traders. No size is proposed.
     // =========================================================================
-    const recommendations = aggregatedPositions.slice(0, 10).map(pos => {
-      const avgSize = pos.totalSize / pos.traders.length;
+    const holdings = aggregatedPositions.slice(0, 10).map(pos => {
       const avgPnl = pos.totalPnl / pos.traders.length;
-      const suggestedSize = Math.round(avgSize * copyFraction * 100) / 100;
 
       return {
         question: pos.title,
@@ -287,14 +274,12 @@ export default {
         market: {
           currentPrice: pos.curPrice,
           endDate: pos.endDate
-        },
-        suggestedSize
+        }
       };
     });
 
-    // Log results
-    console.log('[Polymarket Agent] Top recommendations:');
-    recommendations.forEach((r, i) => {
+    console.log('[Polymarket Agent] Outcomes held by several listed traders:');
+    holdings.forEach((r, i) => {
       console.log(`  ${i + 1}. "${r.question}" -> ${r.outcome}`);
       console.log(`     Conviction: ${r.conviction.traderCount} traders, $${r.conviction.totalSize.toLocaleString()} total`);
       console.log(`     URL: https://polymarket.com/event/${r.slug}`);
@@ -314,7 +299,7 @@ export default {
     // =========================================================================
     return {
       topTraders: tradersWithCounts,
-      recommendations,
+      holdings,
       meta: {
         analyzedAt: new Date().toISOString(),
         timePeriod,

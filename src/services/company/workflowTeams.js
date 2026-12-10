@@ -70,10 +70,10 @@ const WORKFLOW_OUTCOMES = {
   'polymarket-top-performers': {
     category: 'markets', icon: 'query_stats', outcome: 'Prediction-market positions backed by source data',
     frOutcome: 'Des positions de marchés prédictifs étayées par les données sources',
-    deliverables: ['Trader performance analysis', 'Shared positions', 'Research recommendations'],
-    frDeliverables: ['Analyse des performances', 'Positions communes', 'Pistes de recherche'],
+    deliverables: ['Trader performance analysis', 'Shared positions', 'Source and time of the data'],
+    frDeliverables: ['Analyse des performances', 'Positions communes', 'Source et heure des données'],
     firstValue: 'Select a time period and the traders to analyze.',
-    review: 'Inspect sources, concentration and risk before making a decision.',
+    review: 'Check the source and when the data was read. This is information, not advice.',
   },
   'chart-forecaster': {
     category: 'markets', icon: 'show_chart', outcome: 'A price forecast to compare with historical data',

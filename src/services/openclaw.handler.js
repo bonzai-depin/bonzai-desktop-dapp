@@ -1466,20 +1466,19 @@ Task: ${result.taskPrompt?.slice(0, 200)}${result.taskPrompt?.length > 200 ? '..
         const output = result.result;
 
         // Handle different result formats
-        if (output?.recommendations && Array.isArray(output.recommendations)) {
-          // Polymarket-style results
-          const recs = output.recommendations.slice(0, 5).map((r, i) => {
+        if (output?.holdings && Array.isArray(output.holdings)) {
+          // Polymarket-style results: what listed traders hold, information only. No size, no recommendation.
+          const recs = output.holdings.slice(0, 5).map((r, i) => {
             return `${i + 1}. **${r.question}**
-   Outcome: ${r.outcome} (${r.conviction?.traderCount || 0} traders)
-   Price: ${(r.market?.currentPrice * 100).toFixed(1)}%
-   Suggested: $${r.suggestedSize}
+   Outcome held: ${r.outcome} (by ${r.conviction?.traderCount || 0} listed traders)
+   Price as read: ${(r.market?.currentPrice * 100).toFixed(1)}%
    [View](${r.url})`;
           });
 
           return {
             text: `**${skill.name}** - Results
 
-**Top Recommendations**
+**Outcomes held by several listed traders${output.meta?.analyzedAt ? `, read ${output.meta.analyzedAt}` : ''}**
 ${recs.join('\n\n')}
 
 ${output.meta ? `Analyzed: ${output.meta.tradersAnalyzed} traders, ${output.meta.positionsScanned} positions` : ''}

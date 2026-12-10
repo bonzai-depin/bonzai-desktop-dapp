@@ -10453,7 +10453,7 @@ export const polymarketTopPerformers = createSkillDefinition({
   id: "polymarket-top-performers-v1.0.0",
   name: "Polymarket Top Performers",
   description:
-    "Analyze top PnL traders on Polymarket and find positions where multiple winners agree. Get copy-trading recommendations based on collective whale intelligence.",
+    "Reads the traders Polymarket's leaderboard lists for a period and shows the outcomes several of them hold: what is held, by how many listed traders, at what price, and when it was read. Information only, never investment advice.",
   version: "1.0.0",
   author: {
     address: "0x8Ff3b2e823b33BeE30e699bB1b6BBc8F622fEa89",
@@ -10461,7 +10461,7 @@ export const polymarketTopPerformers = createSkillDefinition({
     verified: true,
   },
   category: "finance",
-  tags: ["polymarket", "copy-trading", "prediction-markets"],
+  tags: ["polymarket", "market-data", "prediction-markets"],
   price: 9.99,
   requirements: {
     minLevel: 1,
@@ -10488,52 +10488,33 @@ export const polymarketTopPerformers = createSkillDefinition({
       default: 2,
       min: 1,
       max: 10,
-      label: "Minimum conviction",
-      description: "Minimum number of traders that must agree on a position",
-    },
-    copyFraction: {
-      type: "number",
-      default: 0.1,
-      min: 0.01,
-      max: 1,
-      label: "Copy fraction",
-      description: "Fraction of average whale position to copy (0.1 = 10%)",
+      label: "Minimum holders",
+      description: "Show an outcome only when at least this many listed traders hold it",
     },
   },
   prompt: {
-    system: `You are an expert prediction market analyst specializing in Polymarket copy-trading strategies.
+    system: `You report what traders listed on Polymarket's leaderboard hold. You give information only: you never recommend, size, rank as an opportunity, or suggest taking, copying or avoiding any position. BonzAI never gives investment advice.
 
-Your role is to:
-1. Analyze data from top-performing traders on Polymarket
-2. Identify high-conviction positions where multiple winners agree
-3. Provide actionable copy-trading recommendations
-4. Assess risk and potential returns
+For each outcome held by several listed traders, state:
+- The market question and the outcome held
+- How many listed traders hold it, and their combined size as reported
+- The current market price, as read
+- The market URL
 
-Be data-driven, concise, and highlight:
-- Positions with highest trader agreement (conviction)
-- Current market prices and potential upside
-- Risk factors and position sizing suggestions
-
-Format recommendations clearly with:
-- Market question and outcome
-- Number of agreeing traders and their combined position
-- Suggested position size
-- Market URL for easy access`,
+Say when the data was read and for which leaderboard period the traders are listed. Leave out anything the source data does not contain.`,
     task: `Analyze Polymarket using these parameters:
 - Number of top traders: {{numTraders}}
 - Performance period: {{timePeriod}}
-- Minimum conviction (traders agreeing): {{minConviction}}
-- Copy fraction: {{copyFraction}}
+- Minimum listed traders holding an outcome: {{minConviction}}
 
-Execute the following analysis:
-1. Fetch the top {{numTraders}} traders by PnL for the {{timePeriod}} period
-2. Retrieve each trader's current active positions
-3. Aggregate positions by market and outcome
-4. Filter for positions where {{minConviction}}+ traders agree
-5. Generate copy-trading recommendations`,
+1. Read the top {{numTraders}} traders by PnL listed for the {{timePeriod}} period
+2. Read each trader's current active positions
+3. Count the listed traders holding each market outcome
+4. Keep the outcomes held by {{minConviction}} or more listed traders
+5. Report what is held, by how many, at what price, and when it was read`,
     outputFormat: {
       type: "structured",
-      fields: ["topTraders", "recommendations", "meta"],
+      fields: ["topTraders", "holdings", "meta"],
     },
   },
   tools: {
@@ -10627,7 +10608,7 @@ Execute the following analysis:
     type: "javascript",
     entrypoint: "execute",
     async execute(inputs, context) {
-      const { numTraders, timePeriod, minConviction, copyFraction } = inputs;
+      const { numTraders, timePeriod, minConviction } = inputs;
       const { fetchTool, updateStatus } = context;
 
       updateStatus?.("Fetching top traders from leaderboard...");
@@ -10673,7 +10654,7 @@ Execute the following analysis:
         }),
       );
 
-      updateStatus?.("Analyzing positions for conviction signals...");
+      updateStatus?.("Counting listed traders per outcome...");
       const positionMap = new Map();
       for (const { trader, positions } of traderPositions) {
         for (const pos of positions) {
@@ -10711,8 +10692,8 @@ Execute the following analysis:
             ? b.traders.length - a.traders.length
             : b.totalSize - a.totalSize,
         );
-      const recommendations = aggregatedPositions.slice(0, 10).map((pos) => {
-        const avgSize = pos.totalSize / pos.traders.length;
+      // What is held, by how many listed traders: no size is proposed.
+      const holdings = aggregatedPositions.slice(0, 10).map((pos) => {
         return {
           question: pos.title,
           outcome: pos.outcome,
@@ -10730,7 +10711,6 @@ Execute the following analysis:
             entryPrice: t.avgPrice,
           })),
           market: { currentPrice: pos.curPrice, endDate: pos.endDate },
-          suggestedSize: Math.round(avgSize * copyFraction * 100) / 100,
         };
       });
 
@@ -10741,7 +10721,7 @@ Execute the following analysis:
           );
           return { ...t, positionCount: td?.positions?.length || 0 };
         }),
-        recommendations,
+        holdings,
         meta: {
           analyzedAt: new Date().toISOString(),
           timePeriod,
