@@ -8,6 +8,7 @@
       v-if="statusNotification.show"
       class="agent-status-toast fira-sans-condensed-black-italic"
       :class="`agent-status-toast--${statusNotification.type}`"
+      :role="statusNotification.type === 'danger' ? 'alert' : 'status'"
     >
       <span class="agent-status-toast__body">
           <span class="material-symbols-outlined" aria-hidden="true">
@@ -1623,9 +1624,11 @@ export default {
       }
     };
 
+    // One error, not two: on the creator, RoleplayChat reads the same roster and says it could not, in place, with
+    // Retry. Elsewhere (My Agents) this toast is the only word of it.
     const refreshCompanionRoster = () => loadSmartAgents().catch(error => {
       console.error('[SmartAgent] Could not reload the agents:', error);
-      showNotification(failureText(error, 'agentScreen.rosterFailed'), 'danger');
+      if (activeTab.value !== 'browseAgents') showNotification(failureText(error, 'agentScreen.rosterFailed'), 'danger');
     });
     // My Agents lists the saved agents from the moment Smart Agents opens, not once something else has loaded them.
     onMounted(() => { window.addEventListener('bonzai:agents-changed', refreshCompanionRoster); refreshCompanionRoster(); });
@@ -2638,15 +2641,16 @@ p {
   font-weight: 100;
 }
 
+/* Toasts draw above the activity bar and everything else but nothing: the toast layer. */
 .agent-status-toast {
   position: fixed;
-  top: 1em;
-  right: 1em;
-  z-index: 50;
-  max-width: min(520px, calc(100vw - 2rem));
-  padding: 12px 14px;
+  top: var(--bz-space-4);
+  right: var(--bz-space-4);
+  z-index: var(--bz-z-toast);
+  max-width: min(calc(var(--bz-space-8) * 8 + var(--bz-space-2)), calc(100vw - var(--bz-space-6)));
+  padding: var(--bz-space-3) var(--bz-space-4);
   border: 1px solid var(--bz-border);
-  border-radius: 8px;
+  border-radius: var(--bz-r-sm);
   background: var(--bz-panel);
   color: var(--bz-fg);
   box-shadow: var(--bz-shadow-soft);
@@ -2655,9 +2659,9 @@ p {
 .agent-status-toast__body {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: 1rem;
-  line-height: 1.2;
+  gap: var(--bz-space-2);
+  font-size: var(--bz-type-item-title);
+  line-height: var(--bz-leading-item-title);
 }
 
 .agent-status-toast--success { border-color: var(--bz-emerald-500); }

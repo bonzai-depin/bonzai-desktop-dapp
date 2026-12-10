@@ -305,6 +305,26 @@ test('an unread saved roster blocks the save until retry recovers it without los
     assert.equal(await management.getByRole('alert').filter({ hasText: fr.rosterLoadFailed }).getByRole('button').evaluate(element => element.__bzTip), fr.rosterRetryTip);
     await setLocale('en');
     await loadError.waitFor();
+    // Smart Agents' own reload failed as well, and the creator already says so in place: one error, not two.
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.agent-status-toast').count(), 0, 'no toast repeats the alert');
+    // On My Agents nothing else says it: the toast does, as an alert, drawn above the activity bar.
+    await page.getByRole('button', { name: /My Agents$/ }).first().click();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:agents-changed')));
+    const toast = page.locator('.agent-status-toast');
+    await toast.waitFor();
+    assert.equal(await toast.getAttribute('role'), 'alert');
+    assert.ok((await toast.textContent()).includes(en.rosterFailed), 'in the catalog\'s words');
+    const onTop = await toast.evaluate(element => {
+      const bar = document.querySelector('.app-activity').getBoundingClientRect(), box = element.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = Math.max(box.top, bar.top) + 2;
+      return { overlaps: box.top < bar.bottom, hit: element.contains(document.elementFromPoint(x, y)) };
+    });
+    assert.ok(onTop.overlaps, 'the toast sits over the bar');
+    assert.ok(onTop.hit, 'and is drawn above it');
+    await toast.waitFor({ state: 'detached', timeout: 5000 });
+    await page.getByRole('button', { name: /Create Agent$/ }).first().click();
+    await loadError.waitFor();
     assert.equal(await management.locator('.companion-grid .companion-card').count(), 0, 'A read failure cannot seed a replacement roster');
     assert.equal(await management.getByRole('combobox', { name: 'Saved smart agents' }).count(), 0);
     const creator = management.locator('.custom-companion-form');
