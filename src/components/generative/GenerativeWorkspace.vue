@@ -44,7 +44,7 @@
           <BonzaiPulse variant="dot" />
           {{ progress.label || i18n.t('generation.crafting') }}
         </span>
-        <span class="bz-mono bz-genprogress__pct">{{ Math.round(progress.pct || 0) }}%</span>
+        <span class="bz-metric bz-genprogress__pct">{{ Math.round(progress.pct || 0) }}%</span>
       </div>
       <BonzaiPulse variant="bar" :percent="Math.max(0, Math.min(100, progress.pct || 0))" />
     </div>
@@ -187,7 +187,7 @@ const emit = defineEmits(["update:modelValue"]);
   gap: var(--bz-space-3);
 }
 .bz-workspace__icon {
-  font-size: 28px !important;
+  font-size: var(--bz-size-h1) !important;
   color: var(--bz-purple-300);
 }
 .bz-workspace__subtitle {
@@ -214,7 +214,7 @@ const emit = defineEmits(["update:modelValue"]);
   display: inline-flex;
   align-items: center;
   gap: var(--bz-space-2);
-  height: 36px;
+  height: calc(var(--bz-space-6) + var(--bz-space-1));
   padding: 0 var(--bz-space-4);
   background: var(--bz-canvas);
   border: 1px solid var(--bz-border);
@@ -238,13 +238,13 @@ const emit = defineEmits(["update:modelValue"]);
   color: var(--bz-fg);
 }
 .bz-mode-chip:disabled { opacity: 0.5; cursor: not-allowed; }
-.bz-mode-chip .material-symbols-outlined { font-size: 18px !important; }
+.bz-mode-chip .material-symbols-outlined { font-size: var(--bz-type-18) !important; }
 .bz-mode-chip__badge {
   margin-left: var(--bz-space-2);
   padding: 1px var(--bz-space-2);
   border: 1px solid var(--bz-border);
   border-radius: var(--bz-r-pill);
-  font-size: 10px;
+  font-size: var(--bz-size-micro);
 }
 
 /* ── Progress ─────────────────────────────────────────────────── */
@@ -272,18 +272,15 @@ const emit = defineEmits(["update:modelValue"]);
   gap: var(--bz-space-2);
 }
 .bz-genprogress__label--pill {
-  padding: 8px 12px;
+  padding: var(--bz-space-2) var(--bz-space-3);
   border: 1px solid color-mix(in srgb, var(--bz-fg) 18%, transparent);
-  border-radius: 999px;
+  border-radius: var(--bz-r-pill);
   background: color-mix(in srgb, var(--bz-panel) 82%, var(--bz-accent) 18%);
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--bz-accent) 24%, transparent);
   animation: bz-progress-pill-pulse 1.8s ease-in-out infinite;
 }
 .bz-genprogress__pct {
   color: var(--bz-fg-mid);
-  font-family: "Fira Sans Condensed", var(--bz-font-body);
-  font-weight: 900;
-  font-style: italic;
   font-size: var(--bz-size-h3);
 }
 
@@ -293,7 +290,7 @@ const emit = defineEmits(["update:modelValue"]);
     transform: translateY(0);
   }
   50% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--bz-accent) 0%, transparent);
+    box-shadow: 0 0 0 var(--bz-space-2) color-mix(in srgb, var(--bz-accent) 0%, transparent);
     transform: translateY(-1px);
   }
 }
