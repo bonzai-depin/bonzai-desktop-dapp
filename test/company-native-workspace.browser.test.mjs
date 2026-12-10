@@ -118,7 +118,22 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     const providers=page.getByRole('switch',{name:/Use the providers selected in Network/});
     assert.equal(await providers.isChecked(),false,'off until the owner turns it on');
     assert.match(await page.locator('.charter-privacy__switch').textContent(),/sentences you type.*prompts of its creations/);
-    // Its tooltip says to whom it goes: the provider selected in Network, and linked devices for a model too large here.
+    // Its tooltip says to whom it goes, by the app's network mode. In Private mode no provider gets anything: only linked
+    // devices, for a model too large here.
+    await page.locator('.charter-privacy__switch').hover();
+    const privateTip=await page.getByRole('tooltip').innerText();
+    assert.match(privateTip,/linked devices.*Network is not set to use providers, so nothing goes to one until it is.*When off, everything stays on this device/s);
+    assert.doesNotMatch(privateTip,/goes to the provider selected in Network/);
+    if(process.env.BONZAI_SHOTS){
+      const size=page.viewportSize();
+      await page.addStyleTag({url:'/src/assets/guide.css'});
+      for(const theme of ['default','light'])for(const width of [1440,720]){await page.mouse.move(0,0);await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:1000});await page.locator('.charter-privacy__switch').scrollIntoViewIfNeeded();await page.locator('.charter-privacy__switch').hover();await page.getByRole('tooltip').waitFor();await page.waitForTimeout(250);await page.screenshot({path:`${process.env.BONZAI_SHOTS}/team-privacy-tip-${theme}-${width}.png`});}
+      await page.evaluate(()=>delete document.documentElement.dataset.theme);await page.setViewportSize(size);
+    }
+    await page.mouse.move(0,0);
+    await page.getByRole('tooltip').waitFor({state:'hidden'});
+    // In Consumer mode, what it sends goes to the provider selected in Network.
+    await page.evaluate(async()=>{const {default:mesh}=await import('/src/stores/meshStore.js');mesh.setMode('consumer');});
     await page.locator('.charter-privacy__switch').hover();
     assert.match(await page.getByRole('tooltip').innerText(),/provider selected in Network.*linked devices.*When off, everything stays on this device/s);
     await page.mouse.move(0,0);

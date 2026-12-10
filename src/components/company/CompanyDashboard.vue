@@ -835,7 +835,7 @@
             </div>
             <template v-if="teamKeepsRecords">
               <p class="charter-privacy__state" role="status">{{ $ui(charterDraft.providers ? 'This team may use the providers selected in Network when the app is set to use them. Each result made there says where.' : 'This team keeps records about people and companies: only models on this device read them, never a provider, a peer or a linked device, whatever the app’s network mode.') }}</p>
-              <label v-tip="$ui('When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device.')" class="charter-privacy__switch">
+              <label v-tip="appUsesProviders ? $ui('When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device.') : $t('companyScreen.providersTipNoProvider')" class="charter-privacy__switch">
                 <input v-model="charterDraft.providers" type="checkbox" role="switch" class="charter-toggle" />
                 <span><strong>{{ $ui('Use the providers selected in Network') }}</strong><small>{{ $ui('Turning this on sends them the sentences you type, the messages this team rewords, your questions, the lines of the daily brief and the prompts of its creations, with any file a creation holds.') }}</small></span>
               </label>
@@ -1224,6 +1224,7 @@ import { actionDisplayName } from "../../services/company/actionLabels.js";
 import { keepsRecords, providersSwitchedOn } from "../../shared/teamPrivacy.js";
 import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick, provide } from "vue";
 import companyStore from "../../stores/companyStore.js";
+import meshStore from "../../stores/meshStore.js";
 import { DEFAULT_COMPANIONS, listAllLLMs } from "../../skills/flagship.js";
 import { SKILL_MANIFESTS } from "../../services/company/skillManifests.js";
 import CompanyConnectors from "./CompanyConnectors.vue";
@@ -1413,6 +1414,8 @@ export default {
     // The rule reads a team as main stores it: the template it was made from, and its charter.
     const asTeam = (charter) => ({ templateId: charter?.template?.id || null, charter: charter || {} });
     const teamKeepsRecords = computed(() => keepsRecords(asTeam(props.charter)));
+    // Only Consumer mode sends work to a provider: in Private or Provider mode, the switch's tip says nothing goes to one.
+    const appUsesProviders = computed(() => meshStore.state.mode === 'consumer');
     const modelAvailability = reactive({});
     const modelDownloading = reactive({});
     const roleDownloadError = ref('');
@@ -2698,7 +2701,7 @@ export default {
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, registerQuery, openCited, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
       isFullscreen,
-      charterDraft, charterBusy, charterError, charterSaved, teamSettingsSection, teamSettingsSections, companyDisplayName, saveCharter, resetCharterDraft, teamKeepsRecords,
+      charterDraft, charterBusy, charterError, charterSaved, teamSettingsSection, teamSettingsSections, companyDisplayName, saveCharter, resetCharterDraft, teamKeepsRecords, appUsesProviders,
       state: displayState,
       goalLimit, auditLimit, expandedWorkResults,
       filledRoles, treasuryEntries, totalSales,
