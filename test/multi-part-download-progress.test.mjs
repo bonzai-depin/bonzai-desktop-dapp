@@ -21,9 +21,10 @@ const declaration = name => {
 const plain = value => JSON.parse(JSON.stringify(value));
 const NAMES = ['normalizeModelFilename', 'parseMultiPartGGUF', 'generateMultiPartFilenames', 'generatePartUrl', 'multiPartPaths', 'downloadMultiPartModel'];
 
-function load({ cancelAtPart = 0 } = {}) {
+function load({ cancelAtPart = 0, cancelAfterPart = 0 } = {}) {
   const sent = [];
   const seen = [];
+  const started = [];
   class CancelError extends Error {}
   const context = vm.createContext({
     console: { log() {}, warn() {}, error() {} },
@@ -32,16 +33,21 @@ function load({ cancelAtPart = 0 } = {}) {
     win: { setProgressBar() {}, webContents: { send: (channel, data) => sent.push([channel, data]) } },
     download: async (_win, url, options) => {
       const part = Number(url.match(/-(\d{5})-of-/)[1]);
-      options.onStarted({ cancel() {} });
+      started.push(part);
+      const item = { done: false, cancelled: false, cancel() { if (!this.done) this.cancelled = true; } };
+      options.onStarted(item);
       options.onProgress({ percent: 0.5 });
       // What a screen would find while the part downloads: the list main answers and the item Cancel stops.
       seen.push({ active: [...context.activeDownloads.keys()], items: [...context.activeDownloadItems.keys()] });
       if (part === cancelAtPart) throw new CancelError('cancelled');
+      item.done = true;
+      // Cancel pressed once this part has finished, before the next starts: what the screen's Cancel reaches.
+      if (part === cancelAfterPart) context.activeDownloadItems.get([...context.activeDownloadItems.keys()][0]).cancel();
       return { getSavePath: () => path.join('/models', options.filename) };
     },
   });
   vm.runInContext(NAMES.map(declaration).join('\n'), context);
-  return { context, sent, seen };
+  return { context, sent, seen, started };
 }
 
 const qwen4 = () => {
@@ -76,6 +82,18 @@ test('a multi-part model already downloading is not started twice, and a cancel 
   assert.deepEqual(plain(await context.downloadMultiPartModel(context.win, model.url, model.filename, multiPart)), { error: 'This model is already downloading' });
   context.activeDownloads.clear();
   assert.deepEqual(plain(await context.downloadMultiPartModel(context.win, model.url, model.filename, multiPart)), { canceled: true, isMultiPart: true });
+  assert.equal(context.activeDownloads.size, 0);
+  assert.equal(context.activeDownloadItems.size, 0);
+});
+
+test('a cancel between two parts stops the model: the next part never starts', async () => {
+  const model = qwen4();
+  const { context, sent, started } = load({ cancelAfterPart: 1 });
+  const multiPart = context.parseMultiPartGGUF(model.filename);
+  assert.deepEqual(plain(await context.downloadMultiPartModel(context.win, model.url, model.filename, multiPart)), { canceled: true, isMultiPart: true });
+  assert.deepEqual(started, [1], 'part 2 is never asked for');
+  const last = plain(sent.filter(([channel]) => channel === 'download-progress').at(-1)[1]);
+  assert.deepEqual([last.filename, last.status], [model.filename, 'canceled'], 'the screen hears it was cancelled');
   assert.equal(context.activeDownloads.size, 0);
   assert.equal(context.activeDownloadItems.size, 0);
 });

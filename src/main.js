@@ -6102,7 +6102,11 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
   if (activeDownloads.has(key)) return { error: "This model is already downloading" };
   console.log(`[Multi-Part Download] Starting download of ${totalParts} parts for ${baseName}`);
   activeDownloads.set(key, { url: baseUrl, percent: 0, status: "downloading" });
-  activeDownloadItems.delete(key);
+  // One cancel for the whole model: it stops the part downloading now and is checked before each part starts.
+  // Between parts the last part's item has finished, and stopping it alone would let the next part start.
+  let cancelled = false;
+  let current = null;
+  activeDownloadItems.set(key, { cancel: () => { cancelled = true; current?.cancel(); } });
 
   try {
     // Phase 1: Download all parts (80% of progress)
@@ -6111,6 +6115,10 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
       const partFilename = normalizeModelFilename(partFilenames[i]);
       const partUrl = generatePartUrl(baseUrl, partNum, totalParts);
       const partPath = path.join(MODEL_DIR, partFilename);
+      if (cancelled) {
+        win.webContents.send("download-progress", { filename: key, percent: 0, part: partNum, totalParts, phase: "downloading", status: "canceled" });
+        throw new CancelError();
+      }
 
       // Skip if part already exists
       if (fs.existsSync(partPath)) {
@@ -6134,7 +6142,9 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
         directory: MODEL_DIR,
         showBadge: false,
         onStarted: (item) => {
-          activeDownloadItems.set(key, item);
+          current = item;
+          // A cancel that came while this part was being asked for stops it as it starts.
+          if (cancelled) item.cancel();
         },
         onProgress: (p) => {
           // Download phase is 0-80% of total progress
