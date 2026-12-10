@@ -80,9 +80,6 @@ export const useSkillStore = defineStore('skill', () => {
     updateDebouncedSearch(newValue);
   });
 
-  // Pending skill navigation (set when navigating from outside SmartAgent)
-  const pendingSkillId = ref(null);
-
   // ═══════════════════════════════════════════════════════════════════════════
   // AUTONOMOUS COMPANION MODE (Global State)
   // Persists across views - companion continues generating while user navigates
@@ -1199,20 +1196,6 @@ REQUIREMENTS:
     };
   };
 
-  /**
-   * Request navigation to a specific skill (consumed by SmartAgent)
-   */
-  const requestSkillNavigation = (skillId) => {
-    pendingSkillId.value = skillId;
-  };
-
-  /**
-   * Clear pending skill navigation (called by SmartAgent after consuming)
-   */
-  const clearPendingSkillId = () => {
-    pendingSkillId.value = null;
-  };
-
   // ═══════════════════════════════════════════════════════════════════════════
   // RETURN
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1289,11 +1272,6 @@ REQUIREMENTS:
     addEngagedPost,
     hasEngagedPost,
     clearMoltbookState,
-
-    // Navigation
-    pendingSkillId,
-    requestSkillNavigation,
-    clearPendingSkillId,
   };
 });
 

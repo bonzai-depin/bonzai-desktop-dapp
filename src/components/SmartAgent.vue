@@ -685,7 +685,9 @@ export default {
     const serviceAgents = computed(() => smartAgentCatalog.agents.filter(agent => !agent.isLocal));
     const activeTab = ref("browseAgents");
     // The guided tour control starts the tour of the sub-screen on screen (src/services/guide/tours.js).
-    watch(activeTab, (tab) => showScreen("agent", { browseAgents: "create", "my-agents": "mine" }[tab] || "workflows"), { immediate: true });
+    // The guide's screen of the Agents view, each with its tour (VIEW_TOURS.agent). The runner a team's studio embeds
+    // is not a screen of this view: it tells the guide nothing.
+    watch(activeTab, (tab) => { if (!props.companyWorkflowId) showScreen("agent", { browseAgents: "create", "my-agents": "mine" }[tab]); }, { immediate: true });
     const companionCreator = ref(null);
     const isCompanionDemo = new URLSearchParams(window.location.search).get("demo")?.startsWith("companion-") || false;
     const isAgentRailCollapsed = ref(true);
@@ -1611,8 +1613,8 @@ export default {
 
     const selectAgentMode = (mode) => {
       if (props.companyWorkflowId) return;
-      if (!["browseAgents", "my-agents", "my-skills"].includes(mode)) return;
-      if (mode === "browseAgents" || mode === "my-skills") selectSkillById(roleplayCompanion.id);
+      if (!["browseAgents", "my-agents"].includes(mode)) return;
+      if (mode === "browseAgents") selectSkillById(roleplayCompanion.id);
       activeTab.value = mode;
     };
 
@@ -1797,20 +1799,6 @@ export default {
       finally { skillsLoading.value = false; }
     };
 
-    const isPreviewMode = ref(false);
-
-    const runSkill = (skill) => {
-      isPreviewMode.value = false;
-      selectSkillById(skill.id);
-      activeTab.value = "my-skills";
-    };
-
-    const previewSkill = (skill) => {
-      isPreviewMode.value = true;
-      selectSkillById(skill.id);
-      activeTab.value = "my-skills";
-    };
-
     const selectSkillById = (skillId) => {
       selectedSkillId.value = skillId;
       const skill = skillStore.getSkillById(skillId);
@@ -1834,29 +1822,14 @@ export default {
     // Lifecycle - optimized with parallel initialization
     let initialSkillsReady = false;
     let isUnmounted = false;
-    const consumePendingSkill = () => {
-      if (props.companyWorkflowId) return false;
-      const pendingId = skillStore.pendingSkillId;
-      if (!pendingId) return false;
-      const skill = skillStore.getSkillById(pendingId);
-      if (!skill || skill.disabled) return false;
-      if (pendingId !== roleplayCompanion.id) {
-        skillStore.clearPendingSkillId();
-        window.dispatchEvent(new CustomEvent('bonzai:run-agent-workflow', { detail: { skillId: pendingId } }));
-        return true;
-      }
-      runSkill(skill);
-      skillStore.clearPendingSkillId();
-      return true;
-    };
     onMounted(async () => {
       // Refresh skill store on every mount (Agents tab re-entry)
       await refreshSkills();
       if (isUnmounted) return;
       initialSkillsReady = true;
+      // The workflow runner opens only inside a team's studio; the Agents view opens on Create Agent.
       if (props.companyWorkflowId) { selectSkillById(props.companyWorkflowId); activeTab.value = "my-skills"; }
-      const navigated = consumePendingSkill();
-      if (!navigated && activeTab.value === "browseAgents") selectSkillById(roleplayCompanion.id);
+      else if (activeTab.value === "browseAgents") selectSkillById(roleplayCompanion.id);
 
       // Run independent checks in parallel for faster startup
       await Promise.all([
@@ -1903,12 +1876,6 @@ export default {
     watch(() => skillModelRequirements.value.map(model => model.filename || model.key).join('|'), () => {
       if (initialSkillsReady) checkModelAvailability();
     });
-
-    // Watch for pending skill navigation from external sources (e.g., companion notification)
-    watch(
-      () => [skillStore.pendingSkillId, skillStore.skills],
-      () => { if (initialSkillsReady) consumePendingSkill(); },
-    );
 
     return {
       personalAgents, offeringService, serviceAgents, augmentAgentId, setupOwnedAgent,
@@ -1982,9 +1949,6 @@ export default {
       getSkillContentIcons,
       openUnlockModal,
       refreshSkills, skillsLoading, skillsLoadError, clearWorkflowFilters,
-      runSkill,
-      previewSkill,
-      isPreviewMode,
       availableSkills,
       web3Store,
 

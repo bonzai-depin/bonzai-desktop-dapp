@@ -5,10 +5,11 @@ import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
-// Smart Agents creates and keeps agents; workflows run in Smart Workflows. A workflow asked for while Smart Agents
-// is still loading is not lost: once its skills are ready it is handed to Smart Workflows, once. Creating an agent
-// asks for a language model and the portrait pipeline only, and a hire that fails stays put and says so in words.
-test('a workflow asked for during startup goes to Smart Workflows once; Create Agent needs only a language model and the portrait; a failed hire stays put', { skip: !url, timeout: 90000 }, async () => {
+// Smart Agents creates and keeps agents; workflows run in a team's studio. Each screen it shows the guide has a tour
+// of its own, so the guided tour never falls back to another screen's; the runner a team's studio embeds is not one
+// of its screens. Creating an agent asks for a language model and the portrait pipeline only, and a hire that fails
+// stays put and says so in words.
+test('each Smart Agents screen has its own tour and an embedded runner shows the guide none; Create Agent needs only a language model and the portrait; a failed hire stays put', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -24,6 +25,14 @@ test('a workflow asked for during startup goes to Smart Workflows once; Create A
       const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { createPinia } = await import(`/node_modules/.vite/deps/pinia.js?v=${servedDeps}`);
       const { default: SmartAgent } = await import('/src/components/SmartAgent.vue');
+      // The guide's modules at the URLs the view imports, so the screen it reports is the one read here.
+      const guideUrl = (name) => componentSource.match(new RegExp(`from ["']([^"']*/services/guide/${name}\\.js[^"']*)["']`))[1];
+      window.guide = { ...(await import(guideUrl('viewScreens'))), ...(await import('/src/services/guide/tours.js')) };
+      window.mountEmbedded = () => {
+        const host = document.body.appendChild(document.createElement('div'));
+        window.embedded = createApp({ render: () => h(SmartAgent, { companyWorkflowId: 'video-captioning-v1.0.0', ref: instance => { window.embeddedView = instance; } }) }).use(pinia).use(createI18nPlugin());
+        window.embedded.mount(host);
+      };
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
       i18n.setLocale('en');
       const pinia = createPinia();
@@ -39,14 +48,26 @@ test('a workflow asked for during startup goes to Smart Workflows once; Create A
       window.agentFixture.mount('#agent-test');
     }, await servedDepsVersion(url));
     await page.waitForFunction(() => window.completeAgentRefresh);
-    await page.evaluate(() => window.agentSkillStore.requestSkillNavigation('video-captioning-v1.0.0'));
-    assert.deepEqual(await page.evaluate(() => window.handoffs), [], 'nothing is handed over before the skills are ready');
     await page.evaluate(() => window.completeAgentRefresh());
-    await page.waitForFunction(() => window.handoffs.length > 0);
-    await page.waitForTimeout(300);
-    assert.deepEqual(await page.evaluate(() => window.handoffs), [{ skillId: 'video-captioning-v1.0.0' }], 'handed to Smart Workflows once');
-    assert.equal(await page.evaluate(() => window.agentSkillStore.pendingSkillId), null);
-    assert.equal(await page.evaluate(() => window.agentView.activeTab), 'browseAgents', 'Smart Agents stays on Create Agent');
+    assert.equal(await page.evaluate(() => window.agentView.activeTab), 'browseAgents', 'Smart Agents opens on Create Agent');
+    // Every screen the rail offers, as the guide sees it: each names a tour of its own in VIEW_TOURS.
+    const screens = [];
+    for (const item of await page.locator('.agent-mode-tabs .bz-mode-chip, .agent-command-rail .agent-rail-item').all()) {
+      await item.click();
+      screens.push(await page.evaluate(() => {
+        const screen = window.guide.viewScreens.agent;
+        return { screen, own: Object.hasOwn(window.guide.VIEW_TOURS.agent, screen), tour: window.guide.tourForView('agent', screen) };
+      }));
+    }
+    assert.deepEqual(screens, [{ screen: 'create', own: true, tour: 'agent' }, { screen: 'mine', own: true, tour: 'agent-mine' }]);
+    await page.locator('.agent-mode-tabs .bz-mode-chip, .agent-command-rail .agent-rail-item').first().click();
+    // The runner a team's studio embeds tells the guide nothing: the Agents view keeps the screen it showed.
+    await page.evaluate(() => { window.completeAgentRefresh = null; window.mountEmbedded(); });
+    await page.waitForFunction(() => window.completeAgentRefresh);
+    await page.evaluate(() => window.completeAgentRefresh());
+    await page.waitForFunction(() => window.embeddedView?.activeTab === 'my-skills' && window.embeddedView.selectedSkillId === 'video-captioning-v1.0.0');
+    assert.equal(await page.evaluate(() => window.guide.viewScreens.agent), 'create');
+    await page.evaluate(() => window.embedded.unmount());
 
     await page.waitForFunction(() => window.agentView.modelAvailabilityChecked);
     assert.equal(await page.evaluate(() => window.agentView.selectedSkillId), 'roleplay-companion-v1.0.0');
