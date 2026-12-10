@@ -206,6 +206,22 @@ class VideoTestRouteTest(unittest.TestCase):
         self.assertEqual((response.status_code, response.json["code"], response.json["missing"]), (409, "model_missing", []))
         self.assertEqual(self.connections, [])
 
+    def test_a_source_image_that_cannot_be_read_is_the_requests_fault_not_a_missing_model(self):
+        # A path to a picture that is not there once answered 409 model_missing, and the screen sent the reader to
+        # Download Required for a model already on this device.
+        self.cached = set(self.scope["WAN_TEST_FILES"])
+        self.scope.update(logger=mock.Mock(), io=__import__("io"),
+                          load_image=mock.Mock(side_effect=FileNotFoundError("/Users/someone/Pictures/gone.png")),
+                          Image=mock.Mock(**{"open.side_effect": OSError("cannot identify image file")}),
+                          _decode_image_base64=lambda _: b"not a picture")
+        for request in ({"image_url": "/Users/someone/Pictures/gone.png"}, {"image_base64": "aGk="}):
+            with self.subTest(request=sorted(request)):
+                response = self.client.post("/video/test", json={"prompt": "A harbour at dawn", **request})
+                self.assertEqual(response.status_code, 400, response.json)
+                self.assertEqual(response.json, {"error": "invalid_image", "message": "The source image could not be read."})
+        self.genbus.new.assert_not_called()
+        self.assertEqual(self.connections, [])
+
     def test_any_other_failure_of_a_test_run_stays_a_failure(self):
         def failed():
             raise RuntimeError("out of memory")

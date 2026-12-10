@@ -196,3 +196,25 @@ test('language model downloads total their published sizes, and say when that is
   assert.deepEqual(presentation.publishedNeed([{ filesizeBytes: 4.5e9 }, {}]), { needBytes: 4.5e9, needKnown: false, freeBytes: null });
   assert.deepEqual(presentation.publishedNeed([]), { needBytes: 0, needKnown: true, freeBytes: null });
 });
+
+// Smart Agents lists a missing model's rows before and after its plan arrives. A pipeline's row once took the
+// flagship's whole-model figure; a row says only what its plan pinned, or "Size not known".
+test("a missing model's rows carry their pinned sizes, and a pipeline without a plan has no size", async () => {
+  const { MODEL_REQUIREMENTS, getSkillModelRequirements } = await import('../src/skills/flagship.js');
+  const music = { key: 'music', ...MODEL_REQUIREMENTS.music, filesizeBytes: 11.1e9 };
+  // No plan yet: named, with no size, and the total is a lower bound.
+  assert.deepEqual(presentation.requirementRows(music, {}).map(row => row.bytes), [null]);
+  assert.equal(presentation.requirementNeed([music], {}).needKnown, false);
+  // Its plan: each row at what is left of it, the total from the plan.
+  const plan = { ok: false, repos: [{ repo: 'ACE-Step/Ace-Step1.5', ok: false, bytes: 8e9 }], required_files: [], free_bytes: 80e9 };
+  const detail = { repos: [{ repo: 'ACE-Step/Ace-Step1.5', bytes: 8e9 }], files: [{ name: 'x.safetensors', bytes: null }], plan };
+  assert.deepEqual(presentation.requirementRows(music, detail).map(row => [row.bytes, row.category]), [[8e9, 'audio'], [null, 'audio']]);
+  assert.deepEqual(presentation.requirementNeed([music], { music: detail }), { needBytes: 8e9, needKnown: true, freeBytes: 80e9 });
+  // A language model is one file: its published size is its row's, and the total's.
+  const lyrics = getSkillModelRequirements('music-video-forge-v1.0.0').find(model => model.parentKey === 'music_fast');
+  assert.equal(lyrics.type, 'llm');
+  assert.deepEqual(presentation.requirementRows(lyrics, {}).map(row => row.bytes), [lyrics.filesizeBytes]);
+  assert.deepEqual(presentation.requirementNeed([lyrics, music], { music: detail }), { needBytes: 8e9 + lyrics.filesizeBytes, needKnown: true, freeBytes: 80e9 });
+  // Several files under one published figure: no row claims the whole of it.
+  assert.deepEqual(presentation.requirementRows({ type: 'llm', filename: ['a.gguf', 'b.gguf'], filesizeBytes: 9e9 }, {}).map(row => row.bytes), [null, null]);
+});

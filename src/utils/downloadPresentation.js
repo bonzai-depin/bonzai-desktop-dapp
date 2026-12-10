@@ -181,3 +181,31 @@ export function publishedNeed(models = []) {
   const sizes = models.filter(Boolean).map(model => Number(model.filesizeBytes) || 0);
   return { needBytes: sizes.reduce((sum, size) => sum + size, 0), needKnown: sizes.every(size => size > 0), freeBytes: null };
 }
+
+// A language model is one file: its published size is that file's. A pipeline is sized only by what its plan pinned:
+// a flagship's whole-model figure is never a row's.
+const publishedBytes = (model = {}) => model.type === 'llm' && Number(model.filesizeBytes) > 0 ? Number(model.filesizeBytes) : null;
+
+/**
+ * A missing model's Download Required rows: its plan's rows, each with the size it pinned. Without a plan, a language
+ * model is one row at its published size; anything else is named with no size, and the card says "Size not known".
+ */
+export function requirementRows(model = {}, detail = {}) {
+  const entries = [...(detail?.repos || []), ...(detail?.files || [])];
+  if (entries.length) return entries.map(entry => ({ ...entry, category: model.type }));
+  const names = [model.filename || model.repo || model.name].flat().filter(Boolean);
+  const bytes = names.length === 1 ? publishedBytes(model) : null;
+  return names.map(name => ({ name, category: model.type, bytes }));
+}
+
+/** What the missing models still have to download: their plans, and the published size of a language model without one. */
+export function requirementNeed(models = [], details = {}) {
+  const need = downloadNeed(...models.map(model => details[model.key]?.plan));
+  for (const model of models) {
+    if (details[model.key]?.plan) continue;
+    const bytes = publishedBytes(model);
+    if (bytes) need.needBytes += bytes;
+    else need.needKnown = false;
+  }
+  return need;
+}

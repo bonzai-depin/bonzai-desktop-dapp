@@ -394,7 +394,7 @@ import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { withTimeout } from "../utils/withTimeout.js";
 import { useI18n, i18n } from "../i18n/index.js";
-import { downloadNeed, fileBytes } from "../utils/downloadPresentation.js";
+import { fileBytes, requirementNeed, requirementRows } from "../utils/downloadPresentation.js";
 import { failureText, screenError } from "./skills/serviceError.js";
 import VueMarkdown from "vue-markdown-render";
 import axios from "axios";
@@ -1523,25 +1523,10 @@ export default {
     const filteredSkills = computed(() => skillStore.filteredSkills);
     const marketplaceSkills = computed(() => skillStore.skills || []);
     const accessibleSkills = computed(() => skillStore.accessibleSkills);
-    const downloadRequirementItems = computed(() => missingModels.value.flatMap((model) => {
-      const detail = modelReadinessDetails[model.key] || {};
-      const entries = [...(detail.repos || []), ...(detail.files || [])];
-      const primaryNames = [model.filename || model.repo || model.name].flat();
-      // A plan's rows carry the sizes it pinned. A model without a plan is one file: its published size is that row's.
-      if (entries.length) return entries.map((entry) => ({ ...entry, category: model.type }));
-      return primaryNames.map((name) => ({ name, category: model.type, bytes: Number(model.filesizeBytes) || null }));
-    }));
+    // A plan's rows carry the sizes it pinned; a language model without a plan is one file at its published size.
+    const downloadRequirementItems = computed(() => missingModels.value.flatMap((model) => requirementRows(model, modelReadinessDetails[model.key])));
     // The card's total: the plans of the missing media models, and the published size of missing language models.
-    const downloadRequirementNeed = computed(() => {
-      const need = downloadNeed(...missingModels.value.map((model) => modelReadinessDetails[model.key]?.plan));
-      for (const model of missingModels.value) {
-        if (modelReadinessDetails[model.key]?.plan) continue;
-        const bytes = Number(model.filesizeBytes);
-        if (bytes > 0) need.needBytes += bytes;
-        else need.needKnown = false;
-      }
-      return need;
-    });
+    const downloadRequirementNeed = computed(() => requirementNeed(missingModels.value, modelReadinessDetails));
     const agentRailItems = computed(() => agentTabs.map((tab) => ({
       value: tab.value, icon: tab.icon, count: null,
       label: t(`agentScreen.${tab.key}`), title: t(`agentScreen.${tab.key}Tip`),

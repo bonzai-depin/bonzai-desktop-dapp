@@ -6979,6 +6979,16 @@ def wan_i2v_video_test():
             "invalid_files": [],
         })), 412
 
+    # The picture is read before any model: a path or data that cannot be read is the request's, never a missing model.
+    try:
+        if image_url:
+            pil_image = load_image(image_url).convert("RGB")
+        else:
+            pil_image = Image.open(io.BytesIO(_decode_image_base64(image_b64))).convert("RGB")
+    except Exception as e:
+        logger.warning("[Wan2.2-test] The source image could not be read: %s", e)
+        return jsonify({"error": "invalid_image", "message": "The source image could not be read."}), 400
+
     _mps_clear_memory()
 
     gen_id = genbus.new("wan_i2v_test", {
@@ -7003,12 +7013,6 @@ def wan_i2v_video_test():
         model_dtype = torch.bfloat16
 
         genbus.progress(gen_id, "loading", 1, 4)
-
-        # Load source image
-        if image_url:
-            pil_image = load_image(image_url).convert("RGB")
-        else:
-            pil_image = Image.open(io.BytesIO(_decode_image_base64(image_b64))).convert("RGB")
 
         # Resize preserving aspect ratio to target dims (cover + center crop)
         src_w, src_h = pil_image.size
@@ -7117,7 +7121,8 @@ def wan_i2v_video_test():
 
     except Exception as e:
         genbus.error(gen_id, str(e))
-        # A file the check found is gone by the time a loader reads it: a missing model, not a failed run.
+        # A file the check found is gone by the time a loader reads it: a missing model, not a failed run. The source
+        # image was read before this, so a file not found here is one a loader reads.
         missing = _wan_test_missing()
         if missing or isinstance(e, FileNotFoundError):
             logger.warning("[Wan2.2-test] A model file is missing: %s", e)
