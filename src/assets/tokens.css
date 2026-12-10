@@ -119,10 +119,12 @@ body {
   --bz-fg:            #f0f0f5;   /* primary text */
   --bz-fg-mid:        #c2c2cc;   /* secondary — labels, captions */
   --bz-fg-low:        #9a9aac;   /* tertiary — metadata, helper text */
-  --bz-fg-faint:      #6b6b7b;   /* placeholder, disabled, divider hint */
+  --bz-fg-faint:      #6b6b7b;   /* never text: rules, dots, disabled borders. Text uses --bz-fg-low */
 
   /* ─── 5. STATUS · semantic, never decorative ──────────────────── */
-  --bz-danger:        #e25555;
+  /* Danger is read as text (destructive buttons, errors): 4.5:1 on canvas, panel, card and raised, and on its soft
+     fill, in every theme; each theme sets its own, moved in lightness only. */
+  --bz-danger:        #f46664;
   --bz-danger-soft:   rgba(226, 85, 85, 0.12);
   --bz-warning:       #d4a017;
   --bz-warning-soft:  rgba(212, 160, 23, 0.12);
@@ -384,7 +386,7 @@ body {
 
 .bz-field-input::placeholder,
 .bz-field-textarea::placeholder {
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
 }
 
 .bz-pill {
@@ -469,7 +471,7 @@ body {
 
 .bz-body  { font-size: var(--bz-size-body); }
 .bz-meta  { font-size: var(--bz-size-meta); color: var(--bz-fg-low); }
-.bz-micro { font-size: var(--bz-size-micro); color: var(--bz-fg-faint); }
+.bz-micro { font-size: var(--bz-size-micro); color: var(--bz-fg-low); }
 
 .bz-mono {
   font-family: var(--bz-font-mono);

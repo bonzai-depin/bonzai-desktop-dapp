@@ -887,7 +887,7 @@ export default {
   background: transparent;
   border: 1px solid var(--bz-fg-faint);
   border-radius: 4px;
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   cursor: pointer;
   transition: all 0.2s ease;
   white-space: nowrap;

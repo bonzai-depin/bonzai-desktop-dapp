@@ -134,7 +134,7 @@ const defaultLabel = computed(() => {
 .bzkbd__key { display: inline-flex; align-items: center; }
 .bzkbd__sep {
   margin: 0 3px;
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   font-weight: 400;
 }
 .bzkbd__glyph {

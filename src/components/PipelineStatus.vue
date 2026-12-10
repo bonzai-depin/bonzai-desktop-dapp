@@ -206,7 +206,7 @@ onUnmounted(() => {
 
 .audit-status {
   font-size: 11px;
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   padding-top: 4px;
 }
 </style>

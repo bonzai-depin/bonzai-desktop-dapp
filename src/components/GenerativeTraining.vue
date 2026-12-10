@@ -530,7 +530,7 @@
       <p v-if="modelsError" class="bz-train__helper" role="alert">{{ modelsError }}</p>
       <p v-if="modelsLoading" class="bz-train__helper" role="status">Loading your model library…</p>
       <div v-if="!modelsLoading && !modelsError && visibleTrainedModels.length === 0" class="bz-train__empty">
-        <span class="material-symbols-outlined" style="font-size:32px;color:var(--bz-fg-faint)">inventory_2</span>
+        <span class="material-symbols-outlined" style="font-size:32px;color:var(--bz-fg-low)">inventory_2</span>
         <p>{{ mode === 'uncensor' ? 'Your completed uncensored models will appear here.' : 'Your completed checkpoints and LoRA adapters will appear here.' }}</p>
       </div>
       <div v-if="visibleTrainedModels.length" class="bz-train__model-list">
@@ -1993,7 +1993,7 @@ const generationDraft = useGenerationDraft({ trainingPurpose, trainingTab, hubMo
 }
 .bz-train__dropzone-hint {
   font-size: var(--bz-size-meta);
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
 }
 .bz-train__dropzone-input {
   position: absolute;
@@ -2220,7 +2220,7 @@ const generationDraft = useGenerationDraft({ trainingPurpose, trainingTab, hubMo
 }
 .bz-train__target-desc {
   font-size: var(--bz-size-micro);
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   line-height: 1.4;
 }
 
@@ -2491,7 +2491,7 @@ const generationDraft = useGenerationDraft({ trainingPurpose, trainingTab, hubMo
 .bz-train__stage.is-running .bz-train__stage-name { color: var(--bz-purple-300); }
 .bz-train__stage-desc {
   font-size: 10px;
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   text-align: center;
   line-height: 1.3;
 }
@@ -2540,7 +2540,7 @@ const generationDraft = useGenerationDraft({ trainingPurpose, trainingTab, hubMo
 }
 .bz-train__metric-hint {
   font-size: 10px;
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
 }
 .bz-train__spectral-badge {
   display: inline-block;
@@ -2620,7 +2620,7 @@ const generationDraft = useGenerationDraft({ trainingPurpose, trainingTab, hubMo
   align-items: center;
   gap: var(--bz-space-2);
   padding: var(--bz-space-5);
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   font-size: var(--bz-size-meta);
 }
 .bz-train__model-list {

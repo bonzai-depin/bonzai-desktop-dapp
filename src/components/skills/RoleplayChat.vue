@@ -10651,7 +10651,7 @@ hr {
 }
 
 .appearance-editor .textarea::placeholder {
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
 }
 
 .appearance-btn {

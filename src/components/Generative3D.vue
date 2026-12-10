@@ -7585,7 +7585,7 @@ p {
   flex-direction: column;
   align-items: center;
   padding: 12px 16px;
-  color: var(--bz-fg-faint) !important;
+  color: var(--bz-fg-low) !important;
   border: 1px solid var(--bz-fg-faint);
   border-radius: 4px;
   background: transparent;

@@ -287,6 +287,6 @@ defineEmits(["pick"]);
   margin-top: var(--bz-space-5);
 }
 .bzes__footer-text {
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
 }
 </style>

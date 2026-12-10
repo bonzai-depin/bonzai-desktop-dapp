@@ -2593,7 +2593,7 @@ h1.bz-h1 {
 }
 
 .tabs a {
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   border-color: var(--bz-border);
 }
 
@@ -2778,7 +2778,7 @@ p {
   background: transparent;
   border: 1px solid var(--bz-fg-faint);
   border-radius: 4px;
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   cursor: pointer;
   transition: all 0.2s ease;
   white-space: nowrap;
@@ -3439,7 +3439,7 @@ input:checked + .slider:before {
 }
 
 ::placeholder {
-  color: var(--bz-fg-faint) !important;
+  color: var(--bz-fg-low) !important;
 }
 
 .filesize {

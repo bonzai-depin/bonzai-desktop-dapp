@@ -2145,7 +2145,7 @@ export default {
 }
 
 .agent-portrait-empty .material-symbols-outlined {
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
   font-size: 56px;
 }
 

@@ -1772,7 +1772,7 @@ hr {
 }
 
 .icon-muted {
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
 }
 
 /* Consumer Mode - Provider Selection */
