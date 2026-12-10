@@ -3,6 +3,7 @@ import { get } from "./connection.js";
 import * as companies from "../../../src/main/db/repos/companies.js";
 import * as issues from "../../../src/main/db/repos/issues.js";
 import * as standing from "../../../src/main/db/repos/teamStanding.js";
+import * as audit from "../../../src/main/db/repos/audit.js";
 import * as market from "../../../src/main/db/repos/teamMarket.js";
 import { brief, understand } from "../../../src/main/db/repos/teamBrief.js";
 import { CONFIG } from "../../../src/config/web3.config.js";
@@ -144,7 +145,11 @@ assert.equal(db.prepare("SELECT status FROM company_team_actions WHERE id=?").ge
 // ── Set aside, it holds for that production ───────────────────────────────────────────────────
 const third = issues.create("forge", { title: "Third video", assigneeRole: "CEO" }).id;
 const third_ = need(third, { productionKey: `media-production/forge/${third}/${MUSIC}` });
-standing.decide("forge", { id: file("forge", third_).id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+// The owner's reason goes with the decision and into the audit log, where the team reads why it was set aside.
+const setAside = file("forge", third_).id;
+standing.decide("forge", { id: setAside, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "  Trop cher pour ce clip, on rend ici.  " });
+assert.deepEqual(JSON.parse(db.prepare("SELECT result FROM company_team_actions WHERE id=?").get(setAside).result), { reason: "Trop cher pour ce clip, on rend ici." });
+assert.equal(audit.recent("forge").map((e) => ({ ...e, ...(e.extra || {}) })).find((e) => e.actionId === setAside && e.status === "owner_dismissed")?.result?.reason, "Trop cher pour ce clip, on rend ici.");
 assert.equal(file("forge", third_), null);
 assert.equal(standing.withdrawNeed("forge", { domain: "market", key: "market:buy_rendering:none" }), 0);
 

@@ -1,5 +1,5 @@
 <template>
-  <article class="approval-card" data-i18n-skip>
+  <article ref="root" class="approval-card" data-i18n-skip>
     <p class="approval-card__effect">{{ card.effect }}</p>
     <!-- The exact arguments, as the agent gave them. A view with its own figures (a purchase) puts them here. -->
     <slot name="args">
@@ -26,18 +26,21 @@
       <p v-if="!missingText.length && card.once && (card.act || card.leaves || card.undo === 'no')" class="approval-card__note">{{ t("companyScreen.approvalOnceNote") }}</p>
       <p v-if="error" class="approval-card__error" role="alert">{{ error }}</p>
       <template v-if="denying">
-        <label class="approval-card__reason"><span>{{ t("companyScreen.approvalReason") }}</span><textarea v-model="reason" rows="3" maxlength="1000" :disabled="busy" /></label>
+        <!-- The reason is required: the line under it says why Confirm is off, and is read with the field and the button. -->
+        <label class="approval-card__reason"><span>{{ t("companyScreen.approvalReason") }}</span><textarea ref="reasonField" v-model="reason" rows="3" maxlength="1000" required aria-required="true" :aria-describedby="hintId" :disabled="busy" /></label>
+        <p :id="hintId" class="approval-card__note">{{ denyHint }}</p>
         <div class="approval-card__buttons">
-          <button v-tip="t(busy ? 'companyScreen.approvalWaitStep' : reason.trim() ? 'companyScreen.approvalDenyTip' : 'companyScreen.approvalReasonFirst')" type="button" class="bz-btn bz-btn--destructive" :disabled="busy || !reason.trim()" @click="$emit('deny', reason.trim())">{{ t("companyScreen.approvalConfirmDeny") }}</button>
-          <button type="button" class="bz-btn bz-btn--ghost" @click="denying = false">{{ t("companyScreen.approvalCancel") }}</button>
+          <button v-tip="denyHint" type="button" class="bz-btn bz-btn--destructive" :aria-describedby="hintId" :disabled="!!denyWhy" @click="decided('deny', reason.trim())">{{ t("companyScreen.approvalConfirmDeny") }}</button>
+          <button type="button" class="bz-btn bz-btn--ghost" @click="cancelDeny">{{ t("companyScreen.approvalCancel") }}</button>
         </div>
       </template>
       <div v-else class="approval-card__buttons">
-        <button v-tip="onceTipText" type="button" class="bz-btn bz-btn--primary" :disabled="!!why" @click="$emit('allow', 'once')">
+        <button v-tip="onceTipText" type="button" class="bz-btn bz-btn--primary" :disabled="!!why" @click="decided('allow', 'once')">
           <span class="material-symbols-outlined" aria-hidden="true">check</span>{{ t(busy ? "companyScreen.approvalSaving" : "companyScreen.approvalAllowOnce") }}
         </button>
-        <button v-if="card.forTask" v-tip="taskTipText" type="button" class="bz-btn bz-btn--ghost" :disabled="!!why" @click="$emit('allow', 'task')">{{ t("companyScreen.approvalAllowTask") }}</button>
-        <button v-tip="t(busy ? 'companyScreen.approvalWaitStep' : 'companyScreen.approvalDenyTip')" type="button" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="denying" @click="denying = true">{{ t("companyScreen.approvalDeny") }}</button>
+        <button v-if="card.forTask" v-tip="taskTipText" type="button" class="bz-btn bz-btn--ghost" :disabled="!!why" @click="decided('allow', 'task')">{{ t("companyScreen.approvalAllowTask") }}</button>
+        <!-- Deny waits for what the decision is recorded under (a name), like Allow; only the reason is asked after it. -->
+        <button ref="denyButton" v-tip="denyTip" type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !!blocked" :aria-expanded="denying" @click="openDeny">{{ t("companyScreen.approvalDeny") }}</button>
       </div>
     </footer>
   </article>
@@ -52,7 +55,7 @@
  */
 import CompanyContextSent from "./CompanyContextSent.vue";
 import CompanySourced from "./CompanySourced.vue";
-import { computed, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
 
@@ -67,7 +70,7 @@ const props = defineProps({
   // The numbers of the items in `sent` the action's values come from, as its step recorded them.
   sources: { type: Array, default: null },
 });
-defineEmits(["allow", "deny", "open-cited"]);
+const emit = defineEmits(["allow", "deny", "open-cited"]);
 // The company screen catalog, read through the app's translate function: it follows the language the owner picks.
 const t = (key, params) => i18n.t(key, params);
 // A view shows one card per action and keys it by the action, so a reason being typed survives a refresh of the card.
@@ -95,6 +98,51 @@ const why = computed(() => props.card.missing?.length ? MISSING[props.card.missi
   : props.blocked || (props.busy ? "companyScreen.approvalWaitStep" : ""));
 const onceTipText = computed(() => t(why.value || props.onceTip || "companyScreen.approvalOnceTip"));
 const taskTipText = computed(() => t(why.value || "companyScreen.approvalTaskTip"));
+// Why Confirm denial is off, as a catalog key; empty when it is on.
+const denyWhy = computed(() => props.blocked || (props.busy ? "companyScreen.approvalWaitStep" : !reason.value.trim() ? "companyScreen.approvalReasonFirst" : ""));
+const denyHint = computed(() => t(denyWhy.value || "companyScreen.approvalDenyTip"));
+const denyTip = computed(() => t(props.blocked || (props.busy ? "companyScreen.approvalWaitStep" : "companyScreen.approvalDenyTip")));
+const hintId = `approval-card-reason-${++cards}`;
+
+// Focus never falls to the page. Deny opens on its reason, Cancel returns to Deny, and a decision that leaves the
+// card standing (an error) comes back to its decision. A card that is gone hands focus to the card that follows it,
+// or to the first control left in its place.
+const root = ref(null), denyButton = ref(null), reasonField = ref(null);
+let held = false, places = [];
+const lost = () => !document.activeElement || document.activeElement === document.body;
+const firstControl = (el) => el?.querySelector?.(FOCUSABLE) || null;
+function openDeny() { denying.value = true; nextTick(() => reasonField.value?.focus()); }
+function cancelDeny() { denying.value = false; nextTick(() => denyButton.value?.focus()); }
+function decided(kind, value) { held = wanted = true; emit(kind, value); }
+// While the decision is saved every button is off: the focus waits for the first one that comes back on.
+let wanted = false;
+function takeFocus() {
+  if (!wanted || !root.value) return;
+  if (!lost()) { wanted = false; return; }
+  const target = denying.value ? reasonField.value : firstControl(root.value.querySelector(".approval-card__decide"));
+  if (target && !target.disabled) { target.focus(); wanted = false; }
+}
+watch(() => props.busy, (now) => { if (!now) nextTick(takeFocus); });
+onMounted(() => { if (handOff && Date.now() - handOff < 2000) { handOff = 0; wanted = true; takeFocus(); } });
+onBeforeUnmount(() => {
+  if (!held || !root.value || !(lost() || root.value.contains(document.activeElement))) return;
+  handOff = Date.now();
+  for (let el = root.value.parentElement; el && el !== document.body; el = el.parentElement) places.push(el);
+  // No card mounted in its place: the first control of the nearest part of the page still there.
+  setTimeout(() => {
+    if (!handOff) return;
+    handOff = 0;
+    if (!lost()) return;
+    const place = places.find((el) => el.isConnected && firstControl(el));
+    firstControl(place?.querySelector(".approval-card") || place)?.focus();
+    places = [];
+  });
+});
+</script>
+<script>
+// Shared by every card: numbers for the reason hints, and the moment a decided card left holding the focus.
+let cards = 0, handOff = 0;
+const FOCUSABLE = "button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], summary, [tabindex]:not([tabindex='-1'])";
 </script>
 <style scoped>
 .approval-card { display: grid; gap: var(--bz-space-5); min-width: 0; overflow-wrap: anywhere; }

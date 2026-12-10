@@ -256,7 +256,12 @@ export function decide(companyId, input = {}) {
   if (r.status !== "proposed") throw new Error("This proposal was already decided.");
   if (input.confirmed !== true) throw new Error("Confirm the decision.");
   const by = who(input.decidedBy);
-  if (input.decision === "dismiss") { settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by }); return view(row(companyId, r.id)); }
+  // A dismissal keeps the owner's reason with the decision and in the audit log: the team reads why.
+  if (input.decision === "dismiss") {
+    const reason = String(input.reason ?? "").trim().slice(0, 1000);
+    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by, result: reason ? { reason } : null });
+    return view(row(companyId, r.id));
+  }
   if (input.decision !== "approve") throw new Error("Approve or dismiss the proposal.");
   const handler = HANDLERS[r.domain], now = Date.now();
   const acting = rules(companyId).filter((x) => x.domain === r.domain), ctx = handler.context(companyId), current = view(r);

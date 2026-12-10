@@ -16,11 +16,11 @@ const approvals = [
   { id: 'nopay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand' } },
 ];
 
-async function mount(page, { theme = 'dark', locale = 'en' } = {}) {
+async function mount(page, { theme = 'dark', locale = 'en', settle = false } = {}) {
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
-  await page.evaluate(async ({ approvals, locale }) => {
+  await page.evaluate(async ({ approvals, locale, settle }) => {
     window.fixture = { decisions: [] };
     window.electronAPI = { db: { companyIntake: { snapshot: async () => ({}) } } };
     const source = await fetch('/src/components/company/CompanyInbox.vue').then((r) => r.text());
@@ -36,7 +36,9 @@ async function mount(page, { theme = 'dark', locale = 'en' } = {}) {
       reject: async (id, reason) => { window.fixture.decisions.push(['deny', id, reason]); },
     };
     createApp(Inbox, { state, charter: { id: 'cabinet', name: 'Cabinet Martin' }, store }).use(createI18nPlugin()).mount('#app');
-  }, { approvals, locale });
+    // Settled decisions leave the queue, as they do in the app, when the test follows what comes next.
+    if (settle) for (const name of ['approve', 'reject']) { const record = store[name]; store[name] = async (id, value) => { await record(id, value); state.approvals.splice(state.approvals.findIndex((a) => a.id === id), 1); }; }
+  }, { approvals, locale, settle });
 }
 const open = (page, title) => page.locator('.inbox-item').filter({ hasText: title }).first().click();
 
@@ -119,6 +121,12 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       await lacking.waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll with missing figures`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-missing-${theme}-${width}.png`, fullPage: true });
+      // Denying: the reason, the line saying why Confirm is off, and the two buttons fit too.
+      await page.locator('.approval-card').getByRole('button', { name: 'Deny', exact: true }).click();
+      await page.locator('.approval-card').getByText('Write your reason first.').waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll while denying`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-deny-${theme}-${width}.png`, fullPage: true });
+      await page.locator('.approval-card').getByRole('button', { name: 'Cancel', exact: true }).click();
       await open(page, 'Votre devis');
       await page.locator('.approval-card').getByText(/client@example\.com/).first().waitFor();
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
@@ -130,5 +138,57 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+// Keyboard and screen reader users decide from the same card. Deny opens on its reason, a required field whose
+// line says why Confirm is off; Cancel comes back to Deny; a decided card hands the focus to the card that follows,
+// never to the page. Deny waits for the name a decision is recorded under, as Allow does.
+test('a decision never drops the focus to the page, and Deny waits for the name like Allow', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await mount(page, { settle: true });
+    const card = page.locator('.approval-card');
+    const deny = card.getByRole('button', { name: 'Deny', exact: true });
+    const focusedIn = (selector) => page.evaluate((s) => !!document.activeElement?.closest?.(s), selector);
+    await open(page, 'Votre devis');
+    await card.getByText(/client@example\.com/).first().waitFor();
+    await deny.click();
+    const reason = card.getByLabel('Your reason, read by the team');
+    assert.equal(await reason.evaluate((el) => el === document.activeElement), true, 'Deny opens on the reason');
+    assert.equal(await reason.evaluate((el) => el.required && el.getAttribute('aria-required')), 'true');
+    const hint = await reason.getAttribute('aria-describedby');
+    assert.equal(await page.locator(`[id="${hint}"]`).innerText(), 'Write your reason first.');
+    assert.ok((await card.getByRole('button', { name: 'Confirm denial' }).getAttribute('aria-describedby')).split(/\s+/).includes(hint), 'Confirm says why it is off');
+    await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await deny.evaluate((el) => el === document.activeElement), true, 'Cancel returns to Deny');
+    // Denied with a reason: the next waiting action's card holds the focus, on its decision.
+    await deny.click();
+    await reason.fill('Attendre la signature du client.');
+    assert.equal(await page.locator(`[id="${hint}"]`).innerText(), 'Stops this action. The team reads your reason.');
+    await card.getByRole('button', { name: 'Confirm denial' }).click();
+    await page.waitForFunction(() => window.fixture.decisions.length === 1 && !document.querySelector('.approval-card')?.innerText.includes('client@example.com'));
+    await page.waitForFunction(() => !!document.activeElement?.closest?.('.approval-card__decide'));
+    assert.equal(await focusedIn('.approval-card__decide'), true, 'the next card has the focus');
+
+    // A card recorded under a name: Deny is off until the name is written, like Allow.
+    await page.evaluate(async () => {
+      const source = await fetch('/src/components/company/CompanyInbox.vue').then((r) => r.text());
+      const { createApp, h, reactive } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+      const { default: ApprovalCard } = await import('/src/components/company/ApprovalCard.vue');
+      const host = document.createElement('div'); host.id = 'named'; document.body.append(host);
+      window.fixture.named = reactive({ blocked: 'companyScreen.approvalNameFirst' });
+      const card = { type: 'qbo.payBill', title: 'Pay bill', effect: 'Moves money as shown below.', args: [], undo: 'no', leaves: { to: 'QuickBooks' }, act: 'pay', once: true, forTask: false, missing: [] };
+      createApp({ render: () => h(ApprovalCard, { card, blocked: window.fixture.named.blocked }) }).mount(host);
+    });
+    const named = page.locator('#named .approval-card');
+    assert.equal(await named.getByRole('button', { name: 'Deny', exact: true }).isDisabled(), true, 'no name, no denial');
+    assert.equal(await named.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), true, 'no name, no approval');
+    await page.evaluate(() => { window.fixture.named.blocked = ''; });
+    await named.getByRole('button', { name: 'Deny', exact: true }).click();
+    await named.getByLabel('Your reason, read by the team').waitFor();
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
