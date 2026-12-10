@@ -94,6 +94,14 @@ export function splitByFit(models = [], catalog = [], hardware) {
   return { fit, tooLarge };
 }
 
+/**
+ * Whether a team's composer waits on its models: only for what the owner can do about them, a download or
+ * the smaller version that fits. A model too large with no smaller version is said, and blocks nothing.
+ */
+export function composerWaits(missing = [], tooLarge = []) {
+  return missing.length + tooLarge.filter((item) => item?.smaller).length > 0;
+}
+
 /** The team with every custom agent's role on `from` moved to `to`. Other roles are left as they are. */
 export function withRoleModel(charter, from, to, isCustom = () => true) {
   const next = JSON.parse(JSON.stringify(charter));

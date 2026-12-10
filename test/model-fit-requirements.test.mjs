@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { listAllLLMs } from '../src/skills/flagship.js';
-import { deviceFit, modelFamily, smallerThatFits, splitByFit, withRoleModel } from '../src/services/company/workerModels.js';
+import { readFileSync } from 'node:fs';
+import { composerWaits, deviceFit, modelFamily, smallerThatFits, splitByFit, withRoleModel } from '../src/services/company/workerModels.js';
+import { agentModelOverride } from '../src/services/company/teamCapabilities.js';
 
 // "Download Required" lists only what fits this device: a model that does not fit is said as such,
 // with the smaller version that does, computed by the fit service. Fixture hardware only.
@@ -47,4 +49,21 @@ test('using the smaller version moves only the custom agents on that model', () 
   const next = withRoleModel(charter, 'llm_big', 'llm_small', id => id === 'custom');
   assert.deepEqual(Object.fromEntries(Object.entries(next.roles).map(([key, role]) => [key, role.llm])), { CEO: 'llm_small', Writer: 'llm_big', Editor: 'llm_other' });
   assert.equal(charter.roles.CEO.llm, 'llm_big', 'the team is not changed until saved');
+});
+
+test('a built-in member never makes its team wait on a model, and the composer waits only for what the owner can do', () => {
+  // A built-in member brings its own model: its role's model is never run, so it is never asked for. Before this,
+  // the goal room listed it as needed, its smaller version moved nothing, and the composer stayed blocked.
+  const agents = [{ id: 'custom', isCustom: true }, { id: 'builtin' }];
+  const charter = { roles: { CEO: { companion: 'builtin', llm: 'llm_big' }, Writer: { companion: 'custom', llm: 'llm_other' } } };
+  assert.equal(agentModelOverride(charter, 'CEO', agents), null, 'the built-in member runs on its own model');
+  assert.equal(agentModelOverride(charter, 'Writer', agents), 'llm_other');
+  const room = readFileSync('src/components/company/CompanyGoalRoom.vue', 'utf8');
+  assert.match(room, /missing: Boolean\(agentModelOverride\(props\.charter, key, smartAgentCatalog\.agents\) && /, 'the goal room asks only for models a member runs on');
+  // The composer waits for a download or for the smaller version that fits, never for nothing.
+  assert.equal(composerWaits([], []), false);
+  assert.equal(composerWaits([{ key: 'llm_other' }], []), true, 'a download the owner can start');
+  assert.equal(composerWaits([], [{ key: 'llm_big', smaller: { key: 'llm_small' } }]), true, 'a smaller version the owner can choose');
+  assert.equal(composerWaits([], [{ key: 'llm_big', smaller: null }]), false, 'too large with nothing smaller: said, and nothing blocked');
+  assert.equal(room.match(/\(!replyThread && composerWaits\)/g)?.length, 2, 'the field and the send button both follow it');
 });

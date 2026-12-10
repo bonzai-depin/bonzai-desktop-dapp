@@ -140,7 +140,7 @@
         <textarea
           v-model="draft"
           rows="2"
-          :disabled="busy || (!replyThread && missingModels.length + tooLargeModels.length > 0)"
+          :disabled="busy || (!replyThread && composerWaits)"
           placeholder="Describe the outcome you want, the context that matters, and any boundaries…"
           aria-label="Describe a business goal"
           @keydown.meta.enter.prevent="submit"
@@ -148,7 +148,7 @@
         ></textarea>
         <div class="goal-composer__footer">
           <span><span class="material-symbols-outlined" aria-hidden="true">shield_lock</span> Private company context stays on this device</span>
-          <button class="bz-btn bz-btn--primary goal-composer__send" :class="{ 'bz-btn--running': busy }" :disabled="busy || (!replyThread && missingModels.length + tooLargeModels.length > 0) || !draft.trim()">
+          <button class="bz-btn bz-btn--primary goal-composer__send" :class="{ 'bz-btn--running': busy }" :disabled="busy || (!replyThread && composerWaits) || !draft.trim()">
             <span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span>
             {{ busy ? $ui('Saving…') : replyThread ? $ui('Send reply') : $ui('Brief the team') }}
           </button>
@@ -216,8 +216,9 @@ import { cancelLocalDownloads } from '../../services/downloadCancellation.js';
 import DownloadRequirement from "../DownloadRequirement.vue";
 import { publishedNeed } from "../../utils/downloadPresentation.js";
 import CompanyModelFit from "./CompanyModelFit.vue";
-import { splitByFit, withRoleModel } from "../../services/company/workerModels.js";
+import { composerWaits as waitsOn, splitByFit, withRoleModel } from "../../services/company/workerModels.js";
 import { smartAgentCatalog } from "../../services/smartAgentCatalog.js";
+import { agentModelOverride } from "../../services/company/teamCapabilities.js";
 import { DEFAULT_COMPANIONS, listAllLLMs } from "../../skills/flagship.js";
 import {i18n} from "../../i18n/index.js";
 import {operationText} from "../../i18n/operations.js";
@@ -284,7 +285,8 @@ const team = computed(() => Object.entries(props.charter.roles || {}).map(([key,
   avatar: companionAvatar(role.companion),
   modelKey: role.llm || "",
   model: modelLabel(role.llm),
-  missing: Boolean(role.llm && modelAvailability[modelSpec(role.llm)?.filename] === false),
+  // Only a custom agent runs on its role's model (agentModelOverride): a built-in member's is never needed here.
+  missing: Boolean(agentModelOverride(props.charter, key, smartAgentCatalog.agents) && modelAvailability[modelSpec(role.llm)?.filename] === false),
 })).filter((member) => member.name));
 const neededModels = computed(() => {
   const seen = new Set();
@@ -298,6 +300,8 @@ const deviceHardware = ref(null), fitBusy = ref(false), fitError = ref("");
 const modelFit = computed(() => splitByFit(neededModels.value.map((model) => modelSpec(model.key) && { ...modelSpec(model.key), roleKey: model.key }).filter(Boolean), modelSpecs, deviceHardware.value));
 const missingModels = computed(() => neededModels.value.filter((model) => !modelFit.value.tooLarge.some((item) => item.model.roleKey === model.key)));
 const tooLargeModels = computed(() => modelFit.value.tooLarge.map(({ model, smaller }) => ({ key: model.roleKey, smaller })));
+// The composer waits only for what the owner can do: a download, or the smaller version that fits. Never for nothing.
+const composerWaits = computed(() => waitsOn(missingModels.value, tooLargeModels.value));
 async function useSmallerModel(item) {
   if (!item?.smaller || fitBusy.value) return;
   fitBusy.value = true; fitError.value = "";
