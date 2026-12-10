@@ -29,7 +29,7 @@ async function shell(page, theme) {
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
 }
 
-async function mountBrief(page, { theme = 'dark', locale = 'en', given = sent } = {}) {
+async function mountBrief(page, { theme = 'dark', locale = 'en', given = sent, text = answer } = {}) {
   await shell(page, theme);
   await page.evaluate(async ({ sent, answer, now, locale }) => {
     const source = await fetch('/src/components/company/CompanyBrief.vue').then((r) => r.text());
@@ -51,7 +51,7 @@ async function mountBrief(page, { theme = 'dark', locale = 'en', given = sent } 
         execution: { version: 1, steps: [], agent: { status: 'waiting_owner', wait: { kind: 'owner', question: 'Faut-il écrire à la deuxième adresse que garde un autre dossier ? [2]', since: now, sent } } } },
     ];
     createApp({ render: () => h(Brief, { companyId: 'ventes', tasks, roles: ['Sales'], onOpenCited: (target) => window.fixture.opened.push(target) }) }).use(createI18nPlugin()).mount('#app');
-  }, { sent: given, answer, now: NOW, locale });
+  }, { sent: given, answer: text, now: NOW, locale });
 }
 
 async function mountInbox(page, { theme = 'dark', sources = [2] } = {}) {
@@ -110,6 +110,8 @@ test('an answer cites each claim by number or says it has none, and lists its so
       for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
         await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
         await page.setViewportSize({ width, height: 1000 });
+        // The theme's colours ease in: the picture waits for them.
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
         await page.screenshot({ path: `${shots}/sources-brief-${theme}-${width}.png`, fullPage: true });
       }
@@ -182,6 +184,39 @@ test('a disputed fact sent without its values says so in the sources, and shows 
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       await question.screenshot({ path: `${shots}/sources-disputed-unsent-${theme}-${width}.png` });
     }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Review 16, E1 and E3. An answer was rebuilt from its claims joined by spaces: a list lost its lines, and a Chinese
+// answer, one claim however many sentences, got spaces it never had.
+test('an answer is shown as written: its lines and lists kept, no space added after a Chinese full stop', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await mountBrief(page, { text: 'Relance préparée pour Dupont [1].\n\n- Dupont : e-mail envoyé [2]\n- Martin : à rappeler\n\nRéponse attendue lundi. [1]' });
+    const said = page.locator('.brief-handed').filter({ hasText: 'Relancer Dupont sur le devis' }).locator('.sourced__text');
+    await said.getByText('- Dupont : e-mail envoyé').waitFor();
+    const lines = (await said.innerText()).replace(/\u2060\[\d\]/g, '').replace(/no source/g, '').split('\n').map((l) => l.trim());
+    assert.deepEqual(lines, ['Relance préparée pour Dupont.', '', '- Dupont : e-mail envoyé', '- Martin : à rappeler', '', 'Réponse attendue lundi.'], 'each line where the team wrote it');
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 1000 });
+        // The theme's colours ease in: the picture waits for them.
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+        await page.locator('.brief-handed').filter({ hasText: 'Relancer Dupont sur le devis' }).screenshot({ path: `${shots}/sources-lines-${theme}-${width}.png` });
+      }
+    }
+    await page.close();
+    const zh = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    zh.on('pageerror', (e) => errors.push(e.message)); zh.setDefaultTimeout(10000);
+    await mountBrief(zh, { locale: 'zh', text: '杜邦先生已签字[1]。他在等我们的回复[2]。' });
+    const chinese = zh.locator('.brief-handed').filter({ hasText: 'Relancer Dupont sur le devis' }).locator('.sourced__text');
+    await chinese.getByText('他在等我们的回复。').waitFor();
+    assert.equal((await chinese.innerText()).replace(/\u2060/g, ''), '杜邦先生已签字。[1]他在等我们的回复。[2]', 'two claims, each cited, with no space added');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

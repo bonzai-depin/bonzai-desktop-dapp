@@ -2,10 +2,11 @@
   <div class="sourced" data-i18n-skip>
     <p v-if="text" :id="textId || undefined" class="sourced__text">
       <template v-for="(claim, i) in read.claims" :key="i">
-        <span>{{ visibleText(claim.text) }}</span>
+        <span>{{ claim.text }}</span>
         <sup v-if="claim.sources.length" class="sourced__cite" :aria-label="claim.sources.map((n) => t('companyScreen.sourceCited', { n })).join(', ')">{{ JOIN + claim.sources.map((n) => `[${n}]`).join("") }}</sup>
         <span v-else v-tip="t('companyScreen.noSourceTip')" class="sourced__none">{{ t("companyScreen.noSource") }}</span>
-        {{ " " }}
+        <!-- What the answer had after this claim, as written: spaces, a line break, or nothing after 。 (review 16, E3). -->
+        <span v-if="claim.after">{{ claim.after }}</span>
       </template>
     </p>
     <p v-else-if="read.unsourced" class="sourced__note">{{ t("companyScreen.noSourceValues") }}</p>
@@ -41,7 +42,6 @@ import { computed } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { registerWords } from "../../services/company/registerPresentation.js";
-import { visibleText } from "../../shared/visibleText.js";
 import { citeAnswer, citeAction } from "../../shared/citations.js";
 
 const props = defineProps({
@@ -82,7 +82,7 @@ const sources = computed(() => {
 
 <style scoped>
 .sourced { display: grid; gap: var(--bz-space-3); min-width: 0; }
-.sourced__text { margin: 0; color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.sourced__text { margin: 0; color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); overflow-wrap: anywhere; white-space: pre-wrap; }
 .sourced__cite { margin-left: var(--bz-space-1); color: var(--bz-accent); font-size: var(--bz-type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sourced__none { margin-left: var(--bz-space-1); padding: 0 var(--bz-space-2); border: 1px dashed var(--bz-border-strong); border-radius: var(--bz-r-pill); color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); white-space: nowrap; }
 .sourced__note { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }

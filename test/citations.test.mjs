@@ -67,11 +67,11 @@ test("the numbers a model cites are the numbers it was given", async () => {
 
 test("marks are read where a model puts them", () => {
   assert.deepEqual(claimsOf("Dupont attend une relance. [5] Son e-mail est connu [2]. Il a appelé [no source]."),
-    [{ text: "Dupont attend une relance.", cites: [5], marked: false }, { text: "Son e-mail est connu.", cites: [2], marked: false }, { text: "Il a appelé.", cites: [], marked: true }]);
+    [{ text: "Dupont attend une relance.", cites: [5], marked: false, after: " " }, { text: "Son e-mail est connu.", cites: [2], marked: false, after: " " }, { text: "Il a appelé.", cites: [], marked: true, after: "" }]);
   assert.deepEqual(claimsOf("Two sources [1][3]. Three [1, 2; 4].").map((c) => c.cites), [[1, 3], [1, 2, 4]]);
   assert.deepEqual(claimsOf("L’adresse a changé [sans source].\nLa visite reste jeudi [2]").map((c) => [c.marked, c.cites]), [[true, []], [false, [2]]]);
   assert.deepEqual(claimsOf("Faut-il écrire à l’autre adresse ? [2]").map((c) => [c.text, c.cites]), [["Faut-il écrire à l’autre adresse ?", [2]]], "a French question keeps its space");
-  assert.deepEqual(claimsOf("Le montant est de 2.5 k€ [1]."), [{ text: "Le montant est de 2.5 k€.", cites: [1], marked: false }], "a decimal point does not end a claim");
+  assert.deepEqual(claimsOf("Le montant est de 2.5 k€ [1]."), [{ text: "Le montant est de 2.5 k€.", cites: [1], marked: false, after: "" }], "a decimal point does not end a claim");
 });
 
 test("an answer from before sources were kept says, claim by claim, that it has none", () => {
@@ -140,4 +140,39 @@ test("the owner reads sources in their own language", () => {
   }
   const view = fs.readFileSync("src/components/company/CompanySourced.vue", "utf8");
   for (const key of keys) assert.ok(view.includes(`companyScreen.${key}`), `the view says ${key}`);
+});
+
+// Review 16, E1 and E2. A claim is a sentence: a Chinese or Japanese answer was one claim however many sentences it
+// had, and "M. Dupont a signé l'art. 3 [1]" was cut after "M." and "art.", the number landing on a fragment.
+test("claims end where a sentence ends in every language owners write in, never after an abbreviation or a number", () => {
+  const claims = (text) => claimsOf(text).map((c) => [c.text, c.cites]);
+  assert.deepEqual(claims("杜邦先生已签字[1]。他在等我们的回复[2]。"), [["杜邦先生已签字。", [1]], ["他在等我们的回复。", [2]]], "Chinese: after 。, with no space");
+  assert.deepEqual(claims("デュポン様が署名しました。[1]返信を待っています！[2]"), [["デュポン様が署名しました。", [1]], ["返信を待っています！", [2]]], "Japanese: a mark after 。 is the sentence's");
+  assert.deepEqual(claims("1. 점검 일정을 확인했습니다 [1]. 고객이 답을 기다립니다 [2]."), [["1. 점검 일정을 확인했습니다.", [1]], ["고객이 답을 기다립니다.", [2]]], "Korean: a list number is not a sentence");
+  assert.deepEqual(claims("M. Dupont a signé l'art. 3 [1]. Réf. 2026-114 jointe [2]."), [["M. Dupont a signé l'art. 3.", [1]], ["Réf. 2026-114 jointe.", [2]]], "French");
+  assert.deepEqual(claims("Mr. Smith signed on Dec. 12 [1]. He wants a visit, e.g. on Monday [2]."), [["Mr. Smith signed on Dec. 12.", [1]], ["He wants a visit, e.g. on Monday.", [2]]], "English");
+  assert.deepEqual(claims("La Sra. García llamó al Dr. Pérez [1]. Pide una visita [2]."), [["La Sra. García llamó al Dr. Pérez.", [1]], ["Pide una visita.", [2]]], "Spanish");
+  assert.deepEqual(claims("Иванов живёт на ул. Ленина, д. 5 [1]. Он ждёт ответа [2]."), [["Иванов живёт на ул. Ленина, д. 5.", [1]], ["Он ждёт ответа.", [2]]], "Russian");
+  assert.deepEqual(claims("J. Martin rappellera [1]. Il est d'accord [2]."), [["J. Martin rappellera.", [1]], ["Il est d'accord.", [2]]], "an initial");
+  assert.deepEqual(claims("Faut-il écrire ? [2] Oui ! [3]"), [["Faut-il écrire ?", [2]], ["Oui !", [3]]], "a question and an exclamation still end their sentence");
+});
+
+// Review 16, E3. The answer was rebuilt from its claims joined by spaces: its line breaks and its lists were lost.
+test("an answer keeps its own words and line breaks, each claim's sources marked in place", () => {
+  const answer = "Relance préparée [1].\n\n- Dupont : e-mail envoyé [2]\n- Martin : à rappeler [no source]\n\nRéponse attendue lundi. [1]";
+  const read = citeAnswer(answer, { items: [{ n: 1, kind: "rules", label: "Relancer sous 5 jours" }, { n: 2, kind: "register", label: "Dupont · email" }] });
+  assert.deepEqual(read.claims.map((c) => [c.text, c.after]), [["Relance préparée.", "\n\n"], ["- Dupont : e-mail envoyé", "\n"], ["- Martin : à rappeler", "\n\n"], ["Réponse attendue lundi.", ""]]);
+  assert.equal(read.claims.map((c) => c.text + c.after).join(""), answer.replace(/ ?\[(?:\d|no source)\]/g, ""), "the answer as written, without its marks");
+  assert.deepEqual(read.claims.map((c) => c.sources), [[1], [2], [], [1]]);
+  const view = fs.readFileSync("src/components/company/CompanySourced.vue", "utf8");
+  assert.match(view, /<span v-if="claim\.after">\{\{ claim\.after \}\}<\/span>/, "the view writes what followed each claim");
+  assert.match(view, /\.sourced__text \{[^}]*white-space: pre-wrap/, "and keeps its line breaks");
+});
+
+// Review 16, E4. Reasoning tags were stripped claim by claim, so a reasoning block of several sentences left its
+// inner sentences in the answer, each marked "no source".
+test("reasoning a model left in its answer is removed from the whole answer before it is read", () => {
+  const read = citeAnswer("<think>Le client semble pressé. Je devrais vérifier [1]. Peut-être appeler.</think>Relance envoyée à Dupont [1].", { items: [{ n: 1, kind: "rules", label: "Relancer" }] });
+  assert.deepEqual(read.claims.map((c) => [c.text, c.sources]), [["Relance envoyée à Dupont.", [1]]]);
+  assert.deepEqual(claimsOf("Bonjour.<thinking>\nPlan: call.\nThen write.\n</thinking> Au revoir [no source].").map((c) => c.text), ["Bonjour.", "Au revoir."]);
 });
