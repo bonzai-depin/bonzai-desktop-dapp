@@ -95,17 +95,22 @@ test("every swept view has a tour of three to six steps, anchored in its own fil
   // The shell is on screen with every view: a view's tour may show what it holds for that view,
   // such as the model in use, which the sidebar names once for the whole app.
   const shell = new Set(VIEWS.find((v) => v.id === "shell").files.flatMap((path) => inspect(path).anchors.map((a) => a.target)));
+  // A view whose sub-screens exclude each other has a tour for each.
+  const toursOf = (view) => view.tours || (view.tour ? [view.tour] : []);
   for (const view of swept.filter((v) => v.kind === "view")) {
-    const tour = APP_TOURS[view.tour];
-    assert.ok(tour, `${view.id} has no tour in src/services/guide/tours.js`);
-    assert.ok(tour.steps.length >= 3 && tour.steps.length <= 6, `${view.id}: ${tour.steps.length} steps`);
+    assert.ok(toursOf(view).length, `${view.id} names no tour`);
     const anchors = new Set(view.files.flatMap((path) => inspect(path).anchors.map((a) => a.target)));
-    for (const step of tour.steps) assert.ok(anchors.has(step.target) || shell.has(step.target), `${view.id}: step ${step.key} points at data-tour="${step.target}", which none of its files has`);
-    // A tour is about its view: most of its steps are in the view itself.
-    assert.ok(tour.steps.filter((step) => anchors.has(step.target)).length * 2 > tour.steps.length, `${view.id}: most steps point outside the view`);
+    for (const id of toursOf(view)) {
+      const tour = APP_TOURS[id];
+      assert.ok(tour, `${view.id}: ${id} is not a tour in src/services/guide/tours.js`);
+      assert.ok(tour.steps.length >= 3 && tour.steps.length <= 6, `${view.id}: ${id} has ${tour.steps.length} steps`);
+      for (const step of tour.steps) assert.ok(anchors.has(step.target) || shell.has(step.target), `${view.id}: step ${step.key} of ${id} points at data-tour="${step.target}", which none of its files has`);
+      // A tour is about its view: most of its steps are in the view itself.
+      assert.ok(tour.steps.filter((step) => anchors.has(step.target)).length * 2 > tour.steps.length, `${view.id}: most steps of ${id} point outside the view`);
+    }
   }
   // A tour belongs to a swept view, so its anchors are checked.
-  for (const id of Object.keys(APP_TOURS)) assert.ok(swept.some((v) => v.tour === id), `the tour ${id} belongs to no swept view`);
+  for (const id of Object.keys(APP_TOURS)) assert.ok(swept.some((v) => toursOf(v).includes(id)), `the tour ${id} belongs to no swept view`);
 });
 
 test("a swept view owes nothing: tips, names, no title, every word from a catalog", () => {
@@ -158,6 +163,24 @@ test("the guide's words exist in the seven languages, tour titles included", () 
   const t = (key) => get(guideMessages.ja, key);
   assert.equal(tourLabels(t).next, "次へ");
   assert.equal(appTour("no-such-view", t), null);
+});
+
+test("a view with sub-screens starts the tour of the one on screen, and a step says what its element's state calls for", () => {
+  // Smart Agents: Create Agent and My Agents exclude each other; one tour across both lit a step or two of each.
+  assert.equal(tourForView("agent", "create"), "agent");
+  assert.equal(tourForView("agent", "mine"), "agent-mine");
+  // Before the view names its sub-screen, and on a sub-screen with no tour of its own: the one shown first.
+  assert.equal(tourForView("agent"), "agent");
+  assert.equal(tourForView("agent", "workflows"), "agent");
+  // The launch step promises a roleplay only once there is an agent: before, it says what will come.
+  const t = (key) => get(guideMessages.en, key);
+  const root = (variant) => ({ querySelector: (selector) => (selector.includes('"agent-create-launch"') && variant ? { getAttribute: () => variant } : null) });
+  const launch = (variant) => appTour("agent", t, root(variant)).steps.find((step) => step.target === "agent-create-launch");
+  assert.equal(launch("pending").title, guideMessages.en.guideTours.agent.launchPendingTitle);
+  assert.equal(launch("pending").text, guideMessages.en.guideTours.agent.launchPendingText);
+  assert.equal(launch("").text, guideMessages.en.guideTours.agent.launchText);
+  // A state the step has no words for reads as the step itself.
+  assert.equal(launch("unknown").text, guideMessages.en.guideTours.agent.launchText);
 });
 
 test("a newcomer is offered the way around the app before any one screen", () => {

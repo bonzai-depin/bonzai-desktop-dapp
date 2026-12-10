@@ -1,6 +1,6 @@
 <template>
   <div class="custom-companion-form" :class="managementOnly ? 'agent-creation-layout' : 'agent-creation-form'">
-    <div class="companion-creation-editor">
+    <div class="companion-creation-editor" data-tour="agent-create-describe">
       <header v-if="managementOnly" class="agent-creation-heading">
         <span class="agent-stage-label">01 / {{ $t('agentScreen.createStage') }}</span>
         <h2 class="fira-sans-condensed-black-italic">{{ $t('agentScreen.purposeTitle') }}</h2>
@@ -86,6 +86,7 @@
     <div
       v-if="managementOnly || customCompanion || isGenerating"
       class="custom-companion-preview"
+      data-tour="agent-create-preview"
       :class="{ 'agent-preview-placeholder': managementOnly && !customCompanion }"
       :aria-busy="isGenerating"
     >

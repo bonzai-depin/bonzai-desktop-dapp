@@ -354,12 +354,14 @@ export function useAgentCreator({
       updateAgentCreation({ status: "completed", pendingSave: false, stage: result.image ? "Agent saved" : "Agent saved · Regenerate portrait to add an image", preview: result });
     } catch (e) {
       console.error("[Roleplay] Failed to generate companion:", e);
-      // Generated but not saved: the agent is kept, and Retry completion saves it.
-      const errorKey = agentCreation.pendingSave ? "agentScreen.errorUnsaved" : "agentScreen.errorIncomplete";
+      // Generated but not saved: the agent is kept, and Retry completion saves it. Anything less than a whole
+      // agent is not kept: what the model began before it failed is never shown as the agent.
+      const unsaved = agentCreation.pendingSave;
+      const errorKey = unsaved ? "agentScreen.errorUnsaved" : "agentScreen.errorIncomplete";
       updateAgentCreation({ status: "failed", stage: "Needs attention", error: "Your agent could not be completed. Please try again.", errorKey, errorDetail: e?.message || "" });
       if (isCurrentGeneration()) {
         generationError.value = { key: errorKey, detail: e?.message || "" };
-        if (!agentCreation.preview?.name) customCompanion.value = null;
+        if (!unsaved) { customCompanion.value = null; updateAgentCreation({ preview: null }); }
       }
     } finally {
       if (generationRevision === companionGenerationRevision) {
@@ -378,7 +380,7 @@ export function useAgentCreator({
       await saveCustomCompanionToStore();
       updateAgentCreation({ status: 'completed', pendingSave: false, stage: 'Agent saved' });
     } catch (e) {
-      updateAgentCreation({ status: 'failed', stage: 'Needs attention', error: 'Your agent is ready but could not be saved. Free some storage and retry completion.', errorKey: "agentScreen.errorUnsaved", errorDetail: e?.message || "" });
+      updateAgentCreation({ status: 'failed', stage: 'Needs attention', error: 'Your agent is ready but could not be saved. Retry completion.', errorKey: "agentScreen.errorUnsaved", errorDetail: e?.message || "" });
       generationError.value = { key: "agentScreen.errorUnsaved", detail: e?.message || "" };
     }
   };

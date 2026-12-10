@@ -105,7 +105,7 @@
           <section class="agent-mode-surface">
           <ModeChipBar v-if="!companyWorkflowId && isAgentRailCollapsed" class="agent-mode-tabs" data-tour="agent-modes" :model-value="activeTab" :items="agentRailItems" compact @update:model-value="selectAgentMode" />
           <!-- BROWSE AGENTS TAB -->
-          <div v-if="activeTab === 'browseAgents'" class="agent-agents-view" data-tour="agent-create">
+          <div v-if="activeTab === 'browseAgents'" class="agent-agents-view">
             <RoleplayChat
               ref="companionCreator"
               :skill="roleplayCompanion"
@@ -393,6 +393,7 @@ import { createWorkflowResultCapture } from '../services/company/workflowResults
 import { beginHeldRun } from '../services/heldRun.js';
 import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE } from '../services/company/workflowRecovery.js';
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import { showScreen } from "../services/guide/viewScreens.js";
 import { withTimeout } from "../utils/withTimeout.js";
 import { useI18n, i18n } from "../i18n/index.js";
 import { downloadNeed, fileBytes, requirementNeed, requirementRows } from "../utils/downloadPresentation.js";
@@ -680,6 +681,8 @@ export default {
     const personalAgents = computed(() => smartAgentCatalog.agents.filter(agent => agent.isCustom || !agent.isLocal || !DEFAULT_COMPANIONS.some(item => item.id === agent.id)));
     const serviceAgents = computed(() => smartAgentCatalog.agents.filter(agent => !agent.isLocal));
     const activeTab = ref("browseAgents");
+    // The guided tour control starts the tour of the sub-screen on screen (src/services/guide/tours.js).
+    watch(activeTab, (tab) => showScreen("agent", { browseAgents: "create", "my-agents": "mine" }[tab] || "workflows"), { immediate: true });
     const companionCreator = ref(null);
     const isCompanionDemo = new URLSearchParams(window.location.search).get("demo")?.startsWith("companion-") || false;
     const isAgentRailCollapsed = ref(true);
@@ -1624,7 +1627,8 @@ export default {
       console.error('[SmartAgent] Could not reload the agents:', error);
       showNotification(failureText(error, 'agentScreen.rosterFailed'), 'danger');
     });
-    onMounted(() => window.addEventListener('bonzai:agents-changed', refreshCompanionRoster));
+    // My Agents lists the saved agents from the moment Smart Agents opens, not once something else has loaded them.
+    onMounted(() => { window.addEventListener('bonzai:agents-changed', refreshCompanionRoster); refreshCompanionRoster(); });
     onBeforeUnmount(() => window.removeEventListener('bonzai:agents-changed', refreshCompanionRoster));
     const roleplayStartAgent = ref(null);
     const startAgentRoleplay = companion => {

@@ -1,5 +1,5 @@
 <template>
-  <section class="agent-launch-section agent-next" :aria-label="$t('agentScreen.launchSection')" data-i18n-skip>
+  <section class="agent-launch-section agent-next" :aria-label="$t('agentScreen.launchSection')" :data-tour-variant="!agent || generating ? 'pending' : undefined" data-i18n-skip>
     <header><span class="agent-stage-label">03 / {{ $t('agentScreen.launchStage') }}</span><h2 class="fira-sans-condensed-black-italic">{{ $t('agentScreen.launchSection') }}</h2></header>
     <ol class="agent-next__steps">
       <li><span class="agent-next__number fira-sans-condensed-black-italic">1</span><div><h3>{{ $t('agentScreen.launchSlotTitle') }}</h3>

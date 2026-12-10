@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 
 const url = process.env.BONZAI_UI_URL;
 
-test('Smart Agents opens the existing generator beside its preview and preserves canonical skills and token state', { skip: !url, timeout: 90000 }, async () => {
+test('Smart Agents opens the generator beside its preview, saves the agent on its own, keeps token state and offers it to teams', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -37,8 +37,8 @@ test('Smart Agents opens the existing generator beside its preview and preserves
         network: 'robinhood', assignedWorkflowIds: [],
       }, {
         id: 'custom-pending', name: 'Pending Agent', firstName: 'Pending', familyName: 'Agent',
-        age: 28, gender: 'female', isCustom: true, description: 'An issuance awaiting confirmation',
-        launchStatus: 'pending', txHash: '0x' + '1'.repeat(64), network: 'robinhood', assignedWorkflowIds: [],
+        age: 28, gender: 'female', isCustom: true, description: 'A token issuance awaiting confirmation',
+        tokenLaunchStatus: 'pending', tokenLaunchTx: '0x' + '1'.repeat(64), network: 'robinhood', assignedWorkflowIds: [],
       }]));
     });
     // Available local models, without downloading or invoking native inference.
@@ -88,7 +88,10 @@ test('Smart Agents opens the existing generator beside its preview and preserves
     const preview = management.locator('.custom-companion-preview');
     await creator.waitFor();
     await preview.waitFor();
-    assert.equal(await creator.getByRole('region', { name: 'Token issuance and liquidity pool' }).isVisible(), true);
+    // Token launch and its pool are the third part of the launch step, beside the creator.
+    const launch = creator.getByRole('region', { name: 'Use your agent', exact: true });
+    assert.equal(await launch.isVisible(), true);
+    assert.equal(await launch.getByRole('heading', { name: 'Launch token + pool', exact: true }).isVisible(), true);
     const spendingChart = preview.locator('.agent-preview-spending canvas');
     await spendingChart.waitFor();
     await page.waitForFunction(() => document.querySelector('.agent-preview-spending canvas')?.__spendingChartAudit?.labels.length >= 12);
@@ -117,44 +120,34 @@ test('Smart Agents opens the existing generator beside its preview and preserves
     assert.equal(await creator.getByRole('button', { name: 'View token', exact: true }).count(), 0, 'Imported token IDs without collection and chain proof are not verified identities');
     assert.equal(await creator.getByRole('button', { name: 'Review token issuance', exact: true }).count(), 0);
     await savedAgents.selectOption('custom-pending');
-    assert.equal(await creator.getByRole('button', { name: 'Check issuance', exact: true }).count(), 1);
+    assert.equal(await launch.getByRole('button', { name: 'Check issuance', exact: true }).count(), 1, 'A token issuance awaiting confirmation can be checked');
     assert.equal(await creator.getByRole('button', { name: 'Review token issuance', exact: true }).count(), 0);
     await savedAgents.selectOption('');
 
+    // A generation that fails says so in the reader's words, keeps the brief, and keeps nothing of what it began.
     const prompt = creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true });
     await prompt.fill('An art director who creates product campaigns.');
     await page.evaluate(() => { window.__failNextAgentGeneration = true; });
     await generate.click();
-    await creator.locator('.bz-notice--danger').filter({ hasText: 'Local generation unavailable' }).waitFor();
+    const failure = creator.getByRole('alert');
+    await failure.waitFor();
+    assert.equal((await failure.locator('.bz-notice__body').textContent()).trim(), 'Your agent could not be completed. Try again.');
+    assert.deepEqual(await failure.locator('.bz-notice__body').evaluate(element => element.__bzTip), { name: 'Details', text: 'Local generation unavailable' }, 'What failed is in the tip');
     assert.equal(await prompt.inputValue(), 'An art director who creates product campaigns.', 'Generation failure keeps the brief for retry');
     assert.equal(await preview.isVisible(), true, 'The preview placeholder remains visible after a generation failure');
     assert.equal(await preview.getByText('Incomplete identity', { exact: true }).count(), 0, 'A failed generation discards the incomplete identity');
-    assert.equal(await preview.getByRole('button', { name: /(?:^|\s)Save$/ }).count(), 0, 'Partial identity from a failed generation cannot be saved');
+    assert.ok(!(await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayCompanions')))).some(c => c.id === 'incomplete-profile'), 'A partial identity is never saved');
+
     await generate.click();
     await preview.getByText('Maya Studio', { exact: true }).waitFor();
-    assert.match(await preview.innerText(), /Creating your agent/);
+    assert.match(await preview.innerText(), /Creating its identity/);
     assert.equal(await spendingChart.evaluate(canvas => canvas.__spendingChartAudit.dataFills), 0, 'A partial identity does not invent a spending profile');
-    assert.equal(await preview.getAttribute('aria-busy'), 'true', `Progressive state: ${await creator.getByRole('button').allTextContents()}`);
-    assert.equal(await creator.locator('.agent-generate-actions > .bz-btn--agent-cta').isDisabled(), true);
-    assert.equal(await preview.getByRole('button', { name: /(?:^|\s)Save$/ }).count(), 0, 'Partial generation cannot be saved');
-    await page.evaluate(() => {
-      window.__stoppedGenerationFinish = window.__finishAgentGeneration;
-      window.__stoppedGenerationProgress = window.__sendAgentProgress;
-    });
-    await creator.getByRole('button', { name: 'Stop', exact: true }).click();
-    assert.equal(await preview.getAttribute('aria-busy'), 'false');
-    await prompt.fill('An art director who creates product campaigns.');
-    await generate.click();
-    await page.evaluate(() => {
-      try { window.__stoppedGenerationProgress({ companion: { name: 'Stale cancelled identity' } }); } catch {}
-      window.__stoppedGenerationFinish();
-    });
-    assert.equal(await preview.getByText('Stale cancelled identity').count(), 0, 'Stopped generation cannot overwrite the new preview');
-    assert.equal(await preview.getAttribute('aria-busy'), 'true', 'Stopped generation cannot clear a newer generation status');
-    assert.equal(await page.evaluate(() => window.__agentPortraitRequest), undefined, 'Stopped generation does not start portrait inference');
+    assert.equal(await preview.getAttribute('aria-busy'), 'true');
+    assert.equal(await creator.locator('.agent-generate').isDisabled(), true);
+    // Nothing is offered that could abandon the agent while it is written and saved.
+    assert.equal(await creator.getByRole('button', { name: 'Reset', exact: true }).count(), 0);
     await page.evaluate(() => window.__finishAgentGeneration());
-    const save = preview.getByRole('button', { name: /(?:^|\s)Save$/ });
-    await save.waitFor();
+    await preview.locator('.agent-preview-state', { hasText: 'Saved on this device' }).waitFor();
     await preview.locator('.companion-preview-img').waitFor();
     await page.waitForFunction(() => document.querySelector('.agent-preview-spending canvas')?.__spendingChartAudit?.dataFills > 0);
     assert.equal(await preview.locator('.agent-preview-spending').getAttribute('data-profile'), 'generated');
@@ -166,13 +159,8 @@ test('Smart Agents opens the existing generator beside its preview and preserves
     assert.equal(portraitRequest.payload.width, 768);
     assert.equal(portraitRequest.payload.height, 768);
 
-    await preview.locator('.companion-workflow-skills summary').click();
-    const options = preview.locator('.companion-workflow-option');
-    await options.first().waitFor();
-    assert.doesNotMatch((await options.allTextContents()).join(' '), /Notion|HubSpot|Shopify|Stripe|QuickBooks/);
-    await options.filter({ hasText: 'Video Captioning' }).locator('input').check();
-    await save.click();
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem('roleplayCompanions')).find(c => c.id === 'custom-maya')?.assignedWorkflowIds.includes('video-captioning-v1.0.0'));
+    // Saved on its own, beside the issued agent of the same name, which it never overwrites.
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('roleplayCompanions')).some(c => c.id === 'custom-maya'));
     const issuedAfterSave = await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayCompanions')).find(c => c.id === 'custom-issued'));
     assert.equal(issuedAfterSave.name, 'Maya Studio');
     assert.equal(issuedAfterSave.tokenId, 0, 'A new same-named agent must not overwrite an issued identity');
@@ -180,7 +168,6 @@ test('Smart Agents opens the existing generator beside its preview and preserves
     assert.equal(await creator.isVisible(), true, 'Saving keeps the creation experience open');
     assert.equal(await preview.getByText('Maya Studio', { exact: true }).isVisible(), true);
     assert.equal(await creator.getByRole('button', { name: 'Review token issuance', exact: true }).count(), 0);
-    assert.equal(await creator.getByText(/Saving or importing a local agent does not mint/).isVisible(), true);
 
     let previousChartLabelColor;
     for (const theme of ['default', 'light']) {
@@ -209,7 +196,8 @@ test('Smart Agents opens the existing generator beside its preview and preserves
         const stacked = previewBounds.y >= editorBounds.y + editorBounds.height - 1;
         assert.ok(beside || stacked, `${theme}/${width}: the form and card never overlap`);
         if (width === 1280) assert.ok(beside, `${theme}: desktop card sits beside the form`);
-        if (width === 600) assert.ok(beside, `${theme}: constrained workspace preserves the three stages with horizontal scrolling`);
+        // Under 900px of workspace the three panels stand one under the other, at the window's width.
+        if (width === 600) assert.ok(stacked, `${theme}: a narrow window stacks the panels`);
         if (process.env.BONZAI_UI_SCREENSHOTS) await page.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/agent-creation-${theme}-${width}.png`, fullPage: true });
       }
     }
@@ -218,15 +206,22 @@ test('Smart Agents opens the existing generator beside its preview and preserves
     await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
     await savedAgents.waitFor();
     await savedAgents.selectOption('custom-maya');
-    assert.equal(await preview.locator('.companion-workflow-option').filter({ hasText: 'Video Captioning' }).locator('input').isChecked(), true, 'Workflow assignment survives reloading the canonical roster');
-    await creator.getByRole('button', { name: /Add to company/ }).click();
-    await page.getByRole('button', { name: 'Choose smart agents', exact: true }).click();
-    assert.ok((await page.locator('select option').allTextContents()).some(value => value.includes('Maya Studio')), 'The same saved companion is selectable for company teams');
+    assert.equal(await preview.getByText('Maya Studio', { exact: true }).isVisible(), true, 'The saved agent survives reloading the canonical roster');
+    // Teams take the same saved agents, from My Agents, which lists them as soon as Smart Agents opens.
+    await page.evaluate(() => { window.__hired = []; window.addEventListener('bonzai:hire-smart-agent', event => window.__hired.push(event.detail.agentId)); });
+    await page.locator('[data-tour="agent-modes"]').getByRole('button', { name: 'My Agents' }).first().click();
+    const rows = page.locator('.owned-agents__list article').filter({ hasText: 'Maya Studio' });
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 2, 'The new agent is listed beside the issued one of the same name');
+    // The new agent was saved last, so it is listed last; adding it hands it to the team view.
+    await rows.last().getByRole('button', { name: 'Add to team' }).click();
+    await page.waitForFunction(() => window.__hired.length > 0);
+    assert.deepEqual(await page.evaluate(() => window.__hired), ['custom-maya'], 'The new agent can be added to a team');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
 
-test('an unread saved roster blocks writes until retry recovers it without losing existing agents', { skip: !url, timeout: 60000 }, async () => {
+test('an unread saved roster blocks the save until retry recovers it without losing existing agents', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -287,33 +282,32 @@ test('an unread saved roster blocks writes until retry recovers it without losin
     const preview = management.locator('.custom-companion-preview');
     await creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true }).fill('A creative director for product campaigns.');
     await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
-    const save = preview.getByRole('button', { name: /(?:^|\s)Save$/ });
-    await save.waitFor();
-    assert.equal(await save.isDisabled(), true, 'An unread roster cannot be replaced with the newly generated agent');
-    await preview.locator('.companion-workflow-skills summary').click();
-    const caption = preview.locator('.companion-workflow-option').filter({ hasText: 'Video Captioning' }).locator('input');
-    assert.equal(await caption.isDisabled(), true, 'Workflow edits cannot write an unread roster');
-    assert.equal(await page.evaluate(() => window.__companionWrites), 0);
+    // The agent is made, but it is not written over a roster that could not be read: it waits, and says so.
+    const unsaved = creator.getByRole('alert').filter({ hasText: 'Your agent is ready but could not be saved' });
+    await unsaved.waitFor();
+    const retry = creator.getByRole('button', { name: 'Retry completion', exact: true });
+    assert.equal(await retry.isVisible(), true);
+    assert.equal(await preview.getByText('New generated agent', { exact: true }).isVisible(), true, 'The generated agent is kept');
+    assert.equal(await page.evaluate(() => window.__companionWrites), 0, 'An unread roster is never replaced with the new agent');
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayCompanions'))), [original]);
 
     await page.evaluate(() => { window.__rosterReadable = true; });
     await loadError.getByRole('button', { name: /Retry/i }).click();
     await loadError.waitFor({ state: 'detached' });
     await management.getByRole('combobox', { name: 'Saved smart agents' }).locator('option[value="existing-unread-agent"]').waitFor({ state: 'attached' });
-    assert.equal(await preview.getByText('New generated agent', { exact: true }).isVisible(), true, 'Retry preserves the generated preview');
-    assert.equal(await save.isEnabled(), true);
-    await caption.check();
-    await save.click();
+    assert.equal(await preview.getByText('New generated agent', { exact: true }).isVisible(), true, 'Reading the roster again keeps the generated preview');
+    await retry.click();
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('roleplayCompanions')).some(c => c.id === 'new-agent-after-read-error'));
+    await preview.locator('.agent-preview-state', { hasText: 'Saved on this device' }).waitFor();
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayCompanions')));
     assert.equal(saved.length, 2);
     assert.deepEqual(saved.find(c => c.id === original.id), original, 'Recovery and save retain the existing issued agent unchanged');
-    assert.deepEqual(saved.find(c => c.id === 'new-agent-after-read-error').assignedWorkflowIds, ['video-captioning-v1.0.0']);
+    assert.equal(await unsaved.count(), 0, 'Once saved, nothing is left to retry');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
 
-test('leaving generation or resetting during save cannot revive an abandoned preview', { skip: !url, timeout: 60000 }, async () => {
+test('an agent being written when Smart Agents is left is finished, painted and saved, and is there on return', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -373,40 +367,30 @@ test('leaving generation or resetting during save cannot revive an abandoned pre
     await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
     await preview.getByText('Generated race agent', { exact: true }).waitFor();
     assert.equal(await preview.getAttribute('aria-busy'), 'true');
+    // Creation outlives the view that started it (stores/agentCreation.js): leaving does not abandon the agent.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'chat' })));
     await management.waitFor({ state: 'detached' });
     await page.evaluate(() => window.__finishProfile());
     await page.waitForFunction(() => window.__profileReturned);
-    assert.equal(await page.evaluate(() => window.__portraitRequests), 0, 'Leaving Smart Agents prevents a late profile result from starting portrait inference');
-
-    await page.evaluate(() => { window.__deferProfile = false; window.__delayRosterSave = true; });
-    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
-    await prompt.fill('A creative director for product campaigns.');
-    await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
-    const save = preview.getByRole('button', { name: /(?:^|\s)Save$/ });
-    await save.waitFor();
-    assert.equal(await page.evaluate(() => window.__portraitRequests), 1);
-    await save.click();
-    await page.waitForFunction(() => window.__finishRosterSave);
-    await creator.getByRole('button', { name: 'Reset', exact: true }).click();
-    assert.equal(await preview.getByText('Generated race agent', { exact: true }).count(), 0);
-    await page.evaluate(() => window.__finishRosterSave());
+    await page.waitForFunction(() => window.__portraitRequests === 1);
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('roleplayCompanions') || '[]').some(c => c.id === 'generation-race-agent'));
-    // Reading through the adapter also waits for the queued save to finish.
-    await page.evaluate(async () => {
-      const store = await import('/src/services/roleplayStore.service.js');
-      await store.loadCompanions();
-    });
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
+    await preview.locator('.agent-preview-state', { hasText: 'Saved on this device' }).waitFor();
+    assert.equal(await preview.getByText('Generated race agent', { exact: true }).isVisible(), true, 'Returning shows the agent that was finished meanwhile');
+    assert.equal(await page.evaluate(() => window.__portraitRequests), 1, 'It is painted once');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayCompanions')).filter(c => c.id === 'generation-race-agent').length), 1, 'It is saved once');
+
+    // Reset clears the draft, and the saved agent stays there to be chosen.
+    await creator.getByRole('button', { name: 'Reset', exact: true }).click();
     assert.equal(await prompt.inputValue(), '');
-    assert.equal(await preview.getByText('Generated race agent', { exact: true }).count(), 0, 'Completing an already accepted save does not restore the reset draft');
-    assert.equal(await creator.getByRole('button', { name: 'Connect to issue token', exact: true }).count(), 0);
+    assert.equal(await preview.getByText('Generated race agent', { exact: true }).count(), 0);
     await creator.getByRole('combobox', { name: 'Saved smart agents', exact: true }).selectOption('generation-race-agent');
     assert.equal(await preview.getByText('Generated race agent', { exact: true }).isVisible(), true, 'The completed save remains available when explicitly selected');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
 
-test('one connection modal offers wallet and sign-in modes with keyboard dismissal', { skip: !url, timeout: 60000 }, async () => {
+test('one connection dialog offers wallet and sign-in modes with keyboard dismissal, from any view, rewards included', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
@@ -425,22 +409,54 @@ test('one connection modal offers wallet and sign-in modes with keyboard dismiss
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await page.locator('#app').evaluate(element => element.inert), false);
 
-    // Connecting from rewards stacks two dialogs; closing the top one must keep rewards usable.
+    // Rewards is a view of the app now (Protocol, Rewards), not a dialog: connecting from it opens the same one
+    // dialog over it, and closing that dialog returns to rewards, usable.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:open-rewards')));
-    const rewards = page.locator('.rewards-modal');
+    const rewards = page.locator('.rewards-view');
     await rewards.waitFor();
-    await rewards.getByRole('button', { name: 'Connect', exact: true }).click();
+    await rewards.getByRole('button', { name: /Connect to get started/ }).click();
     await dialog.waitFor();
     await page.keyboard.press('Tab');
     assert.equal(await dialog.evaluate(element => element.contains(document.activeElement)), true);
-    assert.equal(await rewards.evaluate(element => element.closest('.bz-modal-overlay').inert), true);
+    assert.equal(await page.locator('#app').evaluate(element => element.inert), true, 'The page behind the dialog takes no input');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await rewards.isVisible(), true);
-    assert.equal(await rewards.evaluate(element => element.contains(document.activeElement)), true);
-    assert.equal(await page.locator('#app').evaluate(element => element.inert), true);
-    await page.keyboard.press('Escape');
-    await rewards.waitFor({ state: 'detached' });
     assert.equal(await page.locator('#app').evaluate(element => element.inert), false);
+  } finally { await browser.close(); }
+});
+
+// What the creator offered before and no longer does, with no replacement yet. Kept, not deleted, until the owner
+// decides whether each returns: stopping an agent while it is written, choosing its workflows in the preview before it
+// is saved, and the note that saving or importing an agent mints nothing. This test is expected to fail until then.
+test('the creator can stop an agent while it is written, assign its workflows before saving, and say that saving mints nothing', { skip: !url, timeout: 60000, todo: 'removed with no replacement: stop, workflow assignment in the preview, the no-mint note' }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(5000);
+    await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed', 'true'));
+    await page.route('http://localhost:*/pipelines/plan', route => route.fulfill({
+      status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }, body: JSON.stringify({ ok: true }),
+    }));
+    await page.goto(url);
+    await page.evaluate(async () => {
+      const roleplaySource = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+      const { roleplayCompanion } = await import(roleplaySource.match(/from ["']([^"']*flagship\.js[^"']*)["']/)[1]);
+      window.electronAPI = { ...(window.electronAPI || {}), checkModel: async () => true };
+      roleplayCompanion.execution.generateCompanionProgressive = async ({ onProgress }) => {
+        onProgress({ phase: 'identity', message: 'Creating your agent...', companion: { name: 'Held agent' } });
+        await new Promise(resolve => { window.__finish = resolve; });
+        return { id: 'held-agent', name: 'Held agent', age: 30, gender: 'female', isCustom: true, assignedWorkflowIds: [] };
+      };
+    });
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
+    const creator = page.locator('.is-agent-management .custom-companion-form');
+    await creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true }).fill('An agent that waits.');
+    await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
+    await creator.getByText('Held agent', { exact: true }).first().waitFor();
+    assert.equal(await creator.getByRole('button', { name: 'Stop', exact: true }).count(), 1, 'An agent being written can be stopped');
+    await page.evaluate(() => window.__finish());
+    assert.equal(await creator.locator('.companion-workflow-skills').count(), 1, 'Its workflows can be chosen before it is saved');
+    assert.equal(await creator.getByText(/Saving or importing a local agent does not mint/).count(), 1, 'Saving says it mints nothing');
   } finally { await browser.close(); }
 });

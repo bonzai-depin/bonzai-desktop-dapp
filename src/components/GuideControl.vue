@@ -24,12 +24,13 @@ import { useI18n } from "../i18n/index.js";
 import { startTour } from "../services/guide/tour.js";
 import { tourMemory } from "../services/guide/tourMemory.js";
 import { appTour, invitationFor, memoryId, tourForView, tourLabels } from "../services/guide/tours.js";
+import { viewScreens } from "../services/guide/viewScreens.js";
 
 const props = defineProps({ view: { type: String, default: "" } });
 const i18n = useI18n();
 const t = (key, params) => i18n.t(key, params);
-// The team screens carry their own control and tours in their header.
-const tourId = computed(() => (props.view === "company" ? "" : tourForView(props.view)));
+// The team screens carry their own control and tours in their header. A view with sub-screens has a tour for each.
+const tourId = computed(() => (props.view === "company" ? "" : tourForView(props.view, viewScreens[props.view])));
 const inviting = ref(""), control = ref(null), accept = ref(null);
 let running = null, timer = 0, settle = 0, disposed = false;
 

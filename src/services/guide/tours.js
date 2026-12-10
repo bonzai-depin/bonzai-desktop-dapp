@@ -9,6 +9,11 @@
  * intro `guideTours.<id>.intro` (what the card says when none of its steps is on the page), a step's
  * are `guideTours.<id>.<key>Title` and `guideTours.<id>.<key>Text`. test/guide.test.mjs checks
  * the count of steps, that every anchor resolves inside its view, and the seven languages.
+ *
+ * A view with sub-screens has a tour for each (VIEW_TOURS names them): one tour across screens that exclude
+ * each other would light a step or two of each. A step may say something else while its element is in another
+ * state: the element's `data-tour-variant` picks `<key><Variant>Title` and `<key><Variant>Text`, for the
+ * variants the step lists.
  */
 export const APP_TOURS = Object.freeze({
   // App.vue, ApplicationActivityBar.vue and GuideControl.vue. Offered first; the tour of every view
@@ -68,27 +73,42 @@ export const APP_TOURS = Object.freeze({
       { target: "video-history", key: "history" },
     ],
   },
-  // SmartAgent.vue. Create Agent shows its models while any is missing, the creator and the launch step; My Agents
-  // shows its refresh and its agents.
+  // SmartAgent.vue's Create Agent: its models while any is missing, the creator's two panels (AgentCreator.vue) and
+  // the launch step (AgentLaunchStep.vue), which says what it will offer while there is no agent yet.
   agent: {
     steps: [
       { target: "agent-modes", key: "modes" },
       { target: "agent-create-models", key: "models" },
-      { target: "agent-create", key: "create" },
-      { target: "agent-create-launch", key: "launch" },
+      { target: "agent-create-describe", key: "describe" },
+      { target: "agent-create-preview", key: "preview" },
+      { target: "agent-create-launch", key: "launch", variants: ["pending"] },
+    ],
+  },
+  // SmartAgent.vue's My Agents (MyAgents.vue): its refresh and its agents.
+  "agent-mine": {
+    steps: [
+      { target: "agent-modes", key: "modes" },
       { target: "agent-mine-refresh", key: "refresh" },
       { target: "agent-mine", key: "mine" },
     ],
   },
 });
 
-/** The tour of each view of the sidebar (App.vue's modes); a view with none shows the shell's. */
+/**
+ * The tour of each view of the sidebar (App.vue's modes); a view with none shows the shell's. A view with
+ * sub-screens names a tour for each, by the name the view gives the guide for the sub-screen on screen
+ * (src/services/guide/viewScreens.js), and the one shown before it says.
+ */
 // Keyed by App.vue's modes: the Audio view is the "music" mode.
-export const VIEW_TOURS = Object.freeze({ chat: "chat", image: "image", music: "audio", video: "video", agent: "agent" });
+export const VIEW_TOURS = Object.freeze({
+  chat: "chat", image: "image", music: "audio", video: "video",
+  agent: Object.freeze({ create: "agent", mine: "agent-mine", default: "agent" }),
+});
 
-/** The tour the "Guided tour" control starts on a view. */
-export function tourForView(mode) {
-  const id = VIEW_TOURS[mode];
+/** The tour the "Guided tour" control starts on a view, on the sub-screen it shows. */
+export function tourForView(mode, screen) {
+  const entry = VIEW_TOURS[mode];
+  const id = typeof entry === "string" ? entry : entry?.[screen] || entry?.default;
   return id && APP_TOURS[id] ? id : "shell";
 }
 
@@ -105,19 +125,30 @@ export function invitationFor(id, stateOf) {
   return stateOf(memoryId("shell")) ? id : "shell";
 }
 
-const keyOf = (id, step, part) => `guideTours.${id}.${step.key}${part}`;
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+const keyOf = (id, step, part, variant = "") => `guideTours.${id}.${step.key}${variant ? capital(variant) : ""}${part}`;
 
-/** Every catalog key a tour reads. */
+/** Every catalog key a tour reads, its steps' variants included. */
 export function tourKeys(id, tour = APP_TOURS[id]) {
   if (!tour) return [];
-  return [`guideTours.${id}.title`, `guideTours.${id}.intro`, ...tour.steps.flatMap((step) => [keyOf(id, step, "Title"), keyOf(id, step, "Text")])];
+  return [`guideTours.${id}.title`, `guideTours.${id}.intro`, ...tour.steps.flatMap((step) => ["", ...(step.variants || [])]
+    .flatMap((variant) => [keyOf(id, step, "Title", variant), keyOf(id, step, "Text", variant)]))];
 }
 
-/** The tour as the engine draws it (src/services/guide/tour.js), read in the current language. */
-export function appTour(id, t) {
+/** The variant a step's element is in now, when the step has words for it. */
+const variantOf = (step, root) => {
+  const value = step.variants?.length ? root?.querySelector?.(`[data-tour="${step.target}"][data-tour-variant]`)?.getAttribute("data-tour-variant") : "";
+  return value && step.variants.includes(value) ? value : "";
+};
+
+/** The tour as the engine draws it (src/services/guide/tour.js), read in the current language and the state its elements are in. */
+export function appTour(id, t, root = globalThis.document) {
   const tour = APP_TOURS[id];
   if (!tour) return null;
-  return { id, title: t(`guideTours.${id}.title`), intro: t(`guideTours.${id}.intro`), steps: tour.steps.map((step) => ({ target: step.target, title: t(keyOf(id, step, "Title")), text: t(keyOf(id, step, "Text")), click: Boolean(step.click) })) };
+  return { id, title: t(`guideTours.${id}.title`), intro: t(`guideTours.${id}.intro`), steps: tour.steps.map((step) => {
+    const variant = variantOf(step, root);
+    return { target: step.target, title: t(keyOf(id, step, "Title", variant)), text: t(keyOf(id, step, "Text", variant)), click: Boolean(step.click) };
+  }) };
 }
 
 /** The tour card's buttons and count. */

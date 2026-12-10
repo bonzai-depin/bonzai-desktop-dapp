@@ -9,7 +9,8 @@
 //         company   the team screens, swept by the maintenance session; counts may only go down
 //         unmounted no file imports it; kept, not deleted, and checked to stay unimported
 //
-// A swept view names its tour, an id of APP_TOURS in src/services/guide/tours.js.
+// A swept view names its tour, an id of APP_TOURS in src/services/guide/tours.js; a view whose sub-screens exclude
+// each other names one per sub-screen (`tours`), as VIEW_TOURS picks them.
 const C = "src/components/";
 const at = (...names) => names.map((name) => C + name);
 const PENDING = "pending sweep";
@@ -38,7 +39,7 @@ export const VIEWS = [
   { id: "rewards", kind: "view", name: "Rewards", files: at("RewardsView.vue", "ProviderRewards.vue", "ProtocolRecovery.vue", "LegacyRewardsModal.vue"), state: "pending", reason: PENDING },
 
   // D. Smart Agents and their workflows
-  { id: "smart-agents", kind: "view", name: "Smart Agents: create, my agents and the workflow runner", files: at("SmartAgent.vue", "AgentCreator.vue", "AgentLaunchStep.vue", "skills/SkillRunner.vue", "skills/SkillDownloader.vue", "MyAgents.vue", "AgentServiceOfferEditor.vue"), state: "swept", tour: "agent" },
+  { id: "smart-agents", kind: "view", name: "Smart Agents: create, my agents and the workflow runner", files: at("SmartAgent.vue", "AgentCreator.vue", "AgentLaunchStep.vue", "skills/SkillRunner.vue", "skills/SkillDownloader.vue", "MyAgents.vue", "AgentServiceOfferEditor.vue"), state: "swept", tours: ["agent", "agent-mine"] },
   { id: "workflow-robinhood", kind: "view", name: "Workflow: portfolio council", files: at("RobinhoodCouncil.vue"), state: "pending", reason: PENDING },
   { id: "workflow-polymarket", kind: "view", name: "Workflow: prediction market top performers", files: at("skills/PolymarketSkill.vue"), state: "pending", reason: PENDING },
   { id: "workflow-dsla", kind: "view", name: "Workflow: prediction market maker", files: at("skills/DSLASkill.vue"), state: "pending", reason: PENDING },
