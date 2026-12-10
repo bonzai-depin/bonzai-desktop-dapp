@@ -10,9 +10,12 @@ import { marketServes } from '../../shared/jobMarket.js';
 import { BATCH_SHOTS, REQUEST_BYTES, limitMinutes, needKey, rendersShots } from '../../shared/renderingProposal.js';
 import { RENDER_TIMINGS_KEY, estimateShots, medianSeconds, overLimit } from '../../shared/renderEstimate.js';
 import { shotParams, shotsLeft } from './mediaProduction.js';
+import { lookingFor } from './providerSearch.js';
 
 /** Room kept in a request for the call around the shots: its signature, ids and the funded job's terms. */
 export const ENVELOPE_BYTES = 16 * 1024;
+/** Whether a team's productions are weighed for the market at all: decided before anything reaches the network. */
+export const weighsMarket = (charter) => marketServes({ charter }) && rendersShots(charter);
 export const marketKey = (productionKey) => String(productionKey).replace(/^media-production\//, 'media-production-market/');
 const utf8 = (text) => new TextEncoder().encode(text).length;
 
@@ -77,7 +80,7 @@ async function weighOnce(input, deps) {
   return result;
 }
 async function weigh({ charter, companyId, issueId, workflowId, productionKey, title = '', state }, deps) {
-  if (!marketServes({ charter }) || !rendersShots(charter)) return { status: 'unserved' };
+  if (!weighsMarket(charter)) return { status: 'unserved' };
   const subject = needKey(productionKey), withdraw = () => deps.withdrawNeed(companyId, { domain: 'market', key: subject }).catch(() => 0);
   const left = shotsLeft(state);
   if (!Array.isArray(state?.shots) || !state.shots.length) return { status: 'unmeasured', settings: [] };
@@ -90,10 +93,13 @@ async function weigh({ charter, companyId, issueId, workflowId, productionKey, t
   // The settings most of the shots left render at: the last shot of a song is often shorter.
   const counts = left.reduce((m, s) => m.set(s.settings, (m.get(s.settings) || 0) + 1), new Map());
   const settings = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0], local = medianSeconds(timings, settings);
-  const worker = providerFor(await deps.discover(), settings, local);
-  if (!worker) { await withdraw(); return { status: 'no-provider', estimate, limit }; }
-  let quote;
-  try { quote = await deps.quote(worker); } catch { await withdraw(); return { status: 'no-provider', estimate, limit }; }
+  // Only here does weighing reach the network (peers' health, a quote on chain), and the studio says so meanwhile.
+  const { worker, quote } = await lookingFor({ companyId, productionKey }, async () => {
+    const found = providerFor(await deps.discover(), settings, local);
+    if (!found) return {};
+    try { return { worker: found, quote: await deps.quote(found) }; } catch { return {}; }
+  });
+  if (!worker || !quote) { await withdraw(); return { status: 'no-provider', estimate, limit }; }
   // Each frame is sent at the size it renders at, as a JPEG kept with the production: the job sends exactly these bytes.
   const market = (await deps.store.get(marketKey(productionKey), null)) || { frames: {} };
   const frames = {};
@@ -149,16 +155,15 @@ export async function approvedProvider(funding, discover) {
 export async function defaultMarketDeps() {
   const api = window.electronAPI;
   const team = await import('./teamBrief.js');
-  const { discoverWorkers } = await import('../agentWorkers.service.js');
-  const { fetchSmartAgentQuote } = await import('../smartAgentJobs.service.js');
   const bytesOf = async (path) => String(await api.readFileAsBase64(path)).replace(/^data:[^,]+,/, '');
   return {
     store: api.store,
     rules: (companyId) => team.rules(companyId),
     fileNeed: (companyId, input) => team.fileNeed(companyId, input),
     withdrawNeed: (companyId, input) => team.withdrawNeed(companyId, input),
-    discover: () => discoverWorkers(),
-    quote: (worker) => fetchSmartAgentQuote({ tokenId: worker.grant.tokenId, contractAddress: worker.grant.collection, peerId: worker.peerId, offer: worker.grant.offer }),
+    // The network's ways load only when a production is over the limit and a provider is looked for.
+    discover: async () => (await import('../agentWorkers.service.js')).discoverWorkers(),
+    quote: async (worker) => (await import('../smartAgentJobs.service.js')).fetchSmartAgentQuote({ tokenId: worker.grant.tokenId, contractAddress: worker.grant.collection, peerId: worker.peerId, offer: worker.grant.offer }),
     readFrame: bytesOf,
     async keepFrame(base64) { return (await api.mediaProduction.prepare({ source: base64, kind: 'image' })).path; },
     async encodeFrame(path, width, height) {

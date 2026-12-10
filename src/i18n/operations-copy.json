@@ -5803,7 +5803,8 @@
     "Under each value: the team, the record and the date it last changed.": "cmms_567e6feae",
     "{count} fait(s) sur lesquels vos dossiers ne s’accordent pas : l’équipe attend votre choix": "cmms_2af6b0cf1",
     "{count} [[count|one=fait|other=faits]] sur [[count|one=lequel|other=lesquels]] vos dossiers ne s’accordent pas : l’équipe attend votre choix": "cmms_2af6b0cf1",
-    "{count} [[count|one=fact|other=facts]] your records disagree on: the team waits for your choice": "cmms_2af6b0cf1"
+    "{count} [[count|one=fact|other=facts]] your records disagree on: the team waits for your choice": "cmms_2af6b0cf1",
+    "Looking for a provider for the shots left…": "cmms_59dafff6d"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9400,7 +9401,8 @@
     "cmms_e5b2c40bf": "Show one kind of record only, or type a name, an address, a number.",
     "cmms_3dd23006d": "Each value and its source",
     "cmms_567e6feae": "Under each value: the team, the record and the date it last changed.",
-    "cmms_2af6b0cf1": "{count} [[count|one=fact|other=facts]] your records disagree on: the team waits for your choice"
+    "cmms_2af6b0cf1": "{count} [[count|one=fact|other=facts]] your records disagree on: the team waits for your choice",
+    "cmms_59dafff6d": "Looking for a provider for the shots left…"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -12997,6 +12999,7 @@
     "cmms_e5b2c40bf": "Affichez un seul type de fiche, ou tapez un nom, une adresse, un numéro.",
     "cmms_3dd23006d": "Chaque valeur et sa source",
     "cmms_567e6feae": "Sous chaque valeur : l’équipe, la fiche et la date de sa dernière modification.",
-    "cmms_2af6b0cf1": "{count} [[count|one=fait|other=faits]] sur [[count|one=lequel|other=lesquels]] vos dossiers ne s’accordent pas : l’équipe attend votre choix"
+    "cmms_2af6b0cf1": "{count} [[count|one=fait|other=faits]] sur [[count|one=lequel|other=lesquels]] vos dossiers ne s’accordent pas : l’équipe attend votre choix",
+    "cmms_59dafff6d": "Recherche d’un fournisseur pour les plans restants…"
   }
 }

@@ -239,7 +239,9 @@ async function defaultDependencies(context) {
     weigh(state) {
       const snapshot = JSON.parse(JSON.stringify(state));
       void (async () => {
-        const { weighRendering, defaultMarketDeps } = await import('./renderingMarket.js');
+        const { weighRendering, defaultMarketDeps, weighsMarket } = await import('./renderingMarket.js');
+        // A team the market does not serve is never weighed: nothing is loaded or asked of the network for it.
+        if (!weighsMarket(charter)) return;
         await weighRendering({ charter, companyId: context.companyId, issueId: context.issueId, workflowId: snapshot.workflowId,
           productionKey: productionKey(snapshot.workflowId, context), title: context.title || charter?.name || '', state: snapshot }, await defaultMarketDeps());
       })().catch((error) => console.warn('[market] Could not weigh this production:', error?.message || error));

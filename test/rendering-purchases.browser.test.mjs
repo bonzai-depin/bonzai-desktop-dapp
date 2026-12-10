@@ -140,3 +140,48 @@ test('a rendering purchase reads well in dark and light, wide and narrow, in eve
     }
   } finally { await browser.close(); }
 });
+
+// Weighing a production asks peers for their health and reads a quote on chain, in the background after a
+// shot. The studio says so while it runs, in the owner's language, and the line goes when it ends.
+test('the studio says while a provider is looked for on the network, and only then', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const page = await browser.newPage({ viewport: { width, height: 700 } }), errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+      await mount(page, { proposals: [], theme });
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('section.purchases').count(), 0, 'nothing to decide and no search: nothing is shown');
+      await page.evaluate(async () => {
+        const { lookingFor } = await import('/src/services/company/providerSearch.js');
+        window.search = {};
+        window.search.done = lookingFor({ companyId: 'other-team', productionKey: 'media-production/other-team/task/x' }, () => new Promise((r) => { window.search.releaseOther = r; }));
+      });
+      await page.waitForTimeout(200);
+      assert.equal(await page.locator('section.purchases').count(), 0, 'another team\'s search is not this team\'s');
+      await page.evaluate(async () => {
+        const { lookingFor } = await import('/src/services/company/providerSearch.js');
+        window.search.mine = lookingFor({ companyId: 'forge', productionKey: 'media-production/forge/task/music-video-forge-v1.0.0' }, () => new Promise((r) => { window.search.release = r; }));
+      });
+      const line = page.getByRole('status');
+      await line.waitFor({ timeout: 10000 });
+      assert.match(await line.innerText(), /Looking for a provider for the shots left/);
+      const box = await line.boundingBox();
+      assert.ok(box.x + box.width <= width, `${theme} ${width}: the line stays on screen`);
+      if (shots) await page.screenshot({ path: `${shots}/rendering-search-${theme}-${width}.png`, fullPage: true });
+      for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
+        await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+        await page.waitForTimeout(50);
+        assert.doesNotMatch(await line.innerText(), /Looking for a provider/, `${locale}: said in the owner's language`);
+      }
+      await page.evaluate(() => window.fixture.i18n.setLocale('en'));
+      await page.evaluate(async () => { window.search.release(); window.search.releaseOther(); await window.search.mine; await window.search.done; });
+      await page.waitForTimeout(200);
+      assert.equal(await page.locator('section.purchases').count(), 0, 'the search ended: the line goes');
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

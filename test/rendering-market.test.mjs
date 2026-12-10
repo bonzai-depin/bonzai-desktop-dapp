@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config/web3.config.js';
-import { weighRendering, batchOf, providerFor, marketKey, ENVELOPE_BYTES, batchExecution, approvedProvider } from '../src/services/company/renderingMarket.js';
+import { readFileSync } from 'node:fs';
+import { weighRendering, weighsMarket, batchOf, providerFor, marketKey, ENVELOPE_BYTES, batchExecution, approvedProvider } from '../src/services/company/renderingMarket.js';
+import { onSearching, searchingFor } from '../src/services/company/providerSearch.js';
 import { checkNeed, REQUEST_BYTES } from '../src/shared/renderingProposal.js';
 import { withShotTime, RENDER_TIMINGS_KEY } from '../src/shared/renderEstimate.js';
 
@@ -85,6 +87,45 @@ test('a batch and a provider are chosen by code alone', () => {
   assert.equal(batchOf(MUSIC, shots(19), frames, LAST).shots.length, 1);
   assert.equal(providerFor([{ ...worker('busy', 10), busy: true }], FULL, 300), null, 'a busy provider is not proposed');
   assert.equal(providerFor([{ ...worker('two', 10), grant: { ...worker('two', 10).grant, capabilities: ['video', 'image'] } }], FULL, 300), null);
+});
+
+test('the network is asked only for a team the market serves and a production over its limit, and the studio is told while it is', async (t) => {
+  // Peers' health and a quote read on chain are network calls made in the background after a shot.
+  const key = input(state(19)).productionKey;
+  let asked = 0;
+  const counting = (d, gate = null) => { d.value.discover = async () => { asked++; if (gate) await gate; return [worker('a', 95)]; }; return d; };
+  assert.equal(weighsMarket(charter), false, 'no market configured on the network: never weighed');
+  await weighRendering(input(state(19)), counting(deps({ timings: measured(300) })).value);
+  assert.equal(asked, 0);
+  CONFIG.contributionEconomy.jobEscrowAddress = `0x${'4'.repeat(40)}`; CONFIG.companionTokenFactory.contractAddress = `0x${'5'.repeat(40)}`;
+  t.after(() => { CONFIG.contributionEconomy.jobEscrowAddress = null; CONFIG.companionTokenFactory.contractAddress = null; });
+  assert.equal(weighsMarket(charter), true);
+  assert.equal(weighsMarket({ id: 'cmms', template: { id: 'maintenance' } }), false, 'a records team is never weighed');
+  await weighRendering(input(state(19)), counting(deps({ timings: measured(150) })).value);
+  assert.equal(asked, 0, 'within the owner\'s limit: no provider is looked for');
+  // Over the limit, the search is said while it runs and nowhere else, then the line goes.
+  let release; const gate = new Promise((r) => { release = r; });
+  const seen = [], off = onSearching(() => seen.push(searchingFor('forge', key)));
+  t.after(off);
+  const weighing = weighRendering(input(state(19)), counting(deps({ timings: measured(300) }), gate).value);
+  for (let i = 0; i < 50 && !asked; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(asked, 1);
+  assert.equal(searchingFor('forge', key), true, 'the studio of this production');
+  assert.equal(searchingFor('forge'), true, 'and the team\'s Review inbox');
+  assert.equal(searchingFor('forge', `media-production/forge/other/${MUSIC}`), false, 'not another production');
+  assert.equal(searchingFor('other-team'), false, 'not another team');
+  release();
+  assert.equal((await weighing).status, 'proposed');
+  assert.equal(searchingFor('forge'), false);
+  assert.deepEqual(seen, [true, false]);
+  // The app's own ways: the market check comes before anything is loaded, and the network code loads only to search.
+  const production = readFileSync('src/services/company/mediaProduction.js', 'utf8');
+  assert.ok(production.indexOf('if (!weighsMarket(charter)) return;') > 0 && production.indexOf('if (!weighsMarket(charter)) return;') < production.indexOf('await defaultMarketDeps()'));
+  const ways = readFileSync('src/services/company/renderingMarket.js', 'utf8');
+  const body = ways.slice(ways.indexOf('export async function defaultMarketDeps'));
+  assert.match(body, /discover: async \(\) => \(await import\('\.\.\/agentWorkers\.service\.js'\)\)/);
+  assert.match(body, /quote: async \(worker\) => \(await import\('\.\.\/smartAgentJobs\.service\.js'\)\)/);
+  assert.doesNotMatch(body.slice(0, body.indexOf('return {')), /agentWorkers|smartAgentJobs/, 'nothing network-bound is loaded up front');
 });
 
 test('a production weighed again while it is being weighed ends on its latest state', async (t) => {

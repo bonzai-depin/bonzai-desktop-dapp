@@ -1,5 +1,7 @@
 <template>
-  <section v-if="items.length" class="purchases" :aria-label="ui('Rendering purchases')">
+  <section v-if="items.length || searching" class="purchases" :aria-label="ui('Rendering purchases')">
+    <!-- Weighing a production asks peers and reads a quote on chain: said while it runs, gone when it ends. -->
+    <p v-if="searching" class="purchase__note purchases__searching" role="status"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span>{{ ui('Looking for a provider for the shots left…') }}</p>
     <article v-for="item in items" :key="item.action.id" class="purchase">
       <header class="purchase__head">
         <span class="material-symbols-outlined" aria-hidden="true">{{ item.toFund ? 'account_balance_wallet' : 'shopping_cart' }}</span>
@@ -48,6 +50,7 @@ import { operationError, operationText } from "../../i18n/operations.js";
 import { checkNeed, shownFigures } from "../../shared/renderingProposal.js";
 import { purchaseCard } from "../../services/company/approvalCard.js";
 import { decide as decideAction, marketProposals, onBriefChanged, recordFunding } from "../../services/company/teamBrief.js";
+import { onSearching, searchingFor } from "../../services/company/providerSearch.js";
 import { web3Service } from "../../services/web3.service.js";
 import { requestConnection } from "../../services/connectionDialog.service.js";
 
@@ -80,7 +83,11 @@ async function load() {
 watch(() => props.companyId, load, { immediate: true });
 let stop = onBriefChanged(props.companyId, load);
 watch(() => props.companyId, (id) => { stop?.(); stop = onBriefChanged(id, load); });
-onBeforeUnmount(() => { revision++; stop?.(); });
+// Whether a provider is being looked for now, for this production (or any of the team's, in the Review inbox).
+const searchTick = ref(0);
+const searching = computed(() => (searchTick.value, searchingFor(props.companyId, props.productionKey)));
+const stopSearching = onSearching(() => { searchTick.value++; });
+onBeforeUnmount(() => { revision++; stop?.(); stopSearching(); });
 
 const number = (value, options) => new Intl.NumberFormat(i18n.state.locale, options).format(value);
 const seconds = (value) => number(Math.round(Number(value) || 0), { style: "unit", unit: "second", unitDisplay: "narrow" });
@@ -146,6 +153,9 @@ async function funded(result) {
 .purchase__title { display: grid; gap: var(--bz-space-2); min-width: 0; }
 .purchase h4 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .purchase__title p, .purchase__note { max-width: var(--bz-measure); color: var(--bz-fg-mid); }
+/* The search for a provider, said while it runs: one quiet line, its icon beside it. */
+.purchases__searching { display: flex; align-items: center; gap: var(--bz-space-2); margin: 0; }
+.purchases__searching > .material-symbols-outlined { flex-shrink: 0; font-size: var(--bz-type-20); color: var(--bz-accent); }
 .purchase__error { max-width: var(--bz-measure); color: var(--bz-danger); overflow-wrap: anywhere; }
 /* Figures side by side, no frame and no rule between them (a rule would start a wrapped row): the value over its label. */
 .purchase__figures { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-6); }
