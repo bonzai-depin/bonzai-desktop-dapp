@@ -857,7 +857,9 @@ The agent job market is how the product earns: a settled job pays its provider a
 
 | Team | What it buys | When it is proposed | What leaves the device | Missing today |
 | --- | --- | --- | --- | --- |
-| Music video, anime | Rendering of a production's shots on a larger machine, as one job | The time measured on this device at the same settings puts the production past the owner's limit (one hour unless they say otherwise) | Each shot's frame and motion prompt, listed by name and size; the soundtrack stays | A time from measured runs, the limit, one job for several shots, a returned clip put back in its shot and checked for length and size |
+| Music video, anime | Rendering of a production's shots on a larger machine, as one job | The time measured on this device at the same settings puts the production past the owner's limit (one hour unless they say otherwise) | Each shot's frame and motion prompt, listed by name and size; the soundtrack stays | A returned clip is kept in Results, checked for its kind and size, but not yet put back in its shot or checked for length |
+
+Purchases show in the studio, the Review inbox and the brief's decide section; hiring is in the org view, for media teams only. The owner sets the rendering limit in Money guardrails or in a sentence ("render limit 1h30").
 
 Not possible yet, and said so instead of proposed:
 
@@ -869,7 +871,7 @@ Not possible yet, and said so instead of proposed:
 | Team | What it sells | What stands in the way today |
 | --- | --- | --- |
 | Podcast studio | "An episode from your notes", at a fixed price | Loudness and length checks; the count of passes; a fixed-price offer for a workflow (an offer needs tokenized assets and excludes workflows, `src/services/agentServiceOffer.js:9-33`); a production that can run for a job |
-| Music video, anime | Rendering for a device that cannot | A measured time per shot. No measure of quality exists, so none is claimed |
+| Music video, anime | Rendering for a device that cannot | Offers state a measured time per shot. No measure of quality exists, so none is claimed, and selling stays off until a selling test passes |
 | Live streaming | Paid viewer requests | The stub refuses; the escrow needs a buyer with a wallet in the app, which a viewer in a chat is not |
 
 A delivery to a buyer is something sent outside: the owner approves each one, with the checks in front of them.
