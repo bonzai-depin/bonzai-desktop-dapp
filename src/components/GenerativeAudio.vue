@@ -4005,58 +4005,9 @@ ol.chat li {
 }
 
 /* 3D rim highlight pseudo-element */
-.dimension-tags .dimension-chip::before {
-  content: "";
-  position: absolute;
-  inset: 2px;
-  border-radius: 4px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-top-color: rgba(255, 255, 255, 0.18);
-  border-left-color: var(--bz-border);
-  border-bottom-color: var(--bz-scrim-soft);
-  border-right-color: var(--bz-scrim-soft);
-  pointer-events: none;
-}
-
 /* Inner surface detail */
-.dimension-tags .dimension-chip::after {
-  content: "";
-  position: absolute;
-  inset: 4px;
-  border-radius: 3px;
-  background: linear-gradient(
-    180deg,
-    var(--bz-canvas) 0%,
-    transparent 40%
-  );
-  pointer-events: none;
-}
-
 /* Hover - subtle lift */
-.dimension-tags .dimension-chip:hover {
-  transform: translateY(-2px) scale(1.03);
-  box-shadow:
-    inset 3px 3px 6px var(--bz-border-strong),
-    inset -3px -3px 8px var(--bz-scrim),
-    inset 0 2px 4px var(--bz-border),
-    inset 0 -4px 8px var(--bz-scrim-soft),
-    0 8px 16px var(--bz-scrim),
-    0 4px 8px var(--bz-scrim),
-    0 2px 4px var(--bz-scrim-soft);
-}
-
 /* Active/pressed - pushed in 3D effect */
-.dimension-tags .dimension-chip:active {
-  transform: translateY(2px) scale(0.96);
-  box-shadow:
-    /* Inverted for pressed-in look */
-    inset -2px -2px 4px var(--bz-card),
-    inset 4px 4px 10px var(--bz-scrim),
-    inset 0 4px 8px var(--bz-scrim),
-    0 1px 2px var(--bz-scrim-soft);
-}
-
 /* Parameters grid */
 .params-grid {
   display: grid;
@@ -4115,30 +4066,6 @@ ol.chat li {
 .param-control.select-control {
   flex-direction: column;
   align-items: stretch;
-}
-
-.param-control .select {
-  width: 100%;
-}
-
-.param-control .select select {
-  width: 100%;
-  font-size: 12px;
-  padding: 4px 8px;
-  height: 28px;
-  background: rgba(50, 50, 50, 0.6);
-  border: 1px solid var(--bz-border-strong);
-  color: var(--bz-fg);
-}
-
-.param-control .input {
-  font-size: 12px;
-  padding: 4px 8px;
-  height: 28px;
-  background: rgba(50, 50, 50, 0.6);
-  border: 1px solid var(--bz-border-strong);
-  color: var(--bz-fg);
-  width: 100%;
 }
 
 .param-help {
@@ -4261,9 +4188,9 @@ ol.chat {
   background: var(--bz-purple-soft) !important;
   color: var(--bz-fg) !important;
 }
-.dimension-selectors { gap: var(--bz-space-3); }
+.dimension-selectors { gap: 0; }
+.dimension-selectors > .dimension-row ~ .audio-field-label { margin-top: var(--bz-space-5); }
 .dimension-selectors hr { display: none; }
-.dimension-row { margin-top: calc(-1 * var(--bz-space-2)); }
 .dimension-tags {
   display: flex;
   flex-wrap: wrap;
@@ -4317,7 +4244,7 @@ input.music-toggle[type="checkbox"]:checked + label {
 .music-mode-controls { grid-column: 1 / -1; margin: 0; gap: 8px; }
 .music-mode-controls [aria-pressed="true"] { background: var(--bz-accent-soft); border-color: var(--bz-accent); color: var(--bz-fg); }
 .music-workspace .audio-field { margin-bottom: 20px; }
-.music-workspace .audio-field-label { display: block; margin-bottom: 12px; }
+.music-workspace .audio-field-label { display: block; margin-bottom: var(--bz-space-3); }
 .music-workspace .params-grid { gap: 20px; }
 .music-workspace .dimension-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .music-workspace .dimension-tags .dimension-chip { height: auto !important; min-height: 34px !important; padding: 7px 12px !important; color: var(--bz-fg-mid) !important; }

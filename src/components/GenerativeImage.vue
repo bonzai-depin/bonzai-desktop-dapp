@@ -2031,12 +2031,20 @@ export default {
   gap: var(--bz-image-grid-gap);
 }
 
+/* Resolution is a row of its own under the modes, as Video's labelled rows are. A divider beside the modes
+   strayed to the start of the line when the bar wrapped in a narrow window. */
 .bz-image-quality {
-  display: inline-flex;
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--bz-space-3);
-  padding-left: var(--bz-space-3);
-  border-left: 1px solid var(--bz-border);
+  margin-top: var(--bz-space-1);
+}
+
+.bz-image-quality > .bz-eyebrow {
+  margin: 0;
+  color: var(--bz-fg-mid);
 }
 
 .bz-image-panel {

@@ -4,7 +4,7 @@
     <button type="button" class="bz-iconbtn" :disabled="disabled" :aria-label="t('genScreen.draftsOpen')" v-tip="t(disabled ? 'genScreen.draftsLocked' : 'genScreen.draftsOpenTip')" @click="open"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></button>
     <button type="button" class="bz-btn bz-btn--ghost" :disabled="saving" v-tip="t(saving ? 'genScreen.draftSaving' : 'genScreen.draftSaveTip')" @click="save"><span class="material-symbols-outlined" aria-hidden="true">save</span>{{ t(saving ? 'genScreen.savingShort' : 'genScreen.saveDraft') }}</button>
     <Teleport to="body"><dialog ref="dialog" class="generation-drafts__dialog" @click="closeOutside">
-      <header><h2 class="bz-display">{{ t('genScreen.savedDrafts') }}</h2><button type="button" class="bz-iconbtn" :aria-label="t('genScreen.close')" v-tip="t('genScreen.close')" @click="dialog.close()"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header>
+      <header><h2 class="bz-h2">{{ t('genScreen.savedDrafts') }}</h2><button type="button" class="bz-iconbtn" :aria-label="t('genScreen.close')" v-tip="t('genScreen.close')" @click="dialog.close()"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header>
       <p v-if="!drafts.length">{{ t('genScreen.noDrafts') }}</p>
       <div v-for="draft in drafts" :key="draft.id" class="generation-drafts__row">
         <button type="button" class="generation-drafts__restore" @click="resume(draft)"><strong>{{ draft.title }}</strong><small>{{ date(draft.savedAt) }}</small></button>
@@ -33,7 +33,7 @@ function closeOutside(event){if(event.target===dialog.value){const r=dialog.valu
 .generation-drafts__dialog{box-sizing:border-box;font-family:var(--bz-font-body);width:min(calc(var(--bz-measure) * 0.8),calc(100vw - 2 * var(--bz-space-4)));max-height:75vh;padding:var(--bz-space-5);border:1px solid var(--bz-border);border-radius:var(--bz-r-lg);background:var(--bz-surface);color:var(--bz-fg)}
 .generation-drafts__dialog::backdrop{background:var(--bz-overlay)}
 header{display:flex;align-items:center;justify-content:space-between;gap:var(--bz-space-4);margin-bottom:var(--bz-space-3)}
-h2{margin:0;font-weight:900;font-style:italic;font-family:var(--bz-font-metric);font-size:var(--bz-size-h2)}
+h2{margin:0}
 .generation-drafts__row{display:flex;gap:var(--bz-space-3);align-items:center;border-top:1px solid var(--bz-border);padding:var(--bz-space-3) 0}
 .generation-drafts__restore{flex:1;min-width:0;font:inherit;text-align:left;background:none;border:0;padding:var(--bz-space-2);border-radius:var(--bz-r-sm);color:inherit;cursor:pointer;display:grid;gap:var(--bz-space-1)}
 .generation-drafts__restore:hover{background:var(--bz-raised)}
