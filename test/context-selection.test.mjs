@@ -1,20 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { selectContext, sentList, needles } from "../src/shared/contextSelection.js";
+import { selectContext, sentList, needles, CALL_CHARS } from "../src/shared/contextSelection.js";
 import { createAgentExecution, runAgentLoop, withSent } from "../src/services/company/agentLoop.js";
-import { company, blocks, legacyContext, TASKS } from "./fixtures/team-task-corpus.mjs";
+import { company, blocks, legacyContext, ownerOf, TASKS, REVIEW_TASKS } from "./fixtures/team-task-corpus.mjs";
+import { registerBlock } from "../src/services/company/companyRegister.js";
+import { teamBlock } from "../src/services/company/teamCommunication.js";
 
 // TEAM_OUTCOMES standard 3, "Only what changes the answer": before a model call, code selects the entities the
 // task names, their records and the rules that apply; a relevance pass drops what would not change the answer;
 // the call keeps the list of what it sent, which the owner opens from the answer or the draft. Measured by the
 // context size per call and by every record the team's tasks need still being sent.
 
-test("on the team's tasks, each call sends a tenth of what it sent, and every record a task needs is still sent", (t) => {
+test("on the team's tasks, each call sends a tenth of what it sent, and every record a task needs is still sent", async (t) => {
   const sources = company();
   let before = 0, after = 0, coveredBefore = 0, coveredAfter = 0;
   for (const task of TASKS) {
-    const old = legacyContext(sources, task.text), now = selectContext({ text: task.text, blocks: blocks(sources) });
+    const old = legacyContext(sources, task.text), now = selectContext({ text: task.text, blocks: await blocks(sources, { text: task.text }) });
     const sent = new Set(now.sent.map((s) => s.id));
     const missing = task.needs.filter((id) => !sent.has(id));
     assert.deepEqual(missing, [], `${task.text}: what the answer needs is sent`);
@@ -28,27 +30,27 @@ test("on the team's tasks, each call sends a tenth of what it sent, and every re
   assert.ok(coveredAfter >= coveredBefore && coveredAfter === TASKS.length, "success does not fall");
 });
 
-test("the entities a task names bring their records, sites and contracts; the other customers stay out", () => {
+test("the entities a task names bring their records, sites and contracts; the other customers stay out", async () => {
   const sources = company();
-  const sent = (text) => selectContext({ text, blocks: blocks(sources) }).sent;
-  const visit = sent("Planifier la visite d’entretien annuelle à l’Hôtel du Parc").map((s) => s.id);
+  const sent = async (text) => selectContext({ text, blocks: await blocks(sources, { text }) }).sent;
+  const visit = (await sent("Planifier la visite d’entretien annuelle à l’Hôtel du Parc")).map((s) => s.id);
   assert.ok(visit.includes("register:Bâtiment principal (Hôtel du Parc)|address"), "a site is named by its customer");
   assert.ok(!visit.some((id) => /Garage May|Dupont|Hôtel Bakoua/.test(id)), "no other customer's record");
   // A fact the task asks about narrows the customer to it; a visit needs the address, not the email.
   assert.ok(visit.includes("register:Hôtel du Parc|address") && !visit.includes("register:Hôtel du Parc|email"));
   // An order names the supplier; who approves a purchase applies to it though the task does not name them.
-  const order = sent("Commander deux compresseurs chez Clim Pro Antilles");
+  const order = (await sent("Commander deux compresseurs chez Clim Pro Antilles"));
   assert.ok(order.some((s) => s.id === "register:Clim Pro Antilles|email" && s.why === "named"), "to order, the supplier's email counts");
   assert.ok(order.some((s) => s.id === "register:Mme Hoarau|approves" && s.why === "applies"));
   // The owner's rule that speaks to the task applies; the others stay out.
-  const followUp = sent("Relancer Dupont sur le devis de remplacement").map((s) => s.id);
+  const followUp = (await sent("Relancer Dupont sur le devis de remplacement")).map((s) => s.id);
   assert.ok(followUp.includes("rule:followup_within") && !followUp.includes("rule:answer_within"));
   // A planning task names no one: the open interventions go, the closed ones do not.
-  const week = sent("Préparer le planning de la semaine prochaine");
+  const week = (await sent("Préparer le planning de la semaine prochaine"));
   assert.ok(week.filter((s) => s.kind === "maintenance").every((s) => s.why === "recent") && week.some((s) => s.kind === "maintenance"));
   assert.ok(!week.some((s) => s.id === "ot:OT-2026-00003"), "a completed intervention does not plan next week");
   // A task about one customer is not answered by the other customers' recent work.
-  assert.deepEqual(sent("Call Martin about the leak at their warehouse").filter((s) => s.kind === "maintenance").map((s) => s.id), ["ot:OT-2026-00002"], "only Martin's own intervention");
+  assert.deepEqual((await sent("Call Martin about the leak at their warehouse")).filter((s) => s.kind === "maintenance").map((s) => s.id), ["ot:OT-2026-00002"], "only Martin's own intervention");
 });
 
 test("names are found whole, without a title or a legal form, and never by a word many names share", () => {
@@ -135,4 +137,125 @@ test("every call of a team chooses its context, and an agent task's instructions
   assert.match(dispatcher, /return withSent\(result\.json, context\.sent\(state\.agent\.instructions\.length\)\)/);
   assert.match(dispatcher, /sent:context\.sent\(rolePrompt\.length\)/, "the steps of a plan keep what their one call sent");
   for (const view of ["ApprovalCard.vue", "CompanyBrief.vue", "CompanyMaintenanceBrief.vue"]) assert.match(fs.readFileSync(`src/components/company/${view}`, "utf8"), /<CompanyContextSent v-if="(?:sent|h\.sent)"/, `${view} opens what was sent`);
+});
+
+// Review 15: a call must be given the records its task is about, and never another customer's. On 21 tasks over a
+// crowded company, 19 of 27 needed records were sent and 8 tasks got another customer's records (a site everyone
+// has, a common word taken for a name, a contact named like a customer, a reference nobody resolved).
+const call = async (sources, text, options = {}) => selectContext({ text, blocks: await blocks(sources, { text }), ...options });
+const ids = (r) => r.sent.map((s) => s.id);
+
+test("on review 15's tasks every record each needs is sent, and no other customer's", async (t) => {
+  const sources = company({ crowded: true });
+  let need = 0, got = 0;
+  for (const task of REVIEW_TASKS) {
+    const r = await call(sources, task.text), sent = new Set(ids(r));
+    const missing = task.needs.filter((id) => !sent.has(id));
+    const wrong = r.sent.filter((s) => ["register", "maintenance"].includes(s.kind) && !/approves|deputy_for/.test(s.fact || "")).map((s) => ownerOf(s, sources)).filter((o) => !task.owners.includes(o));
+    assert.deepEqual(missing, [], `${task.text}: what the answer needs is sent`);
+    assert.deepEqual([...new Set(wrong)], [], `${task.text}: no other customer's record`);
+    need += task.needs.length; got += task.needs.length - missing.length;
+  }
+  t.diagnostic(`review 15 tasks: ${got} of ${need} needed records sent (19 of 27 before), no task given another customer's records (8 of 21 before)`);
+});
+
+test("a site is named with its customer, and a word of everyday speech is not a name", async () => {
+  const sources = company({ crowded: true });
+  // S1: every customer has a "Bâtiment principal"; only Dupont's is meant.
+  const building = await call(sources, "Préparer le bâtiment principal de Dupont pour la visite");
+  assert.ok(ids(building).includes("register:Bâtiment principal (Dupont)|address"));
+  assert.deepEqual(building.sent.filter((s) => s.kind === "maintenance").map((s) => ownerOf(s, sources)).filter((o) => o !== "Dupont"), []);
+  // A label alone names no customer, and the call says nothing about one.
+  const anyBuilding = await call(sources, "Planifier une visite au bâtiment principal");
+  assert.deepEqual(anyBuilding.sent.filter((s) => ["register", "maintenance"].includes(s.kind)).map((s) => s.id), [], "no customer's records");
+  // S2: "petit" is not the customer Petit, unless written as a name.
+  assert.ok(!ids(await call(sources, "Un petit souci de clim au Garage May, prévoir une visite")).some((id) => id.startsWith("register:Petit|")));
+  assert.ok(ids(await call(sources, "Le client Petit a écrit, lui répondre par email")).includes("register:Petit|email"), "capitalised inside a sentence, it is a name");
+  assert.ok(ids(await call(sources, "Écrire à M. Petit")).includes("register:Petit|email"), "after a title, it is a name");
+  // The longest name first: "Hôtel du Parc" leaves no customer "Parc" or "Rose" behind it.
+  const rose = await call(sources, "Écrire à Mme Rose de l'Hôtel du Parc");
+  assert.ok(ids(rose).includes("register:Hôtel du Parc|email") && !ids(rose).includes("register:Rose|email"), "the record after « de » wins");
+});
+
+test("a name two records hold sends neither, and the call says so; the record after « de » tells them apart", async () => {
+  const sources = company({ crowded: true });
+  const both = await call(sources, "Rappeler Martin pour la livraison");
+  assert.ok(!both.sent.some((s) => /Martin/.test(s.subject || s.label || "")), "neither Martin's records");
+  assert.deepEqual(both.unsent.ambiguous, [{ name: "Martin", count: 2, kinds: ["customer", "supplier contact"] }]);
+  assert.match(both.text, /^- Martin: 2 matches \(customer, supplier contact\), not sent$/m);
+  assert.deepEqual(sentList(both).unsent.ambiguous, [{ name: "Martin", count: 2, kinds: ["customer", "supplier contact"] }], "the owner's list keeps it");
+  const supplier = await call(sources, "Rappeler Martin de Froid Service pour la livraison des pièces");
+  assert.deepEqual(supplier.unsent.ambiguous, []);
+  assert.ok(supplier.sent.some((s) => s.id === "register:Martin|phone" && /Person/.test(s.text)) && !supplier.sent.some((s) => /Customer Martin/.test(s.text)));
+  // Another record of the task tells them apart too: the site only the customer Martin has.
+  const site = await call(sources, "Appeler Martin pour l'Entrepôt Jarry");
+  assert.ok(site.sent.some((s) => /Customer Martin · phone/.test(s.text)) && !site.sent.some((s) => /Person Martin/.test(s.text)));
+});
+
+test("a reference only one record holds names it: an order or intervention number, a contract number, a phone, an email", async () => {
+  const sources = company({ crowded: true });
+  assert.ok(ids(await call(sources, "Contacter le donneur d'ordre du bon BC-7781")).includes("register:Bernard|email"));
+  assert.ok(ids(await call(sources, "Envoyer le rapport de OT-2026-00007 au client")).includes("register:Hôtel du Parc|email"), "an intervention names its customer");
+  assert.ok(ids(await call(sources, "Envoyer la facture du contrat M-2025-003")).includes("register:Contrat d’entretien (Dupont)|market_number"));
+  assert.ok(ids(await call(sources, "Rappeler le +596 696 11 22 33")).includes("register:Bernard|phone"), "a phone written the international way");
+  assert.ok(ids(await call(sources, "Écrire à J.Bernard@Orange.fr")).includes("register:Bernard|email"), "an email whatever its capitals");
+  assert.ok(!ids(await call(sources, "Rappeler le 0696 11 22 34")).includes("register:Bernard|phone"), "a number one digit off names no one");
+});
+
+test("titles are dropped from names in every language the owners write in", () => {
+  for (const [name, bare] of [["M. Joseph", "joseph"], ["Mr Smith", "smith"], ["Dr Hoarau", "hoarau"], ["Herr Müller", "muller"], ["Frau Weber", "weber"], ["Sra. García", "garcia"], ["Sr Pérez", "perez"], ["Mme Hoarau", "hoarau"]]) assert.ok(needles(name).includes(bare), name);
+});
+
+test("an owner's rule applies to what a task is about, whatever its verb, and is never cut", async () => {
+  const sources = company();
+  for (const text of ["Recontacter Dupont", "Ping Dupont again", "Écrire à Dupont pour savoir s'il a reçu le rapport", "Rappeler Dupont", "Hacer seguimiento del presupuesto de Dupont"]) {
+    assert.ok(ids(await call(sources, text)).includes("rule:followup_within"), text);
+  }
+  // A budget too small for the customer's records still sends the rule first.
+  const tight = await call(sources, "Relancer Dupont sur le devis", { budget: 180 });
+  assert.deepEqual(ids(tight), ["rule:followup_within"]);
+});
+
+test("a cap shared by many customers gives each its turn, and names those left out", async () => {
+  const sources = company();
+  const named = ["Hôtel du Parc", "Garage May", "Dupont", "Mairie du Lamentin", "Clinique Sainte-Marie", "Lycée Schœlcher", "SCI Bellevue", "Pharmacie Centrale", "Hôtel Bakoua", "Restaurant Le Belem", "Cabinet Thésée", "Supermarché Royal"];
+  const r = await call(sources, `Relancer ${named.join(", ")}`, { budget: 2600 });
+  const owners = r.sent.filter((s) => s.kind === "register").map((s) => ownerOf(s, sources)), reached = new Set(owners);
+  const left = named.filter((n) => !reached.has(n));
+  assert.ok(left.length > 0 && reached.size >= 6, `${reached.size} of 12 customers reached within the cap`);
+  assert.equal(owners.length, reached.size, "no customer gets a second record while another has none");
+  assert.deepEqual(r.unsent.more.names, left);
+  assert.match(r.text, new RegExp(`^- Facts for ${left.length} more customers? not sent: ${left[0]}`, "m"));
+  assert.ok(r.chars <= 2600);
+  // The call's instructions and observations count: the context takes what they leave.
+  const crowded = await call(sources, `Relancer ${named.join(", ")}`, { reserve: CALL_CHARS - 1500 });
+  assert.ok(crowded.chars <= 1500, `${crowded.chars} characters with 1,500 left`);
+});
+
+test("a fact the records disagree on about a named entity is always said, without its values when they cannot go", async () => {
+  const line = '- Customer Dupont · email: DISPUTED, records disagree; use no value until the owner chooses: "a@dupont.example" (Maintenance, customer record, 2026-12-01) / "b@dupont.example" (Ventes, customer record, 2026-12-02)';
+  const register = [
+    { id: "dupont|address", kind: "customer", subject: "Dupont", fact: "address", status: "single", values: ["3 rue Bleue"], text: '- Customer Dupont · address: "3 rue Bleue" (Maintenance, customer record, 2026-12-01)' },
+    { id: "dupont|email", kind: "customer", subject: "Dupont", fact: "email", status: "disputed", values: ["a@dupont.example", "b@dupont.example"], text: line },
+  ];
+  globalThis.window = { electronAPI: { db: { team: { brief: async () => ({ items: register, withheld: 0 }) } } } };
+  const block = await registerBlock("t", "Planifier la visite chez Dupont");
+  delete globalThis.window;
+  // The task asks for an address: the disputed email is said, without its values, so nothing is sent from it.
+  const visit = selectContext({ text: "Planifier la visite chez Dupont", blocks: [block] });
+  const said = visit.sent.find((s) => s.id === "dupont|email");
+  assert.equal(said.text, "- Customer Dupont · email: DISPUTED, records disagree; use no value until the owner chooses.");
+  assert.ok(!visit.text.includes("@dupont.example") && said.detail === undefined && said.short);
+  // Asked, it goes whole; with no room for its values, it goes without them, before any other record.
+  assert.ok(selectContext({ text: "Écrire à Dupont", blocks: [block] }).text.includes("a@dupont.example"));
+  const tight = selectContext({ text: "Écrire à Dupont", blocks: [{ ...block, header: undefined, footer: undefined }], budget: 110 });
+  assert.deepEqual(tight.sent.map((s) => [s.id, s.short]), [["dupont|email", true]]);
+});
+
+test("the CEO, who plans across teams, always gets the team directory", async () => {
+  globalThis.window = { electronAPI: { db: { teams: { list: async () => [], directory: async () => [{ id: "t2", name: "Facturation" }] } } } };
+  try {
+    assert.equal((await teamBlock("t", { roleKey: "CEO", allowed: [] })).items[0].always, true);
+    assert.equal((await teamBlock("t", { roleKey: "Operations", allowed: [] })).items[0].always, false);
+  } finally { delete globalThis.window; }
 });

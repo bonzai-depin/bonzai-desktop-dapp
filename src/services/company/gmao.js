@@ -383,7 +383,11 @@ export async function companyMaintenanceBlock(companyId, task = {}) {
     const dossier = reference ? await getDossier(companyId, reference) : null;
     const items = result.results.map((w) => ({
       id: w.id, label: [w.workOrderNumber, w.title].filter(Boolean).join(" · "), closed: OVER.has(w.status), at: w.updatedAt || w.reportedAt, open: { record: { kind: "workOrder", id: w.id } },
-      subjects: [w.clientName, w.siteName, w.workOrderNumber, w.clientOiNumber].filter(Boolean),
+      // Review 15, S1: a site is named with its customer; "Bâtiment principal" alone is many customers' site. An
+      // intervention belongs to its customer and site, and its numbers name it.
+      subjects: [w.clientName, w.siteName && (w.clientName ? `${w.siteName} (${w.clientName})` : w.siteName), w.workOrderNumber, w.clientOiNumber].filter(Boolean),
+      entity: "workOrder", subject: w.workOrderNumber || w.id, refs: [w.workOrderNumber, w.clientOiNumber].filter(Boolean),
+      owners: [w.clientName && { kind: "customer", name: w.clientName }, w.siteName && { kind: "site", name: w.clientName ? `${w.siteName} (${w.clientName})` : w.siteName }].filter(Boolean),
       text: `- Intervention ${JSON.stringify({ id: w.id, reference: w.workOrderNumber, clientReference: w.clientOiNumber, title: w.title, client: w.clientName, site: w.siteName, status: w.status })}`,
     }));
     if (result.hasMore) items.push({ id: "more", label: "More interventions", always: true, text: "(More interventions exist: find them with gmao.searchWorkOrders.)" });

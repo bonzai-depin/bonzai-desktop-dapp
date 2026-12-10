@@ -71,7 +71,8 @@ const sources = computed(() => {
       title: s.kind === "register" && s.subject ? `${s.subject} · ${w.fact(s.fact)}` : note ? s.detail || s.label : s.label || t(s.kind === "team" ? "companyScreen.teamDirectory" : KINDS[s.kind]),
       meta: [t(KINDS[s.kind] || KINDS.register), at ? w.date(at) : ""].filter(Boolean).join(" · "),
       detail: note || ex?.kind === "disputed" ? "" : s.detail ? s.detail.split(" / ").map(value).join(" / ") : "",
-      exception: ex?.kind === "disputed" ? t("companyScreen.exceptionDisputed", { values: (ex.values || []).map(value).join(" / ") })
+      // A disputed fact the call said without its values (review 15, S7) says so: the model was given none of them.
+      exception: ex?.kind === "disputed" ? ((ex.values || []).length ? t("companyScreen.exceptionDisputed", { values: ex.values.map(value).join(" / ") }) : t("companyScreen.exceptionDisputedUnsent"))
         : ex?.kind === "other_value" ? (ex.values || []).map((v) => t("companyScreen.otherValue", { value: value(v) })).join(" ") : "",
       open: s.open || null,
     };

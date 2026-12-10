@@ -54,10 +54,21 @@ export async function registerBlock(companyId, text = "") {
       at: f.at, open: { view: "register", query: f.subject }, exception: exceptionOf(f),
       subjects: f.fact === "contact_for" ? [f.subject, ...(f.values || [])] : [f.subject],
       triggers: DECIDES.has(f.fact) ? PURCHASE_WORDS : undefined,
+      // Review 15: the fact's place among the entities the task may name. A contact belongs to whom it answers for;
+      // an email, a phone or a contract number names the record that holds it.
+      entity: f.kind, owners: f.fact === "contact_for" ? (f.values || []).map((name) => ({ name })) : undefined,
+      refs: REFERENCES.has(f.fact) ? f.values || [] : undefined,
+      // A disputed fact said without its values, for a call that names its entity but cannot send them (S7).
+      brief: f.status === "disputed" ? disputedBrief(f.text) : undefined,
     })),
   };
 }
 const DECIDES = new Set(["approves", "deputy_for"]);
+const REFERENCES = new Set(["email", "phone", "whatsapp", "emergency_phone", "market_number", "reference", "legal_commitment", "service_code"]);
+const disputedBrief = (line) => {
+  const at = String(line || "").indexOf(": DISPUTED");
+  return at < 0 ? undefined : `${line.slice(0, at)}: DISPUTED, records disagree; use no value until the owner chooses.`;
+};
 /** The most of a call the register may take, its header and numbers included: as the main process caps its lines. */
 export const REGISTER_CHARS = 6000;
 /** What another record says against a fact: the records disagree, or one still holds a value the owner did not choose. */

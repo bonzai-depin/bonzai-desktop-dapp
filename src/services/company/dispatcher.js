@@ -129,13 +129,15 @@ export async function tickCEO(charter, run = null) {
   // The CEO's prompt now asks for explicit mission_alignment + decomposed
   // tasks per goal, so every issue we persist has rationale baked in.
   // Code chooses what the planning call is given: what the mission and the goals name, and what applies to them.
-  const context = await assembleContext(charter, { text: `${charter.name || "team"} ${charter.mission || ""} ${activeGoals.map((g) => g.title).join(" ")}`, roleKey: "CEO", call: "plan" });
-  const prompt = [_ceoPrompt({
+  // The planning prompt counts in the call's budget: the context takes what it leaves (review 15, S6).
+  const ceoPrompt = _ceoPrompt({
     charter,
     ceo,
     kpi: kpiSnapshot,
     activeGoals,
-  }), context.text].filter(Boolean).join("\n\n");
+  });
+  const context = await assembleContext(charter, { text: `${charter.name || "team"} ${charter.mission || ""} ${activeGoals.map((g) => g.title).join(" ")}`, roleKey: "CEO", call: "plan", reserve: ceoPrompt.length });
+  const prompt = [ceoPrompt, context.text].filter(Boolean).join("\n\n");
 
   let plan;
   try {
@@ -350,15 +352,15 @@ export async function tickRole(charter, roleKey, run = null) {
   // An agent task's instructions keep the role's prompt only: each of its turns chooses its context afresh.
   if (!issue.execution) try {
     // Code chooses what the planning call is given: what the task names, their records and the rules that apply.
-    const context = await assembleContext(charter, { text: `${goal.title || goal.directive || ""} ${goal.description || ""}`, roleKey, allowed, call: "role", publicRequest: isPublicRequest(issue) });
+    // The rest of the call counts in its budget: the context takes what the role's prompt and this tail leave.
+    const roleTail = `Available workflows: ${JSON.stringify(workflowCatalog.filter(item => availableWorkflows.includes(item.id)).map(item => ({ id: item.id, name: item.name, inputs: item.inputs })))}.
+Use runWorkflow with workflowId and inputs to run an available workflow. Each action may have a unique stepId, and lists in "sources" the numbers of the context items its values come from ([] when none). Pass earlier results using {"$ref":"step1.id"} (or another actual output field). Never guess identifiers or output. A pending approval stops the plan. Local artifacts are drafts, not published work.
+Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`;
+    const context = await assembleContext(charter, { text: `${goal.title || goal.directive || ""} ${goal.description || ""}`, roleKey, allowed, call: "role", publicRequest: isPublicRequest(issue), reserve: rolePrompt.length + roleTail.length + 4 });
     const prompt = [rolePrompt, context.text].filter(Boolean).join("\n\n");
     const roleLLM = agentModelOverride(charter, roleKey, smartAgentCatalog.agents);
     const roleGateway = charter.roles?.[roleKey]?.gateway || "openclaw";
-    const result = await _completeJSON(`${prompt}
-
-Available workflows: ${JSON.stringify(workflowCatalog.filter(item => availableWorkflows.includes(item.id)).map(item => ({ id: item.id, name: item.name, inputs: item.inputs })))}.
-Use runWorkflow with workflowId and inputs to run an available workflow. Each action may have a unique stepId, and lists in "sources" the numbers of the context items its values come from ([] when none). Pass earlier results using {"$ref":"step1.id"} (or another actual output field). Never guess identifiers or output. A pending approval stops the plan. Local artifacts are drafts, not published work.
-Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`, {
+    const result = await _completeJSON(`${prompt}\n\n${roleTail}`, {
       team: companyId,
       temperature: 0.6,
       maxTokens: 1536,
@@ -433,8 +435,9 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       // Each turn chooses its context afresh: what the task names, their records, the rules that apply and the
       // notes that speak of them. The register is built by code from the teams' records; a recalled note is a
       // note, and neither wins by being newer: two records that disagree are a question for the owner.
-      const context = await assembleContext(charter, { text: `${issue.title} ${issue.description || ""}`, roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue) });
-      const result = await _completeJSON(`${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${agentContext(state)}`, {
+      const observed = agentContext(state);
+      const context = await assembleContext(charter, { text: `${issue.title} ${issue.description || ""}`, roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue), reserve: state.agent.instructions.length + observed.length + 64 });
+      const result = await _completeJSON(`${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${observed}`, {
         team: companyId, temperature: 0.3, maxTokens: 2048,
         llmModel: agentModelOverride(charter, roleKey, smartAgentCatalog.agents),
         executionMode: charter.execution,

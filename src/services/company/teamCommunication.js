@@ -63,7 +63,8 @@ const CLOSED = new Set(["done", "completed", "cancelled", "closed", "rejected"])
 export async function teamBlock(companyId, { roleKey = null, allowed = [] } = {}) {
   if (!globalThis.window?.electronAPI?.db?.teams) return null;
   const [teams, conversations] = await Promise.all([teamDirectory(companyId), listTeamConversations(companyId)]);
-  const writes = (allowed || []).some((type) => String(type).startsWith("team."));
+  // A role that writes to other teams, and the CEO, who plans across them, always gets the directory (review 15, S9).
+  const writes = roleKey === "CEO" || (allowed || []).some((type) => String(type).startsWith("team."));
   const items = [];
   if ((teams || []).length) items.push({ id: "directory", label: "", text: `TEAM DIRECTORY (IDs and staffed roles): ${JSON.stringify(teams)}`, always: writes, subjects: (teams || []).map((t) => t.name).filter(Boolean) });
   for (const t of (conversations || []).slice(0, 60)) {

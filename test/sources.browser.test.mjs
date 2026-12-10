@@ -29,7 +29,7 @@ async function shell(page, theme) {
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
 }
 
-async function mountBrief(page, { theme = 'dark', locale = 'en' } = {}) {
+async function mountBrief(page, { theme = 'dark', locale = 'en', given = sent } = {}) {
   await shell(page, theme);
   await page.evaluate(async ({ sent, answer, now, locale }) => {
     const source = await fetch('/src/components/company/CompanyBrief.vue').then((r) => r.text());
@@ -51,7 +51,7 @@ async function mountBrief(page, { theme = 'dark', locale = 'en' } = {}) {
         execution: { version: 1, steps: [], agent: { status: 'waiting_owner', wait: { kind: 'owner', question: 'Faut-il écrire à la deuxième adresse que garde un autre dossier ? [2]', since: now, sent } } } },
     ];
     createApp({ render: () => h(Brief, { companyId: 'ventes', tasks, roles: ['Sales'], onOpenCited: (target) => window.fixture.opened.push(target) }) }).use(createI18nPlugin()).mount('#app');
-  }, { sent, answer, now: NOW, locale });
+  }, { sent: given, answer, now: NOW, locale });
 }
 
 async function mountInbox(page, { theme = 'dark', sources = [2] } = {}) {
@@ -159,5 +159,29 @@ test('sources read in every language', { skip: !url, timeout: 90000 }, async () 
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+// Review 15, S7: a fact the records disagree on about the entity a task names is always said to the model, without its
+// values when they cannot go. The owner's list says so, and shows no value the model was not given.
+test('a disputed fact sent without its values says so in the sources, and shows none', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    const given = { ...sent, items: sent.items.map((i) => (i.n === 2 ? { n: 2, kind: 'register', label: 'Dupont · email', subject: 'Dupont', fact: 'email', why: 'named', chars: 96, short: true, at: NOW - 2 * DAY, open: { view: 'register', query: 'Dupont' }, exception: { kind: 'disputed', values: [] } } : i)) };
+    await mountBrief(page, { given });
+    const question = page.locator('.company-question');
+    await question.getByText('Faut-il écrire à la deuxième adresse que garde un autre dossier ?').waitFor();
+    const source = question.locator('.sourced__sources li').filter({ hasText: 'Dupont · Email' });
+    await source.getByText('The records disagree; their values were not sent.').waitFor();
+    assert.doesNotMatch(await source.innerText(), /@|The records disagree: /);
+    if (shots) for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.setViewportSize({ width, height: 1000 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      await question.screenshot({ path: `${shots}/sources-disputed-unsent-${theme}-${width}.png` });
+    }
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

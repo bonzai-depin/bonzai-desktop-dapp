@@ -14,7 +14,7 @@ import { company, blocks, TASKS } from "./fixtures/team-task-corpus.mjs";
 // citation or a "no source" mark.
 
 const sources = company();
-const callOf = (text) => sentList(selectContext({ text, blocks: blocks(sources) }));
+const callOf = async (text) => sentList(selectContext({ text, blocks: await blocks(sources, { text }) }));
 
 // What a local model writes back, good and bad: claims cited by number, a mark after the full stop, two numbers
 // in one mark, a number it was never given, a claim it left bare, and one it marked itself.
@@ -29,10 +29,10 @@ function answerFor(task, sent) {
   ].join(" ");
 }
 
-test("every claim of a team's answers carries a citation or says it has no source", () => {
+test("every claim of a team's answers carries a citation or says it has no source", async () => {
   let claims = 0, cited = 0, bare = 0;
   for (const task of TASKS) {
-    const sent = callOf(task.text);
+    const sent = await callOf(task.text);
     assert.ok(sent.items.length, `${task.text}: the call was given something to cite`);
     const read = citeAnswer(answerFor(task, sent), sent);
     for (const claim of read.claims) {
@@ -53,9 +53,9 @@ test("every claim of a team's answers carries a citation or says it has no sourc
   assert.ok(cited >= TASKS.length && bare >= TASKS.length * 3, `${cited} cited, ${bare} marked`);
 });
 
-test("the numbers a model cites are the numbers it was given", () => {
+test("the numbers a model cites are the numbers it was given", async () => {
   for (const task of TASKS) {
-    const selection = selectContext({ text: task.text, blocks: blocks(sources) });
+    const selection = selectContext({ text: task.text, blocks: await blocks(sources, { text: task.text }) });
     // Each item reaches the model with its number in front of it, numbered in the order it is sent.
     selection.sent.forEach((item, i) => {
       assert.equal(item.n, i + 1);
@@ -93,8 +93,8 @@ test("an exception a cited source holds is stated with the answer", () => {
   assert.deepEqual(citeAnswer("Merci [2].", sent).exceptions, [], "a source without an exception adds none");
 });
 
-test("a draft cites the records its values come from, or says none does", () => {
-  const sent = callOf("Relancer Dupont sur le devis de remplacement");
+test("a draft cites the records its values come from, or says none does", async () => {
+  const sent = await callOf("Relancer Dupont sur le devis de remplacement");
   const email = sent.items.find((i) => i.fact === "email");
   assert.deepEqual(citeAction([email.n, 99], sent).sources.map((s) => s.label), [email.label], "a number the call was not given is dropped");
   assert.equal(citeAction([], sent).unsourced, true);
@@ -111,7 +111,7 @@ test("an agent's question, answer and action keep their sources, and the protoco
   assert.match(AGENT_PROTOCOL, /another record disagrees or holds another value, say so/);
   assert.match(fs.readFileSync("src/services/company/dispatcher.js", "utf8"), /lists in "sources" the numbers of the context items its values come from/, "a planned action is asked for its sources too");
 
-  const sent = callOf("Relancer Dupont sur le devis de remplacement");
+  const sent = await callOf("Relancer Dupont sur le devis de remplacement");
   const email = sent.items.find((i) => i.fact === "email");
   const run = (decisions) => runAgentLoop({
     companyId: "team", execution: createAgentExecution({ teamId: "team" }), save: async () => {}, canRun: async () => true, gate: async () => ({ pass: true }),
@@ -131,7 +131,7 @@ test("an agent's question, answer and action keep their sources, and the protoco
 });
 
 test("the owner reads sources in their own language", () => {
-  const keys = ["sourcesLabel", "sourceCited", "noSource", "noSourceTip", "noSourceValues", "openSource", "exceptionDisputed", "teamDirectory", "otherValue"];
+  const keys = ["sourcesLabel", "sourceCited", "noSource", "noSourceTip", "noSourceValues", "openSource", "exceptionDisputed", "exceptionDisputedUnsent", "teamDirectory", "otherValue"];
   for (const locale of ["en", "fr", "es", "ja", "ko", "ru", "zh"]) for (const key of keys) {
     const said = companyScreenMessages[locale].companyScreen[key];
     assert.ok(said, `${locale}: ${key}`);
