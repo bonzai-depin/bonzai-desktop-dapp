@@ -116,6 +116,8 @@ test('a slot purchase awaiting confirmation outlives a restart, blocks another a
       const mint = await (await fetch(step.match(/from ["']([^"']*agentSlotMint\.js[^"']*)["']/)[1])).text();
       const { web3Service } = await import(mint.match(/from ["']([^"']*web3\.service\.js[^"']*)["']/)[1]);
       window.chain = { receipts: {}, nonce: 5 };
+      // The account that sent it is connected: only its own purchases show.
+      web3Service.state.__v_raw.walletAddress = '0x' + '1'.repeat(40);
       web3Service.getProvider = async () => ({
         send: async (method) => { if (method === 'eth_chainId') return '0x' + Number(chainId).toString(16); throw new Error(method); },
         getTransactionReceipt: async (id) => window.chain.receipts[id] ?? null,
@@ -153,6 +155,152 @@ test('a slot purchase awaiting confirmation outlives a restart, blocks another a
     await status.filter({ hasText: 'Confirmation pending' }).waitFor();
     assert.equal(await status.getByRole('link').getAttribute('href'), `${chain.explorer}/tx/${hash(2)}`);
     assert.ok(await review.isDisabled());
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// The step with the network and the wallet stubbed: `rows` already journaled, `account` connected. The wallet answers
+// through window.chain.wallet, and a receipt listed in window.chain.unreadable cannot be read. The service shows its
+// state read-only; the account is set on the reactive state behind it (`__v_raw`), as a wallet's account change does.
+const A = '0x' + '1'.repeat(40), B = '0x' + '3'.repeat(40), COLLECTION = '0x' + '2'.repeat(40);
+const KEY = 'bonzai.protocol.transactions.v1', hash = (n) => '0x' + n.toString(16).padStart(64, '0');
+async function mountWithChain(page, rows, account) {
+  await page.goto(url + '/src/assets/tokens.css');
+  const chainId = await page.evaluate(async ({ KEY, rows }) => {
+    const { CONFIG, ECONOMY_NETWORK_KEY } = await import('/src/config/web3.config.js');
+    const chainId = String(CONFIG.networks[ECONOMY_NETWORK_KEY].chainId);
+    localStorage.setItem(KEY, JSON.stringify(rows.map((r) => ({ ...r, chainId }))));
+    return chainId;
+  }, { KEY, rows });
+  await mount(page, { connected: true });
+  await page.evaluate(async ({ chainId, account, COLLECTION }) => {
+    const step = await (await fetch('/src/components/AgentLaunchStep.vue')).text();
+    const mintUrl = step.match(/from ["']([^"']*agentSlotMint\.js[^"']*)["']/)[1];
+    const mint = await (await fetch(mintUrl)).text();
+    const at = (name) => mint.match(new RegExp(`from ["']([^"']*${name}[^"']*)["']`))[1];
+    const { web3Service } = await import(at('web3\\.service\\.js'));
+    const { CONFIG } = await import(at('web3\\.config\\.js'));
+    const { ethers } = await import(at('/ethers'));
+    const { BonzaiSmartAgentsABI } = await import(at('BonzaiSmartAgents\\.abi\\.js'));
+    window.slotMint = await import(mintUrl);
+    CONFIG.smartAgentIssuance.contractAddress = COLLECTION;
+    const iface = new ethers.Interface(BonzaiSmartAgentsABI), hash = (n) => '0x' + n.toString(16).padStart(64, '0');
+    window.chain = { receipts: {}, unreadable: [], sent: 0 };
+    // By default the wallet submits (the first as hash 20), and the receipt cannot be read yet: the purchase is pending.
+    window.chain.wallet = (tx) => { const id = hash(19 + window.chain.sent); window.chain.unreadable.push(id); return { ...tx, hash: id, from: web3Service.state.walletAddress, nonce: 19 + window.chain.sent, chainId: BigInt(chainId) }; };
+    const provider = {
+      send: async (method) => { if (method === 'eth_chainId') return '0x' + Number(chainId).toString(16); throw new Error(method); },
+      getTransactionReceipt: async (id) => { if (window.chain.unreadable.includes(id)) throw new Error('RPC timeout'); return window.chain.receipts[id] ?? null; },
+      getTransactionCount: async () => 0,
+      getBlock: async () => ({ timestamp: 150 }),
+      resolveName: async (name) => name,
+      call: async ({ data }) => {
+        const fn = iface.getFunction(data.slice(0, 10));
+        const values = { MINT_PRICE: ethers.parseEther('2'), LP_RESERVE: ethers.parseEther('1'), mintStart: 100n, mintEnd: 200n, totalSupply: 10n, MAX_SUPPLY: 10000n, mintedBy: 0n, MAX_PER_WALLET: 3n, launcher: COLLECTION };
+        return iface.encodeFunctionResult(fn, [values[fn.name]]);
+      },
+    };
+    web3Service.getProvider = async () => provider;
+    web3Service.switchNetwork = async () => {};
+    web3Service.getBrowserProvider = async () => ({ getSigner: async () => ({ provider, getAddress: async () => web3Service.state.walletAddress, sendTransaction: async (tx) => { window.chain.sent++; return window.chain.wallet(tx); } }) });
+    web3Service.state.__v_raw.walletAddress = account;
+    window.web3Service = web3Service;
+    window.dispatchEvent(new Event('bonzai:protocol-transactions'));
+  }, { chainId, account, COLLECTION });
+  return chainId;
+}
+const slotRow = (n, from, extra = {}) => ({ originalHash: hash(n), hash: hash(n), from, to: COLLECTION, status: 'pending', nonce: n, createdAt: 1000 + n, ...extra });
+const pendingLine = (page, n) => page.getByRole('status').filter({ hasText: 'Confirmation pending' }).filter({ has: page.locator(`a[href$="/tx/${hash(n)}"]`) });
+
+// Journaled before purposes were kept (review 35): the wallet's guard blocked the next purchase on it, and Confirm did
+// nothing, with no line and no alert. It is a slot purchase: it shows, a check settles it, and the next one goes on.
+test('a slot purchase journaled without its purpose shows as pending, settles when checked, and the next purchase reaches the wallet', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await mountWithChain(page, [slotRow(1, A)], A);
+    const review = button(page, 'Review a new slot');
+    await pendingLine(page, 1).waitFor();
+    assert.ok(await review.isDisabled(), 'it blocks the next purchase, and says which');
+    await page.evaluate((h) => { window.chain.receipts[h] = { hash: h, status: 1 }; }, hash(1));
+    await button(page, 'Check confirmation').click();
+    await page.getByRole('status').filter({ hasText: 'Slot minted. Find your slots to attach it.' }).waitFor();
+    assert.ok(!(await page.getByRole('combobox', { name: 'Agent slot' }).isDisabled()), 'the minted slot is found');
+    await review.click();
+    await button(page, 'Confirm purchase').click();
+    await pendingLine(page, 20).waitFor();
+    assert.equal(await page.evaluate(() => window.chain.sent), 1, 'the next purchase reached the wallet');
+    assert.equal(await page.getByRole('alert').count(), 0, 'awaiting confirmation is not a failure');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// The wallet's guard blocks only the account that sent a purchase: another account's neither shows nor blocks. A
+// purchase the step had not yet shown still stops the next one, and then shows; one still in the wallet's hands, not
+// yet journaled, is said in words, and the step shows it once the wallet submits it.
+test('only the connected account\'s slot purchase shows and blocks; a blocked purchase shows why; one in the wallet\'s hands says so', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await mountWithChain(page, [slotRow(2, A, { purpose: 'agentSlot', agentId: 'iris' })], B);
+    const review = button(page, 'Review a new slot'), confirm = button(page, 'Confirm purchase');
+    await review.waitFor();
+    assert.equal(await page.getByRole('status').count(), 0, 'another account\'s purchase does not show');
+    assert.ok(!(await review.isDisabled()), 'nor block');
+    await page.evaluate((a) => { window.web3Service.state.__v_raw.walletAddress = a; }, A);
+    await pendingLine(page, 2).waitFor();
+    assert.ok(await review.isDisabled(), 'the account that sent it sees it');
+    await page.evaluate((b) => { window.web3Service.state.__v_raw.walletAddress = b; }, B);
+    await page.getByRole('status').first().waitFor({ state: 'detached' });
+    // Journaled where this step could not see it: Confirm is stopped by it, and the step shows it.
+    await review.click();
+    await page.evaluate(({ KEY, row }) => localStorage.setItem(KEY, JSON.stringify([{ ...row, chainId: JSON.parse(localStorage.getItem(KEY))[0].chainId }, ...JSON.parse(localStorage.getItem(KEY))])), { KEY, row: slotRow(3, B) });
+    await confirm.click();
+    await pendingLine(page, 3).waitFor();
+    assert.equal(await page.evaluate(() => window.chain.sent), 0, 'nothing reached the wallet');
+    assert.equal(await page.getByRole('alert').count(), 0);
+    await page.evaluate((h) => { window.chain.receipts[h] = { hash: h, status: 1 }; }, hash(3));
+    await button(page, 'Check confirmation').click();
+    await page.getByRole('status').filter({ hasText: 'Slot minted.' }).waitFor();
+    // Another purchase is in the wallet's hands: Confirm says so, and its line shows once the wallet submits it.
+    await review.click();
+    await page.evaluate(async () => {
+      const submit = window.chain.wallet;
+      window.chain.wallet = (tx) => new Promise((resolve) => { window.releaseWallet = () => resolve(submit(tx)); });
+      window.first = window.slotMint.mintAgentSlot(await window.slotMint.readSlotSale(), { agentId: 'iris' }).catch((e) => e);
+    });
+    await page.waitForFunction(() => window.releaseWallet);
+    await confirm.click();
+    await page.getByRole('status').filter({ hasText: 'Another slot purchase is waiting in your wallet. Confirm or reject it there first.' }).waitFor();
+    assert.equal(await page.evaluate(() => window.chain.sent), 1, 'one purchase reached the wallet');
+    await page.evaluate(() => window.releaseWallet());
+    await pendingLine(page, 20).waitFor();
+    assert.equal(await page.getByRole('status').filter({ hasText: 'waiting in your wallet' }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// A receipt the network will not give is a failed check, in the screen's words, with what the network said in the
+// tip; the purchase stays pending, and the next check settles it.
+test('a slot purchase whose receipt cannot be read stays pending, and the check says why in its tip', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await mountWithChain(page, [slotRow(4, A, { purpose: 'agentSlot', agentId: 'local' })], A);
+    await pendingLine(page, 4).waitFor();
+    await page.evaluate((h) => window.chain.unreadable.push(h), hash(4));
+    await button(page, 'Check confirmation').click();
+    const alert = page.getByRole('alert');
+    await alert.filter({ hasText: 'The confirmation could not be checked. Try again.' }).waitFor();
+    assert.match(await described(alert), /RPC timeout/, 'what the network said is in the tip');
+    assert.ok(await pendingLine(page, 4).isVisible(), 'it stays pending');
+    await page.evaluate((h) => { window.chain.unreadable = []; window.chain.receipts[h] = { hash: h, status: 1 }; }, hash(4));
+    await button(page, 'Check confirmation').click();
+    await page.getByRole('status').filter({ hasText: 'Slot minted.' }).waitFor();
+    assert.equal(await alert.count(), 0);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

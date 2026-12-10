@@ -9,19 +9,36 @@ import { listTransactions, recordTransaction, refreshTransaction, assertNoPendin
 // agent it was bought for: not in a screen that navigation or a restart would lose.
 export const SLOT_PURCHASE = 'agentSlot';
 const economyChain = () => String(CONFIG.networks[ECONOMY_NETWORK_KEY].chainId);
-const slotPurchases = () => listTransactions(economyChain()).filter(row => row.purpose === SLOT_PURCHASE);
-/** The agent's latest slot purchase, whatever its status. */
-export const slotPurchaseFor = agentId => (agentId && slotPurchases().find(row => row.agentId === agentId)) || null;
-/** A slot purchase still awaiting confirmation, whichever agent it is for: no other starts until it settles. */
-export const pendingSlotPurchase = () => slotPurchases().find(row => row.status === 'pending') || null;
+const slotCollection = () => String(CONFIG.smartAgentIssuance?.contractAddress || '').toLowerCase();
+// A purchase journaled before purposes were kept has none: a payment to the slot collection is taken for one, so it is
+// shown, checked and settled like the others. Before, it blocked the next purchase and nothing showed why.
+const isSlotPurchase = row => row.purpose === SLOT_PURCHASE || (!row.purpose && !!slotCollection() && row.to?.toLowerCase() === slotCollection());
+const slotPurchases = () => listTransactions(economyChain()).filter(isSlotPurchase);
+// A purchase is the account's that sent it: another account's neither shows nor blocks, as the wallet's own guard
+// (assertNoPendingPayment) blocks only the account that sent it. Checking settles every account's.
+const sentBy = wallet => ethers.isAddress(wallet || '') ? slotPurchases().filter(row => row.from?.toLowerCase() === wallet.toLowerCase()) : [];
+/** The agent's latest slot purchase by this account, whatever its status. */
+export const slotPurchaseFor = (agentId, wallet = web3Service.state.walletAddress) => (agentId && sentBy(wallet).find(row => row.agentId === agentId)) || null;
+/** This account's slot purchase still awaiting confirmation, whichever agent it is for: no other starts until it settles. */
+export const pendingSlotPurchase = (wallet = web3Service.state.walletAddress) => sentBy(wallet).find(row => row.status === 'pending') || null;
+/** A slot purchase by its first hash, as the journal has it now. */
+export const slotPurchase = originalHash => (originalHash && slotPurchases().find(row => row.originalHash === originalHash)) || null;
+// Why the last check could not read a purchase's receipt, by its first hash, until a check reads it.
+const unread = new Map();
+export const slotCheckFailure = row => (row && unread.get(row.originalHash)) || null;
 let checking = null;
-/** Asks the network what became of every slot purchase still pending, and journals the answer. One check at a time. */
+/** Asks the network what became of every slot purchase still pending, and journals the answer. One check at a time.
+ * A receipt that cannot be read leaves its purchase pending, with the reason, and the others are still checked. */
 export function checkSlotPurchases() {
   checking ||= (async () => {
     const pending = slotPurchases().filter(row => row.status === 'pending');
     if (!pending.length) return;
     const provider = await web3Service.getProvider(ECONOMY_NETWORK_KEY);
-    for (const row of pending) await settleSlotPurchase(row, provider);
+    for (const row of pending) {
+      try { await settleSlotPurchase(row, provider); unread.delete(row.originalHash); }
+      catch (error) { unread.set(row.originalHash, String(error?.message || error)); }
+    }
+    globalThis.window?.dispatchEvent(new Event('bonzai:protocol-transactions'));
   })().finally(() => { checking = null; });
   return checking;
 }
@@ -54,7 +71,21 @@ export async function readSlotSale(wallet = web3Service.state.walletAddress) {
   const reason = slotSaleState({ start: Number(start), end: Number(end), now: block.timestamp, supply, maxSupply, minted, limit, launcher });
   return { address, wallet, price: price.toString(), priceDisplay: ethers.formatEther(price), reserve: reserve.toString(), reserveDisplay: ethers.formatEther(reserve), reason, start: Number(start), end: Number(end), remaining: (limit - minted).toString() };
 }
+// One purchase reaches the wallet at a time. From before the guard until the purchase is journaled or the wallet
+// refuses it, the journal cannot yet show it, so the guard alone would let a second through.
+let buying = false;
 export async function mintAgentSlot(reviewed, { agentId = '' } = {}) {
+  if (buying) throw Object.assign(new Error('Another slot purchase is waiting for the wallet.'), { confirmationPending: true });
+  buying = true;
+  let waiting;
+  try {
+    ({ waiting } = await submitSlotPurchase(reviewed, agentId));
+  } finally { buying = false; }
+  const receipt = await waiting;
+  return { transactionHash: receipt.hash };
+}
+// Resolves once the wallet has submitted the purchase and the journal has it, with the wait for its receipt.
+async function submitSlotPurchase(reviewed, agentId) {
   await web3Service.switchNetwork(ECONOMY_NETWORK_KEY);
   const signer = await (await web3Service.getBrowserProvider()).getSigner();
   const wallet = await signer.getAddress();
@@ -67,6 +98,10 @@ export async function mintAgentSlot(reviewed, { agentId = '' } = {}) {
   const activeSigner = await (await web3Service.getBrowserProvider()).getSigner();
   if ((await activeSigner.getAddress()).toLowerCase() !== wallet.toLowerCase()) throw new Error('Wallet changed. Review the slot purchase again.');
   const contract = new ethers.Contract(current.address, BonzaiSmartAgentsABI, activeSigner);
-  const receipt = await confirmedReceipt(await contract.mintSlots(1, { value: BigInt(current.price) }), { purpose: SLOT_PURCHASE, agentId });
-  return { transactionHash: receipt.hash };
+  const transaction = await contract.mintSlots(1, { value: BigInt(current.price) });
+  // confirmedReceipt journals the submission before it waits: its promise is handed back unawaited, so the lock can go
+  // while the receipt is awaited. Marked handled here, as it may settle before the caller awaits it.
+  const waiting = confirmedReceipt(transaction, { purpose: SLOT_PURCHASE, agentId });
+  waiting.catch(() => {});
+  return { waiting };
 }
