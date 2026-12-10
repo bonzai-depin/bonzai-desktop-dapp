@@ -1,877 +1,803 @@
 <template>
   <div class="bz-tab-shell">
     <div class="models__deployment-install bz-page-content">
-      <div class="columns">
-        <div class="column is-12">
-          <header class="bz-screen-header bz-page-header">
-            <div class="bz-screen-titleblock">
-              <p class="bz-eyebrow">{{ $t('create.eyebrow') }}</p>
-                <h1 class="bz-h1 fira-sans-condensed-black-italic">
-                  <span
-                    class="material-symbols-outlined bz-title-icon"
-                    aria-hidden="true"
-                  >
-                    graphic_eq
-                  </span>
-                  {{ $t('create.audioTitle') }}
-                </h1>
-            </div>
-          </header>
+      <header class="bz-screen-header bz-page-header">
+        <div class="bz-screen-titleblock">
+          <p class="bz-eyebrow">{{ $t('create.eyebrow') }}</p>
+            <h1 class="bz-h1 fira-sans-condensed-black-italic">
+              <span
+                class="material-symbols-outlined bz-title-icon"
+                aria-hidden="true"
+              >
+                graphic_eq
+              </span>
+              {{ $t('create.audioTitle') }}
+            </h1>
+        </div>
+      </header>
 
-          <!-- GENERATION PROGRESS -->
+      <!-- GENERATION PROGRESS -->
+      <div
+        v-if="generation.active"
+        class="audio-progress-card"
+      >
+        <div class="audio-progress-card__head">
+          <span class="audio-progress-card__title audio-progress-card__title--pill fira-sans-condensed-black-italic">
+            <BonzaiPulse variant="dot" />
+            {{ $t('genScreen.crafting') }}
+          </span>
+          <span class="audio-progress-card__pct fira-sans-condensed-black-italic">
+            {{ Math.round(generation.pct) }}%
+          </span>
+        </div>
+        <BonzaiPulse variant="bar" :percent="Math.max(0, Math.min(100, generation.pct))" />
+      </div>
+
+      <div class="models__activity--payouts">
+        <!-- MODE TOGGLES (TTS vs Clone) -->
+        <div class="audio-control-row" data-tour="audio-modes">
+          <ModeChipBar
+            v-model="mode"
+            :items="audioModeItems"
+            compact
+          />
+
+          <!-- LANGUAGE SELECTOR (hidden for music mode) -->
           <div
-            v-if="generation.active"
-            class="audio-progress-card"
+            v-if="mode !== 'music'"
+            class="bz-select audio-language-select"
           >
-            <div class="audio-progress-card__head">
-              <span class="audio-progress-card__title audio-progress-card__title--pill fira-sans-condensed-black-italic">
-                <BonzaiPulse variant="dot" />
-                {{ $t('genScreen.crafting') }}
-              </span>
-              <span class="audio-progress-card__pct fira-sans-condensed-black-italic">
-                {{ Math.round(generation.pct) }}%
-              </span>
-            </div>
-            <BonzaiPulse variant="bar" :percent="Math.max(0, Math.min(100, generation.pct))" />
+            <select v-model="language" :aria-label="$t('audio.language')" data-i18n-skip>
+              <option
+                v-for="(name, code) in localizedLanguages"
+                :key="code"
+                :value="code"
+              >
+                {{ languageFlags[code] }} {{ name }}
+              </option>
+            </select>
           </div>
+        </div>
 
-          <div class="models__activity--payouts">
-            <div class="columns">
-              <div class="column is-12">
-                <!-- MODE TOGGLES (TTS vs Clone) -->
-                <div class="audio-control-row" data-tour="audio-modes">
-                  <ModeChipBar
-                    v-model="mode"
-                    :items="audioModeItems"
-                    compact
-                  />
+        <!-- VOICE GENDER SELECTOR (TTS mode only) -->
+        <div v-if="mode === 'tts'" class="audio-control-row audio-control-row--compact">
+          <ModeChipBar
+            v-model="voiceGender"
+            :items="voiceGenderItems"
+            compact
+          />
+        </div>
 
-                  <!-- LANGUAGE SELECTOR (hidden for music mode) -->
-                  <div
-                    v-if="mode !== 'music'"
-                    class="bz-select audio-language-select"
-                  >
-                    <select v-model="language" :aria-label="$t('audio.language')" data-i18n-skip>
-                      <option
-                        v-for="(name, code) in localizedLanguages"
-                        :key="code"
-                        :value="code"
-                      >
-                        {{ languageFlags[code] }} {{ name }}
-                      </option>
+        <!-- ACCESS REQUIREMENTS -->
+        <p v-if="remoteMedia" class="bz-meta audio-remote">
+          <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t('audioScreen.remoteNote') }}
+        </p>
+  <AccessRequirements v-if="!remoteMedia" ref="accessRef" level="LVL2" @access-changed="onAccessChanged" />
+
+        <DownloadRequirement v-if="mode === 'music' && !lyricsModelReady"
+          category="text" :items="[{ category: 'text' }]" :need-bytes="lyricsModelReady ? 0 : lyricsBytes"
+          :active="lyricsDownloading" :progress="lyricsDownloadProgress"
+          :error="lyricsDownloadError" :title="$t('audioScreen.lyricsWriter')" @download="downloadLyricsModel" />
+        <!-- MUSIC MODE INPUTS -->
+        <div v-if="mode === 'music'" class="music-workspace" data-tour="audio-music">
+          <div class="audio-control-row music-mode-controls">
+            <button type="button" class="bz-btn bz-btn--ghost" :aria-pressed="!musicAdvanced" @click="musicAdvanced = false">{{ $t('rcWorkflows.simple') }}</button>
+            <button type="button" class="bz-btn bz-btn--ghost" :aria-pressed="musicAdvanced" @click="musicAdvanced = true">{{ $t('rcWorkflows.advanced') }}</button>
+          </div>
+          <!-- ═══════════════════════════════════════════════════════════
+               SECTION 1: LYRICS GENERATION
+               ═══════════════════════════════════════════════════════════ -->
+          <div class="music-section music-section--lyrics">
+            <!-- Lyrics Theme Input (for LLM generation) -->
+            <div class="audio-field">
+              <label
+                class="audio-field-label fira-sans-condensed-black-italic"
+               for="audio-lyricsTheme">
+                Song Concept
+              </label>
+              <div class="lyrics-gen-row">
+                <input id="audio-lyricsTheme"
+                  class="bz-field-input"
+                  type="text"
+                  v-model="lyricsTheme"
+                  placeholder="e.g. summer road trip"
+                  @keyup.enter="generateLyrics"
+                />
+
+                <div
+                  class="vocal-lang-row"
+                >
+                  <div class="bz-select">
+                    <select
+                      v-model="musicVocalLanguage"
+                      :aria-label="$t('audio.language')"
+                    >
+                      <option value="en">🇺🇸 English</option>
+                      <option value="zh">🇨🇳 Chinese</option>
+                      <option value="ja">🇯🇵 Japanese</option>
+                      <option value="ko">🇰🇷 Korean</option>
+                      <option value="es">🇪🇸 Spanish</option>
+                      <option value="fr">🇫🇷 French</option>
+                      <option value="de">🇩🇪 German</option>
+                      <option value="it">🇮🇹 Italian</option>
+                      <option value="pt">🇧🇷 Portuguese</option>
+                      <option value="ru">🇷🇺 Russian</option>
+                      <option value="other">🌐 Other...</option>
                     </select>
                   </div>
-                </div>
-
-                <!-- VOICE GENDER SELECTOR (TTS mode only) -->
-                <div v-if="mode === 'tts'" class="audio-control-row audio-control-row--compact">
-                  <ModeChipBar
-                    v-model="voiceGender"
-                    :items="voiceGenderItems"
-                    compact
+                  <input
+                    v-if="musicVocalLanguage === 'other'"
+                    class="bz-field-input custom-language-input"
+                    type="text"
+                    v-model="customVocalLanguage"
+                    :aria-label="$t('audio.language')"
+                    placeholder="e.g. Creole, Swahili, Hindi..."
                   />
                 </div>
-
-                <!-- ACCESS REQUIREMENTS -->
-                <p v-if="remoteMedia" class="bz-meta audio-remote">
-                  <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t('audioScreen.remoteNote') }}
-                </p>
-          <AccessRequirements v-if="!remoteMedia"
-                  ref="accessRef"
-                  level="LVL2"
-                  @access-changed="onAccessChanged"
-                  class="mt-5"
-                />
-
-                <DownloadRequirement v-if="mode === 'music' && !lyricsModelReady"
-                  category="text" :items="[{ category: 'text', size: '5.97 GB' }]"
-                  :active="lyricsDownloading" :progress="lyricsDownloadProgress"
-                  :error="lyricsDownloadError" :title="$t('audioScreen.lyricsWriter')" @download="downloadLyricsModel" />
-                <!-- MUSIC MODE INPUTS -->
-                <div v-if="mode === 'music'" class="music-workspace mb-4" data-tour="audio-music">
-                  <div class="audio-control-row music-mode-controls">
-                    <button type="button" class="bz-btn bz-btn--ghost" :aria-pressed="!musicAdvanced" @click="musicAdvanced = false">{{ $t('rcWorkflows.simple') }}</button>
-                    <button type="button" class="bz-btn bz-btn--ghost" :aria-pressed="musicAdvanced" @click="musicAdvanced = true">{{ $t('rcWorkflows.advanced') }}</button>
-                  </div>
-                  <!-- ═══════════════════════════════════════════════════════════
-                       SECTION 1: LYRICS GENERATION
-                       ═══════════════════════════════════════════════════════════ -->
-                  <div class="music-section music-section--lyrics">
-                    <!-- Lyrics Theme Input (for LLM generation) -->
-                    <div class="field has-text-left">
-                      <label
-                        class="audio-field-label fira-sans-condensed-black-italic"
-                       for="audio-lyricsTheme">
-                        Song Concept
-                      </label>
-                      <div class="lyrics-gen-row mt-3">
-                        <input id="audio-lyricsTheme"
-                          class="bz-field-input"
-                          type="text"
-                          v-model="lyricsTheme"
-                          placeholder="e.g. summer road trip"
-                          @keyup.enter="generateLyrics"
-                        />
-
-                        <div
-                          class="vocal-lang-row"
-                        >
-                          <div class="bz-select">
-                            <select
-                              v-model="musicVocalLanguage"
-                              :aria-label="$t('audio.language')"
-                            >
-                              <option value="en">🇺🇸 English</option>
-                              <option value="zh">🇨🇳 Chinese</option>
-                              <option value="ja">🇯🇵 Japanese</option>
-                              <option value="ko">🇰🇷 Korean</option>
-                              <option value="es">🇪🇸 Spanish</option>
-                              <option value="fr">🇫🇷 French</option>
-                              <option value="de">🇩🇪 German</option>
-                              <option value="it">🇮🇹 Italian</option>
-                              <option value="pt">🇧🇷 Portuguese</option>
-                              <option value="ru">🇷🇺 Russian</option>
-                              <option value="other">🌐 Other...</option>
-                            </select>
-                          </div>
-                          <input
-                            v-if="musicVocalLanguage === 'other'"
-                            class="input is-dark is-medium custom-language-input skill-float-right"
-                            type="text"
-                            v-model="customVocalLanguage"
-                            :aria-label="$t('audio.language')"
-                            placeholder="e.g. Creole, Swahili, Hindi..."
-                            style="
-                              height: 50px;
-                              border-color: var(--bz-fg);
-                              border-left: none;
-                            "
-                          />
-                        </div>
-                        <button
-                          class="bz-btn bz-btn--ghost"
-                          :class="{ 'bz-btn--running': isGeneratingLyrics }"
-                          :disabled="isGeneratingLyrics || !lyricsTheme.trim() || !lyricsModelReady"
-                          @click.prevent="generateLyrics"
-                          v-tip="$t(isGeneratingLyrics ? 'audioScreen.lyricsWriting' : !lyricsModelReady ? 'audioScreen.lyricsWhyDownload' : lyricsTheme.trim() ? 'audioScreen.lyricsTip' : 'audioScreen.lyricsWhyTheme')"
-                        >
-                          <span
-                            class="material-symbols-outlined mr-1"
-                            style="font-size: 16px"
-                            aria-hidden="true"
-                          >
-                            auto_awesome
-                          </span>
-                          <span>{{ $t("rcWorkflows.draftLyrics") }}</span>
-                        </button>
-                      </div>
-                      <p v-if="lyricsError" class="help is-danger mt-2" :tabindex="lyricsErrorDetail ? 0 : null" v-tip="lyricsErrorDetail">
-                        {{ lyricsError }}
-                      </p>
-                    </div>
-                    <hr />
-                    <!-- Lyrics Textarea -->
-                    <div class="field mt-2 has-text-left">
-                      <label class="audio-field-label fira-sans-condensed-black-italic" for="audio-musicLyrics">
-                        {{ $t('audioScreen.lyrics') }}
-                      </label>
-                      <div class="control mt-3">
-                        <textarea id="audio-musicLyrics"
-                          class="bz-field-textarea"
-                          v-model="musicLyrics"
-                          :placeholder="$t('audioScreen.lyricsPlaceholder')"
-                          rows="8"
-                        ></textarea>
-                      </div>
-                      <div class="structure-tags-help mt-2">
-                        <span class="help-label">Structure Tags:</span>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[intro]')"
-                        >
-                          [intro]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[verse]')"
-                        >
-                          [verse]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[chorus]')"
-                        >
-                          [chorus]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[bridge]')"
-                        >
-                          [bridge]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[outro]')"
-                        >
-                          [outro]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[instrumental]')"
-                        >
-                          [instrumental]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[build]')"
-                        >
-                          [build]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable mr-1"
-                          @click="insertTag('[drop]')"
-                        >
-                          [drop]
-                        </button>
-                        <button type="button"
-                          class="skill-chip is-clickable"
-                          @click="insertTag('[breakdown]')"
-                        >
-                          [breakdown]
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- ═══════════════════════════════════════════════════════════
-                       SECTION 3: INFERENCE PARAMETERS
-                       ═══════════════════════════════════════════════════════════ -->
-                  <div class="music-section music-section--settings has-text-left">
-                    <label
-                      class="audio-field-label fira-sans-condensed-black-italic"
-                    >
-                      Generation Settings
-                    </label>
-                    <!-- Basic Parameters (always visible) -->
-                    <div class="params-grid mt-5">
-                      <!-- Duration -->
-                      <div class="param-item">
-                        <label class="param-label" for="audio-musicDuration">
-                          <span class="material-symbols-outlined">timer</span>
-                          Duration
-                          <span
-                            class="param-value fira-sans-condensed-black-italic is-size-3"
-                            style="text-transform: none"
-                          >
-                            {{ musicDuration }}s
-                          </span>
-                        </label>
-                        <div class="param-control">
-                          <input id="audio-musicDuration"
-                            type="range"
-                            v-model.number="musicDuration"
-                            @input="durationFromLyrics = false"
-                            min="10"
-                            max="300"
-                            step="10"
-                            class="slider"
-                          />
-                        </div>
-                      </div>
-
-
-                      <!-- BPM -->
-                      <div class="param-item">
-                        <label class="param-label" for="audio-musicBPM">
-                          <span class="material-symbols-outlined" aria-hidden="true">speed</span>
-                          {{ $t('audioScreen.bpm') }}
-                          <span
-                            class="param-value fira-sans-condensed-black-italic is-size-3"
-                            style="text-transform: none"
-                          >
-                            {{ musicBPM }}
-                          </span>
-                        </label>
-                        <div class="param-control">
-                          <input id="audio-musicBPM"
-                            type="range"
-                            v-model.number="musicBPM"
-                            min="40"
-                            max="200"
-                            step="1"
-                            class="slider"
-                          />
-                        </div>
-                      </div>
-
-                      <!-- Key -->
-                      <div class="param-item">
-                        <label class="param-label mb-2" for="audio-musicKey">
-                          <span class="material-symbols-outlined">
-                            music_note
-                          </span>
-                          {{ $t('audioScreen.key') }}
-                        </label>
-                        <div class="param-control select-control">
-                          <select id="audio-musicKey"
-                            v-model="musicKey"
-                            class="select is-small is-dark"
-                          >
-                            <option value="">{{ $t('audioScreen.auto') }}</option>
-                            <option v-for="k in keyOptions" :key="k" :value="k">
-                              {{ k }}
-                            </option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <!-- Time Signature -->
-                      <div class="param-item">
-                        <label class="param-label mb-2" for="audio-musicTimeSignature">
-                          <span class="material-symbols-outlined">
-                            grid_4x4
-                          </span>
-                          Time Sig
-                        </label>
-                        <div class="param-control select-control">
-                          <select id="audio-musicTimeSignature"
-                            v-model="musicTimeSignature"
-                            class="select is-small is-dark"
-                          >
-                            <option value="4/4">4/4</option>
-                            <option value="3/4">3/4</option>
-                            <option value="6/8">6/8</option>
-                            <option value="2/4">2/4</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-
-                      <p v-if="durationFromLyrics" class="music-duration-estimate">{{ $ui('Estimated from lyrics and BPM') }} · {{ lyricsDurationEstimate }}s<span v-if="lyricsDurationEstimate > 300"> · {{ $ui('Track limit: 300s. Shorten the lyrics or increase BPM.') }}</span></p>
-
-                    <!-- Advanced Parameters -->
-                    <div v-if="musicAdvanced" class="params-grid mt-3 advanced-params">
-                      <!-- Inference Steps -->
-                      <div class="param-item">
-                        <label class="param-label" for="audio-musicSteps">
-                          <span class="material-symbols-outlined" aria-hidden="true">repeat</span>
-                          {{ $t('audioScreen.steps') }}
-                        </label>
-                        <div class="param-control">
-                          <input id="audio-musicSteps"
-                            type="range"
-                            v-model.number="musicSteps"
-                            :min="1"
-                            :max="32"
-                            step="1"
-                            class="slider"
-                          />
-                          <span class="param-value">{{ musicSteps }}</span>
-                        </div>
-                        <p class="param-help">
-                          1-4: fastest, 6-8: best quality
-                        </p>
-                      </div>
-
-                      <!-- Guidance Scale -->
-                      <div class="param-item">
-                        <label class="param-label" for="audio-musicGuidance">
-                          <span class="material-symbols-outlined">
-                            linear_scale
-                          </span>
-                          {{ $t('audioScreen.guidance') }}
-                        </label>
-                        <div class="param-control">
-                          <input id="audio-musicGuidance"
-                            type="range"
-                            v-model.number="musicGuidance"
-                            min="1"
-                            max="20"
-                            step="0.5"
-                            class="slider"
-                          />
-                          <span class="param-value">{{ musicGuidance }}</span>
-                        </div>
-                        <p class="param-help">
-                          Higher = more adherent to prompt
-                        </p>
-                      </div>
-
-                      <!-- Seed -->
-                      <div class="param-item">
-                        <span class="param-label"><span class="material-symbols-outlined" aria-hidden="true">casino</span>{{ $t('audioScreen.variation') }}</span>
-                        <div class="param-control">{{ $t('audioScreen.variationFresh') }}</div>
-                        <p class="param-help">{{ $t('audioScreen.variationSaved') }}</p>
-                      </div>
-
-                      <!-- Shift -->
-                      <div class="param-item">
-                        <label class="param-label" for="audio-musicShift">
-                          <span class="material-symbols-outlined">
-                            swap_horiz
-                          </span>
-                          {{ $t('audioScreen.shift') }}
-                        </label>
-                        <div class="param-control">
-                          <input id="audio-musicShift"
-                            type="range"
-                            v-model.number="musicShift"
-                            min="1"
-                            max="10"
-                            step="0.5"
-                            class="slider"
-                          />
-                          <span class="param-value">{{ musicShift }}</span>
-                        </div>
-                        <p class="param-help">
-                          {{ $t('audioScreen.shiftHelp') }}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- ═══════════════════════════════════════════════════════════
-                       SECTION 2: CAPTION / STYLE DESCRIPTION
-                       ═══════════════════════════════════════════════════════════ -->
-                  <div v-if="musicAdvanced" class="music-section music-section--palette">
-                    <!-- Dimension Selectors -->
-                    <div class="dimension-selectors">
-                      <!-- Genre -->
-                      <h3
-                        class="audio-field-label fira-sans-condensed-black-italic"
-                      >
-                        {{ $t('audioScreen.genre') }}
-                      </h3>
-                      <div class="dimension-row">
-                        <div class="dimension-tags">
-                          <button type="button"
-                            v-for="g in genreOptions"
-                            :key="g"
-                            class="tag skill-chip is-clickable"
-                            :class="
-                              selectedGenres.includes(g) ? 'is-info' : 'is-dark'
-                            "
-                            @click="toggleDimension('genre', g)"
-                          >
-                            {{ g }}
-                          </button>
-                        </div>
-                      </div>
-                      <hr />
-
-                      <!-- Mood -->
-                      <h3
-                        class="audio-field-label fira-sans-condensed-black-italic"
-                      >
-                        {{ $t('audioScreen.mood') }}
-                      </h3>
-                      <div class="dimension-row">
-                        <div class="dimension-tags">
-                          <button type="button"
-                            v-for="m in moodOptions"
-                            :key="m"
-                            class="tag skill-chip is-clickable"
-                            :class="
-                              selectedMoods.includes(m)
-                                ? 'is-warning'
-                                : 'is-dark'
-                            "
-                            @click="toggleDimension('mood', m)"
-                          >
-                            {{ m }}
-                          </button>
-                        </div>
-                      </div>
-                      <hr />
-                      <!-- Instruments -->
-                      <h3
-                        class="audio-field-label fira-sans-condensed-black-italic"
-                      >
-                        {{ $t('audioScreen.instruments') }}
-                      </h3>
-                      <div class="dimension-row">
-                        <div class="dimension-tags">
-                          <button type="button"
-                            v-for="i in instrumentOptions"
-                            :key="i"
-                            class="tag skill-chip is-clickable"
-                            :class="
-                              selectedInstruments.includes(i)
-                                ? 'is-success'
-                                : 'is-dark'
-                            "
-                            @click="toggleDimension('instrument', i)"
-                          >
-                            {{ i }}
-                          </button>
-                        </div>
-                      </div>
-                      <hr />
-
-                      <!-- Vocals -->
-                      <h3
-                        class="audio-field-label fira-sans-condensed-black-italic"
-                      >
-                        {{ $t('audioScreen.vocals') }}
-                      </h3>
-                      <div class="dimension-row" v-if="!musicInstrumental">
-                        <div class="dimension-tags">
-                          <button type="button"
-                            v-for="v in vocalOptions"
-                            :key="v"
-                            class="tag skill-chip is-clickable"
-                            :class="
-                              selectedVocals.includes(v) ? 'is-link' : 'is-dark'
-                            "
-                            @click="toggleDimension('vocal', v)"
-                          >
-                            {{ v }}
-                          </button>
-                        </div>
-                      </div>
-                      <hr />
-                      <!-- Production -->
-                      <h3
-                        class="audio-field-label fira-sans-condensed-black-italic"
-                      >
-                        {{ $t('audioScreen.production') }}
-                      </h3>
-                      <div class="dimension-row">
-                        <div class="dimension-tags">
-                          <button type="button"
-                            v-for="p in productionOptions"
-                            :key="p"
-                            class="tag skill-chip is-clickable"
-                            :class="
-                              selectedProduction.includes(p)
-                                ? 'is-primary'
-                                : 'is-dark'
-                            "
-                            @click="toggleDimension('production', p)"
-                          >
-                            {{ p }}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
-                    class="music-section music-section--direction has-text-left"
-                  >
-                    <span
-                      id="audio-direction-label"
-                      class="audio-panel-title fira-sans-condensed-black-italic"
-                      style="width: auto !important"
-                    >
-                      Direction
-                    </span>
-                    <div class="control mt-5">
-                      <textarea
-                        class="bz-field-textarea"
-                        v-model="musicCaption"
-                        aria-labelledby="audio-direction-label"
-                        placeholder="pop rock, energetic, electric guitar, drums, male vocals, polished production, 120 BPM"
-                        rows="2"
-                        style="resize: none"
-                      ></textarea>
-                    </div>
-                  </div>
-
-                  <!-- Generate controls -->
-                  <div
-                    class="music-generate-bar generate-row"
-                  >
-                    <input
-                      type="checkbox"
-                      v-model="musicOffload"
-                      id="music_offload"
-                      class="music-toggle"
-                    />
-                    <label for="music_offload" class="mr-2">
-                      <span
-                        class="material-symbols-outlined"
-                        style="font-size: 32px !important"
-                      >
-                        memory
-                      </span>
-                      Save Memory
-                    </label>
-                    <GenerationDrafts kind="audio" :controller="generationDraft" :disabled="isLoading" />
-                    <button
-                      class="bz-btn bz-btn--primary fira-sans-condensed-black-italic generate-music-btn"
-                      :class="{ 'bz-btn--running': isLoading }"
-                      :disabled="
-                        isLoading ||
-                        !canGenerateWithAccess ||
-                        (!musicCaption.trim() && selectedGenres.length === 0)
-                      "
-                      v-tip="trackTip"
-                      @click="generateMusic"
-                    >
-                      <span class="material-symbols-outlined" aria-hidden="true">
-                        graphic_eq
-                      </span>
-                      <span>{{ $t('audioScreen.generateTrack') }}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <!-- VOICE CLONE FILE INPUT -->
-                <div v-if="mode === 'clone'">
-                  <div class="file skill-fullwidth is-medium mb-3">
-                    <label class="file-label">
-                      <input
-                        class="file-input"
-                        type="file"
-                        accept="audio/*"
-                        @change="handleSynthesisFile"
-                      />
-                      <span class="file-cta">
-                        <span class="file-icon">
-                          <span class="material-symbols-outlined">
-                            upload_file
-                          </span>
-                        </span>
-                        <span class="file-label">Reference Voice (5-10s)</span>
-                      </span>
-                      <span class="file-name">
-                        {{ synthesisFileName || $t('audioScreen.noFile') }}
-                      </span>
-                    </label>
-                  </div>
-                  <!-- Reference Transcript Input -->
-                  <div v-if="synthesisBase64" class="field">
-                    <label class="audio-field-label fira-sans-condensed-black-italic" for="audio-referenceTranscript">
-                      <span
-                        class="material-symbols-outlined mr-1"
-                        style="font-size: 18px; vertical-align: middle"
-                        aria-hidden="true"
-                      >
-                        subtitles
-                      </span>
-                      Reference Transcript
-                      <span class="bz-meta">
-                        (type exactly what is said in the audio)
-                      </span>
-                    </label>
-                    <div class="control">
-                      <textarea
-                        id="audio-referenceTranscript"
-                        class="bz-field-textarea"
-                        v-model="referenceTranscript"
-                        placeholder="Enter the exact words spoken in your reference audio..."
-                        rows="2"
-                      ></textarea>
-                    </div>
-                    <p class="help has-text-grey-light">
-                      For best results, provide an accurate transcription of
-                      your reference audio.
-                    </p>
-                  </div>
-                </div>
-
-                <DownloadRequirement category="audio"
-                  v-if="!remoteMedia && ((showUpdateCTA && readiness.currentMode === mode) || downloads.active)"
-                  :items="[...readiness.repoDetails, ...readiness.ggufNames]"
-                  :active="downloads.active"
-                  cancellable
-                  :cancelling="isCancellingDownloads"
-                  @cancel="cancelCurrentPipeline"
-                  :progress="downloads.total_progress || downloads.progress || 0"
-                  :tasks="downloadTaskList"
-                  :disabled="readiness.authRequired"
-                  :disabled-reason="$t('rcDownloads.authRequired')"
-                  :need-bytes="readiness.needBytes"
-                  :need-known="readiness.needKnown"
-                  :free-bytes="readiness.freeBytes"
-                  :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
-                  @download="prefetchForMode"
-                />
-
-                <!-- GENERATION ERROR -->
-                <div
-                  v-else-if="generation.error"
-                  class="audio-notice audio-notice--danger"
+                <button
+                  class="bz-btn bz-btn--ghost"
+                  :class="{ 'bz-btn--running': isGeneratingLyrics }"
+                  :disabled="isGeneratingLyrics || !lyricsTheme.trim() || !lyricsModelReady"
+                  @click.prevent="generateLyrics"
+                  v-tip="$t(isGeneratingLyrics ? 'audioScreen.lyricsWriting' : !lyricsModelReady ? 'audioScreen.lyricsWhyDownload' : lyricsTheme.trim() ? 'audioScreen.lyricsTip' : 'audioScreen.lyricsWhyTheme')"
                 >
-                  <div class="audio-notice__body">
-                    <strong class="audio-notice__title fira-sans-condensed-black-italic">Generation failed</strong>
-                    <span tabindex="0" v-tip="generation.error">{{ $t('audioScreen.failedText') }}</span>
-                  </div>
-                </div>
-
-                <!-- PROMPT — Milestone 6 unified <GenerativeInput>.
-                     Hidden in music mode where the dedicated lyrics
-                     editor + explicit Generate button take over. -->
-                <GenerativeInput
-                  v-if="mode !== 'music'"
-                  v-model="form.prompt"
-                  data-tour="audio-prompt"
-                  :placeholder="promptPlaceholder"
-                  :running="isLoading"
-                  :remote="remoteMedia"
-                  :disabled="!canGenerateWithAccess"
-                  :disabled-reason="submitWhy"
-                  shortcut-hint="⌘⏎"
-                  @submit="sendMessage(form.prompt)"
-                ><template #before-submit><GenerationDrafts kind="audio" :controller="generationDraft" :disabled="isLoading" /></template></GenerativeInput>
-
-
-                <!-- GENERATION HISTORY HEADER -->
-                <div class="level audio-history-head" data-tour="audio-history">
-                  <div class="level-left">
-                    <div class="level-item">
-                      <h2 class="bz-h2 fira-sans-condensed-black-italic">
-                        <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">
-                          history
-                        </span>
-                        Generation History
-                      </h2>
-                    </div>
-                  </div>
-                  <div class="level-right">
-                    <div class="level-item buttons">
-                      <RoleplayHistoryToggle v-model="includeRoleplay" />
-<button
-                        type="button"
-                        class="bz-iconbtn"
-                        v-tip="{ name: $t('audioScreen.importHistory'), text: $t('audioScreen.importTip') }"
-                        @click="importHistory()"
-                      >
-                        <span class="material-symbols-outlined" aria-hidden="true">
-                          upload
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        class="bz-iconbtn"
-                        v-tip="{ name: $t('audioScreen.exportHistory'), text: $t(inferences.length ? 'audioScreen.exportTip' : 'audioScreen.exportEmpty') }"
-                        @click="exportHistory()"
-                        :disabled="inferences.length === 0"
-                      >
-                        <span class="material-symbols-outlined" aria-hidden="true">
-                          download
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        class="bz-iconbtn bz-iconbtn--danger"
-                        :disabled="inferences.length === 0"
-                        v-tip="{ name: $t('audioScreen.clearHistory'), text: $t(inferences.length ? 'audioScreen.clearTip' : 'audioScreen.clearEmpty') }"
-                        @click="clearHistory()"
-                      >
-                        <span class="material-symbols-outlined" aria-hidden="true">
-                          ink_eraser
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <TaskHistoryRows :tasks="unfinishedTasks" :busy="isLoading" @resume="retryTask" @dismiss="dismissTask" />
-                <!-- RESULTS -->
-                <ol class="chat" v-if="reversedInferences.length">
-                  <li
-                    v-for="(inference, displayIndex) in paginatedInferences"
-                    :key="inference.id || inference._originalIndex"
-                    class="history-item"
-                    :style="{
-                      animationDelay: `${Math.min(displayIndex * 50, 500)}ms`,
-                    }"
-                  >
-                    <div class="question">
-                      <div class="audio-meta">
-                        <span class="skill-chip">
-                          {{
-                            languageFlags[inference.language] ||
-                            inference.language
-                          }}
-                        </span>
-                        <span v-if="inference.isMusic" class="skill-chip skill-chip--warning ml-2">
-                          <span class="material-symbols-outlined is-size-6 mr-1" aria-hidden="true">music_note</span>
-                          Music
-                        </span>
-                        <span v-else-if="inference.hasClone" class="skill-chip skill-chip--info ml-2">
-                          <span class="material-symbols-outlined is-size-6 mr-1" aria-hidden="true">genetics</span>
-                          {{ $t('audioScreen.kindClone') }}
-                        </span>
-                        <span v-else class="skill-chip skill-chip--success ml-2">
-                          <span class="material-symbols-outlined is-size-6 mr-1" aria-hidden="true">record_voice_over</span>
-                          {{ $t('audioScreen.kindSpeech') }}
-                        </span>
-                        <span v-if="inference.networkMode && inference.networkMode !== 'local'" class="skill-chip ml-2" :class="inference.networkMode === 'private' ? 'skill-chip--success' : 'skill-chip--info'" tabindex="0" v-tip="$t(inference.networkMode === 'private' ? 'audioScreen.madePrivateTip' : 'audioScreen.madeRemoteTip')">
-                          <span class="material-symbols-outlined is-size-6 mr-1" aria-hidden="true">{{ inference.networkMode === 'private' ? 'lock' : 'cloud' }}</span>
-                          {{ $t(inference.networkMode === 'private' ? 'audioScreen.madePrivate' : 'audioScreen.madeRemote') }}
-                        </span>
-                      </div>
-                      <!-- Audio Player -->
-                      <div
-                        class="audio-container"
-                        v-if="inference?.answer?.data?.audio_path"
-                      >
-                        <div class="audio-wave-card">
-                          <button
-                            type="button"
-                            class="audio-wave-button"
-                            v-tip="$t(activeAudioId === audioElementId(inference) ? 'audioScreen.pause' : 'audioScreen.play')"
-                            @click="toggleAudioPlayback(inference)"
-                          >
-                            <span class="material-symbols-outlined" aria-hidden="true">
-                              {{ activeAudioId === audioElementId(inference) ? "pause" : "play_arrow" }}
-                            </span>
-                          </button>
-                          <div class="audio-wave-body">
-                            <BonzaiWaveform
-                              variant="player"
-                              :active="activeAudioId === audioElementId(inference)"
-                              :progress="audioProgress[audioElementId(inference)] || 0"
-                              :bars="inference.isMusic ? 96 : 64"
-                              :height="64"
-                            />
-                          </div>
-                        </div>
-                        <audio
-                          :ref="(el) => setAudioRef(audioElementId(inference), el)"
-                          :src="inference.answer.data.audio_url || fileUrl(inference.answer.data.audio_path)"
-                          class="audio-player-native"
-                          preload="metadata"
-                          @timeupdate="(event) => onAudioTimeUpdate(inference, event)"
-                          @ended="onAudioEnded(inference)"
-                          @pause="onAudioPaused(inference)"
-                        >
-                          Your browser does not support the audio element.
-                        </audio>
-                        <div v-if="inference.songName" class="song-name">
-                          {{ inference.songName }}
-                        </div>
-                      </div>
-                      <hr />
-                      <p class="prompt-text mt-3">
-                        {{ inference.question }}
-                      </p>
-
-                      <hr />
-                      <GenerativeActions
-                        :actions="actionsFor(inference)"
-                        @action="(id) => handleAction(id, inference)"
-                      />
-                    </div>
-                  </li>
-                </ol>
-
-                <!-- LAZY LOAD SENTINEL -->
-                <div
-                  ref="loadMoreSentinel"
-                  v-if="hasMore"
-                  class="load-more-sentinel has-text-centered p-4"
+                  <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+                  <span>{{ $t("rcWorkflows.draftLyrics") }}</span>
+                </button>
+              </div>
+              <p v-if="lyricsError" class="audio-field-error" :tabindex="lyricsErrorDetail ? 0 : null" v-tip="lyricsErrorDetail">
+                {{ lyricsError }}
+              </p>
+            </div>
+            <hr />
+            <!-- Lyrics Textarea -->
+            <div class="audio-field">
+              <label class="audio-field-label fira-sans-condensed-black-italic" for="audio-musicLyrics">
+                {{ $t('audioScreen.lyrics') }}
+              </label>
+              <div class="audio-field__control">
+                <textarea id="audio-musicLyrics"
+                  class="bz-field-textarea"
+                  v-model="musicLyrics"
+                  :placeholder="$t('audioScreen.lyricsPlaceholder')"
+                  rows="8"
+                ></textarea>
+              </div>
+              <div class="structure-tags-help">
+                <span class="help-label">Structure Tags:</span>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[intro]')"
                 >
-                  <span v-if="isLoadingMore" class="has-text-grey">
-                    Loading more...
+                  [intro]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[verse]')"
+                >
+                  [verse]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[chorus]')"
+                >
+                  [chorus]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[bridge]')"
+                >
+                  [bridge]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[outro]')"
+                >
+                  [outro]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[instrumental]')"
+                >
+                  [instrumental]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[build]')"
+                >
+                  [build]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[drop]')"
+                >
+                  [drop]
+                </button>
+                <button type="button"
+                  class="skill-chip"
+                  @click="insertTag('[breakdown]')"
+                >
+                  [breakdown]
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══════════════════════════════════════════════════════════
+               SECTION 3: INFERENCE PARAMETERS
+               ═══════════════════════════════════════════════════════════ -->
+          <div class="music-section music-section--settings">
+            <label
+              class="audio-field-label fira-sans-condensed-black-italic"
+            >
+              Generation Settings
+            </label>
+            <!-- Basic Parameters (always visible) -->
+            <div class="params-grid">
+              <!-- Duration -->
+              <div class="param-item">
+                <label class="param-label" for="audio-musicDuration">
+                  <span class="material-symbols-outlined">timer</span>
+                  Duration
+                  <span
+                    class="param-value fira-sans-condensed-black-italic"
+                  >
+                    {{ musicDuration }}s
                   </span>
+                </label>
+                <div class="param-control">
+                  <input id="audio-musicDuration"
+                    type="range"
+                    v-model.number="musicDuration"
+                    @input="durationFromLyrics = false"
+                    min="10"
+                    max="300"
+                    step="10"
+                    class="slider"
+                  />
+                </div>
+              </div>
+
+
+              <!-- BPM -->
+              <div class="param-item">
+                <label class="param-label" for="audio-musicBPM">
+                  <span class="material-symbols-outlined" aria-hidden="true">speed</span>
+                  {{ $t('audioScreen.bpm') }}
+                  <span
+                    class="param-value fira-sans-condensed-black-italic"
+                  >
+                    {{ musicBPM }}
+                  </span>
+                </label>
+                <div class="param-control">
+                  <input id="audio-musicBPM"
+                    type="range"
+                    v-model.number="musicBPM"
+                    min="40"
+                    max="200"
+                    step="1"
+                    class="slider"
+                  />
+                </div>
+              </div>
+
+              <!-- Key -->
+              <div class="param-item">
+                <label class="param-label" for="audio-musicKey">
+                  <span class="material-symbols-outlined">
+                    music_note
+                  </span>
+                  {{ $t('audioScreen.key') }}
+                </label>
+                <div class="param-control select-control bz-select">
+                  <select id="audio-musicKey"
+                    v-model="musicKey"
+                  >
+                    <option value="">{{ $t('audioScreen.auto') }}</option>
+                    <option v-for="k in keyOptions" :key="k" :value="k">
+                      {{ k }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Time Signature -->
+              <div class="param-item">
+                <label class="param-label" for="audio-musicTimeSignature">
+                  <span class="material-symbols-outlined">
+                    grid_4x4
+                  </span>
+                  Time Sig
+                </label>
+                <div class="param-control select-control bz-select">
+                  <select id="audio-musicTimeSignature"
+                    v-model="musicTimeSignature"
+                  >
+                    <option value="4/4">4/4</option>
+                    <option value="3/4">3/4</option>
+                    <option value="6/8">6/8</option>
+                    <option value="2/4">2/4</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+              <p v-if="durationFromLyrics" class="music-duration-estimate">{{ $t('audioScreen.durationEstimated') }} · {{ lyricsDurationEstimate }}s<span v-if="lyricsDurationEstimate > 300"> · {{ $t('audioScreen.trackLimit') }}</span></p>
+
+            <!-- Advanced Parameters -->
+            <div v-if="musicAdvanced" class="params-grid advanced-params">
+              <!-- Inference Steps -->
+              <div class="param-item">
+                <label class="param-label" for="audio-musicSteps">
+                  <span class="material-symbols-outlined" aria-hidden="true">repeat</span>
+                  {{ $t('audioScreen.steps') }}
+                </label>
+                <div class="param-control">
+                  <input id="audio-musicSteps"
+                    type="range"
+                    v-model.number="musicSteps"
+                    :min="1"
+                    :max="32"
+                    step="1"
+                    class="slider"
+                  />
+                  <span class="param-value">{{ musicSteps }}</span>
+                </div>
+                <p class="param-help">
+                  1-4: fastest, 6-8: best quality
+                </p>
+              </div>
+
+              <!-- Guidance Scale -->
+              <div class="param-item">
+                <label class="param-label" for="audio-musicGuidance">
+                  <span class="material-symbols-outlined">
+                    linear_scale
+                  </span>
+                  {{ $t('audioScreen.guidance') }}
+                </label>
+                <div class="param-control">
+                  <input id="audio-musicGuidance"
+                    type="range"
+                    v-model.number="musicGuidance"
+                    min="1"
+                    max="20"
+                    step="0.5"
+                    class="slider"
+                  />
+                  <span class="param-value">{{ musicGuidance }}</span>
+                </div>
+                <p class="param-help">
+                  Higher = more adherent to prompt
+                </p>
+              </div>
+
+              <!-- Seed -->
+              <div class="param-item">
+                <span class="param-label"><span class="material-symbols-outlined" aria-hidden="true">casino</span>{{ $t('audioScreen.variation') }}</span>
+                <div class="param-control">{{ $t('audioScreen.variationFresh') }}</div>
+                <p class="param-help">{{ $t('audioScreen.variationSaved') }}</p>
+              </div>
+
+              <!-- Shift -->
+              <div class="param-item">
+                <label class="param-label" for="audio-musicShift">
+                  <span class="material-symbols-outlined">
+                    swap_horiz
+                  </span>
+                  {{ $t('audioScreen.shift') }}
+                </label>
+                <div class="param-control">
+                  <input id="audio-musicShift"
+                    type="range"
+                    v-model.number="musicShift"
+                    min="1"
+                    max="10"
+                    step="0.5"
+                    class="slider"
+                  />
+                  <span class="param-value">{{ musicShift }}</span>
+                </div>
+                <p class="param-help">
+                  {{ $t('audioScreen.shiftHelp') }}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══════════════════════════════════════════════════════════
+               SECTION 2: CAPTION / STYLE DESCRIPTION
+               ═══════════════════════════════════════════════════════════ -->
+          <div v-if="musicAdvanced" class="music-section music-section--palette">
+            <!-- Dimension Selectors -->
+            <div class="dimension-selectors">
+              <!-- Genre -->
+              <h3
+                class="audio-field-label fira-sans-condensed-black-italic"
+              >
+                {{ $t('audioScreen.genre') }}
+              </h3>
+              <div class="dimension-row">
+                <div class="dimension-tags">
+                  <button type="button"
+                    v-for="g in genreOptions"
+                    :key="g"
+                    class="skill-chip dimension-chip"
+                            :aria-pressed="selectedGenres.includes(g)"
+                    @click="toggleDimension('genre', g)"
+                  >
+                    {{ g }}
+                  </button>
+                </div>
+              </div>
+              <hr />
+
+              <!-- Mood -->
+              <h3
+                class="audio-field-label fira-sans-condensed-black-italic"
+              >
+                {{ $t('audioScreen.mood') }}
+              </h3>
+              <div class="dimension-row">
+                <div class="dimension-tags">
+                  <button type="button"
+                    v-for="m in moodOptions"
+                    :key="m"
+                    class="skill-chip dimension-chip"
+                            :aria-pressed="selectedMoods.includes(m)"
+                    @click="toggleDimension('mood', m)"
+                  >
+                    {{ m }}
+                  </button>
+                </div>
+              </div>
+              <hr />
+              <!-- Instruments -->
+              <h3
+                class="audio-field-label fira-sans-condensed-black-italic"
+              >
+                {{ $t('audioScreen.instruments') }}
+              </h3>
+              <div class="dimension-row">
+                <div class="dimension-tags">
+                  <button type="button"
+                    v-for="i in instrumentOptions"
+                    :key="i"
+                    class="skill-chip dimension-chip"
+                            :aria-pressed="selectedInstruments.includes(i)"
+                    @click="toggleDimension('instrument', i)"
+                  >
+                    {{ i }}
+                  </button>
+                </div>
+              </div>
+              <hr />
+
+              <!-- Vocals -->
+              <h3
+                class="audio-field-label fira-sans-condensed-black-italic"
+              >
+                {{ $t('audioScreen.vocals') }}
+              </h3>
+              <div class="dimension-row" v-if="!musicInstrumental">
+                <div class="dimension-tags">
+                  <button type="button"
+                    v-for="v in vocalOptions"
+                    :key="v"
+                    class="skill-chip dimension-chip"
+                            :aria-pressed="selectedVocals.includes(v)"
+                    @click="toggleDimension('vocal', v)"
+                  >
+                    {{ v }}
+                  </button>
+                </div>
+              </div>
+              <hr />
+              <!-- Production -->
+              <h3
+                class="audio-field-label fira-sans-condensed-black-italic"
+              >
+                {{ $t('audioScreen.production') }}
+              </h3>
+              <div class="dimension-row">
+                <div class="dimension-tags">
+                  <button type="button"
+                    v-for="p in productionOptions"
+                    :key="p"
+                    class="skill-chip dimension-chip"
+                            :aria-pressed="selectedProduction.includes(p)"
+                    @click="toggleDimension('production', p)"
+                  >
+                    {{ p }}
+                  </button>
                 </div>
               </div>
             </div>
           </div>
+
+          <div
+            class="music-section music-section--direction"
+          >
+            <span
+              id="audio-direction-label"
+              class="audio-panel-title fira-sans-condensed-black-italic"
+              style="width: auto !important"
+            >
+              Direction
+            </span>
+            <div class="audio-field__control">
+              <textarea
+                class="bz-field-textarea"
+                v-model="musicCaption"
+                aria-labelledby="audio-direction-label"
+                placeholder="pop rock, energetic, electric guitar, drums, male vocals, polished production, 120 BPM"
+                rows="2"
+                style="resize: none"
+              ></textarea>
+            </div>
+          </div>
+
+          <!-- Generate controls -->
+          <div
+            class="music-generate-bar generate-row"
+          >
+            <input
+              type="checkbox"
+              v-model="musicOffload"
+              id="music_offload"
+              class="music-toggle"
+            />
+            <label for="music_offload">
+              <span
+                class="material-symbols-outlined"
+                style="font-size: 32px !important"
+              >
+                memory
+              </span>
+              Save Memory
+            </label>
+            <GenerationDrafts kind="audio" :controller="generationDraft" :disabled="isLoading" />
+            <button
+              class="bz-btn bz-btn--primary fira-sans-condensed-black-italic generate-music-btn"
+              :class="{ 'bz-btn--running': isLoading }"
+              :disabled="
+                isLoading ||
+                !canGenerateWithAccess ||
+                (!musicCaption.trim() && selectedGenres.length === 0)
+              "
+              v-tip="trackTip"
+              @click="generateMusic"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                graphic_eq
+              </span>
+              <span>{{ $t('audioScreen.generateTrack') }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- VOICE CLONE FILE INPUT -->
+        <div v-if="mode === 'clone'">
+          <label class="bz-file-picker audio-reference-picker">
+                    <input type="file" accept="audio/*" @change="handleSynthesisFile" />
+                    <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
+                    <span>{{ $t('audioScreen.referenceVoice') }}</span>
+                    <span class="bz-file-picker__name">{{ synthesisFileName || $t('audioScreen.noFile') }}</span>
+                  </label>
+          <!-- Reference Transcript Input -->
+          <div v-if="synthesisBase64" class="audio-field">
+            <label class="audio-field-label fira-sans-condensed-black-italic" for="audio-referenceTranscript">
+              <span class="material-symbols-outlined" aria-hidden="true">subtitles</span>
+              Reference Transcript
+              <span class="bz-meta">
+                (type exactly what is said in the audio)
+              </span>
+            </label>
+            <div class="audio-field__control">
+                      <textarea id="audio-referenceTranscript"
+                class="bz-field-textarea"
+                v-model="referenceTranscript"
+                placeholder="Enter the exact words spoken in your reference audio..."
+                rows="2"
+              ></textarea>
+            </div>
+            <p class="audio-field-help">
+              For best results, provide an accurate transcription of
+              your reference audio.
+            </p>
+          </div>
+        </div>
+
+        <DownloadRequirement category="audio"
+          v-if="!remoteMedia && ((showUpdateCTA && readiness.currentMode === mode) || downloads.active)"
+          :items="[...readiness.repoDetails, ...readiness.ggufNames]"
+          :active="downloads.active"
+          cancellable
+          :cancelling="isCancellingDownloads"
+          @cancel="cancelCurrentPipeline"
+          :progress="downloads.total_progress || downloads.progress || 0"
+          :tasks="downloadTaskList"
+          :disabled="readiness.authRequired"
+          :disabled-reason="$t('rcDownloads.authRequired')"
+          :need-bytes="readiness.needBytes"
+          :need-known="readiness.needKnown"
+          :free-bytes="readiness.freeBytes"
+          :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
+          @download="prefetchForMode"
+        />
+
+        <!-- GENERATION ERROR -->
+        <div
+          v-else-if="generation.error"
+          class="audio-notice audio-notice--danger"
+        >
+          <div class="audio-notice__body">
+            <strong class="audio-notice__title fira-sans-condensed-black-italic">Generation failed</strong>
+            <span tabindex="0" v-tip="generation.error">{{ $t('audioScreen.failedText') }}</span>
+          </div>
+        </div>
+
+        <!-- PROMPT — Milestone 6 unified <GenerativeInput>.
+             Hidden in music mode where the dedicated lyrics
+             editor + explicit Generate button take over. -->
+        <GenerativeInput
+          v-if="mode !== 'music'"
+          v-model="form.prompt"
+          data-tour="audio-prompt"
+          :placeholder="promptPlaceholder"
+          :running="isLoading"
+          :remote="remoteMedia"
+          :disabled="!canGenerateWithAccess"
+          :disabled-reason="submitWhy"
+          shortcut-hint="⌘⏎"
+          @submit="sendMessage(form.prompt)"
+        ><template #before-submit><GenerationDrafts kind="audio" :controller="generationDraft" :disabled="isLoading" /></template></GenerativeInput>
+
+
+        <!-- GENERATION HISTORY HEADER -->
+        <div class="audio-history-head" data-tour="audio-history">
+          <h2 class="bz-h2 fira-sans-condensed-black-italic">
+            <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">
+              history
+            </span>
+            {{ $t('create.history') }}
+          </h2>
+          <div class="audio-history-head__actions">
+            <RoleplayHistoryToggle v-model="includeRoleplay" />
+<button
+              type="button"
+              class="bz-iconbtn"
+              v-tip="{ name: $t('audioScreen.importHistory'), text: $t('audioScreen.importTip') }"
+              @click="importHistory()"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                upload
+              </span>
+            </button>
+            <button
+              type="button"
+              class="bz-iconbtn"
+              v-tip="{ name: $t('audioScreen.exportHistory'), text: $t(inferences.length ? 'audioScreen.exportTip' : 'audioScreen.exportEmpty') }"
+              @click="exportHistory()"
+              :disabled="inferences.length === 0"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                download
+              </span>
+            </button>
+            <button
+              type="button"
+              class="bz-iconbtn bz-iconbtn--danger"
+              :disabled="inferences.length === 0"
+              v-tip="{ name: $t('audioScreen.clearHistory'), text: $t(inferences.length ? 'audioScreen.clearTip' : 'audioScreen.clearEmpty') }"
+              @click="clearHistory()"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                ink_eraser
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <TaskHistoryRows :tasks="unfinishedTasks" :busy="isLoading" @resume="retryTask" @dismiss="dismissTask" />
+        <!-- RESULTS -->
+        <ol class="chat" v-if="reversedInferences.length">
+          <li
+            v-for="(inference, displayIndex) in paginatedInferences"
+            :key="inference.id || inference._originalIndex"
+            class="history-item"
+            :style="{
+              animationDelay: `${Math.min(displayIndex * 50, 500)}ms`,
+            }"
+          >
+            <div class="question">
+              <div class="audio-meta">
+                <span class="skill-chip">
+                  {{
+                    languageFlags[inference.language] ||
+                    inference.language
+                  }}
+                </span>
+                <span v-if="inference.isMusic" class="skill-chip skill-chip--warning">
+                  <span class="material-symbols-outlined" aria-hidden="true">music_note</span>
+                          {{ $t('audioScreen.kindMusic') }}
+                        </span>
+                <span v-else-if="inference.hasClone" class="skill-chip skill-chip--info">
+                  <span class="material-symbols-outlined" aria-hidden="true">genetics</span>
+                  {{ $t('audioScreen.kindClone') }}
+                </span>
+                <span v-else class="skill-chip skill-chip--success">
+                  <span class="material-symbols-outlined" aria-hidden="true">record_voice_over</span>
+                  {{ $t('audioScreen.kindSpeech') }}
+                </span>
+                <span v-if="inference.networkMode && inference.networkMode !== 'local'" class="skill-chip" :class="inference.networkMode === 'private' ? 'skill-chip--success' : 'skill-chip--info'" tabindex="0" v-tip="$t(inference.networkMode === 'private' ? 'audioScreen.madePrivateTip' : 'audioScreen.madeRemoteTip')">
+                  <span class="material-symbols-outlined" aria-hidden="true">{{ inference.networkMode === 'private' ? 'lock' : 'cloud' }}</span>
+                  {{ $t(inference.networkMode === 'private' ? 'audioScreen.madePrivate' : 'audioScreen.madeRemote') }}
+                </span>
+              </div>
+              <!-- Audio Player -->
+              <div
+                class="audio-container"
+                v-if="inference?.answer?.data?.audio_path"
+              >
+                <div class="audio-wave-card">
+                  <button
+                    type="button"
+                    class="audio-wave-button"
+                    v-tip="$t(activeAudioId === audioElementId(inference) ? 'audioScreen.pause' : 'audioScreen.play')"
+                    @click="toggleAudioPlayback(inference)"
+                  >
+                    <span class="material-symbols-outlined" aria-hidden="true">
+                      {{ activeAudioId === audioElementId(inference) ? "pause" : "play_arrow" }}
+                    </span>
+                  </button>
+                  <div class="audio-wave-body">
+                    <BonzaiWaveform
+                      variant="player"
+                      :active="activeAudioId === audioElementId(inference)"
+                      :progress="audioProgress[audioElementId(inference)] || 0"
+                      :bars="inference.isMusic ? 96 : 64"
+                      :height="64"
+                    />
+                  </div>
+                </div>
+                <audio
+                  :ref="(el) => setAudioRef(audioElementId(inference), el)"
+                  :src="inference.answer.data.audio_url || fileUrl(inference.answer.data.audio_path)"
+                  class="audio-player-native"
+                  preload="metadata"
+                  @timeupdate="(event) => onAudioTimeUpdate(inference, event)"
+                  @ended="onAudioEnded(inference)"
+                  @pause="onAudioPaused(inference)"
+                >
+                  Your browser does not support the audio element.
+                </audio>
+                <div v-if="inference.songName" class="song-name">
+                  {{ inference.songName }}
+                </div>
+              </div>
+              <hr />
+              <p class="prompt-text">
+                {{ inference.question }}
+              </p>
+
+              <hr />
+              <GenerativeActions
+                :actions="actionsFor(inference)"
+                @action="(id) => handleAction(id, inference)"
+              />
+            </div>
+          </li>
+        </ol>
+
+        <!-- LAZY LOAD SENTINEL -->
+        <div
+          ref="loadMoreSentinel"
+          v-if="hasMore"
+          class="load-more-sentinel"
+        >
+          <span v-if="isLoadingMore" class="load-more-sentinel__text">{{ $t('audioScreen.loadingMore') }}</span>
         </div>
       </div>
     </div>
@@ -1755,6 +1681,8 @@ export default {
     // Use the shared catalog so downloads and inference use the same artifact.
     const lyricsSpec = resolveLLM("qwen3_5_9b", "q4");
     const LYRICS_LLM = { ...lyricsSpec, modelname: lyricsSpec.name, context: 8192 };
+    // The lyrics writer's published size, for the total on its Download Required card.
+    const lyricsBytes = Number(LYRICS_LLM.filesizeBytes) || 0;
 
     // Check if lyrics LLM is downloaded. Also subscribe to download progress
     // events so the readiness flag flips automatically once the user pulls
@@ -3191,7 +3119,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
       submitWhy,
       trackTip,
       generateLyrics,
-      lyricsModelReady, lyricsDownloading, lyricsDownloadProgress, lyricsDownloadError, downloadLyricsModel,
+      lyricsModelReady, lyricsBytes, lyricsDownloading, lyricsDownloadProgress, lyricsDownloadError, downloadLyricsModel,
       generateMusic,
       restoreFromHistory,
       openInspector,
@@ -3262,9 +3190,6 @@ h2.bz-h2 {
   width: auto !important;
 }
 
-.level-item.buttons {
-  gap: var(--bz-space-2);
-}
 
 .audio-progress-card,
 .audio-notice {
@@ -3479,9 +3404,6 @@ h2.bz-h2 {
     "opsz" 48;
   border-radius: 100%;
 }
-.columns {
-  position: relative !important;
-}
 .background {
   position: absolute;
   z-index: -1;
@@ -3507,15 +3429,6 @@ h2.bz-h2 {
   background: transparent;
   display: flex;
   flex-direction: column;
-  gap: var(--bz-space-5);
-}
-.models__deployment-install > .columns {
-  display: block;
-  margin: 0;
-}
-.models__deployment-install > .columns > .column {
-  width: 100%;
-  padding: 0 !important;
 }
 .models__activity--payouts {
   padding: var(--bz-space-4);
@@ -3524,12 +3437,7 @@ h2.bz-h2 {
   background: var(--bz-card);
   width: 100%;
 }
-.models__activity--payouts > .columns {
-  margin: 0;
-}
-.models__activity--payouts > .columns > .column {
-  padding: 0;
-}
+
 .models__activity--payouts h2 {
   font-size: 48px;
   color: var(--bz-fg);
@@ -3757,30 +3665,18 @@ input.music-toggle[type="checkbox"]:checked + label {
   border: 1px solid var(--bz-fg) !important;
   background: var(--bz-purple-soft) !important;
 }
-.select.is-dark select {
-  background: var(--bz-border);
-  border-color: var(--bz-fg-faint);
-  height: 48px;
-  color: var(--bz-fg);
+.audio-field-help {
+  margin: var(--bz-space-2) 0 0;
+  color: var(--bz-fg-muted);
+  font-size: var(--bz-size-meta);
 }
-.select.is-dark select:hover {
-  border-color: var(--bz-fg-low);
+.audio-field-error {
+  margin: var(--bz-space-2) 0 0;
+  color: var(--bz-danger);
+  font-size: var(--bz-size-meta);
 }
-.file-label {
-  width: 100%;
-}
-.file-cta,
-.file-name {
-  background: var(--bz-border);
-  border-color: var(--bz-fg-faint);
-  color: var(--bz-fg);
-}
-.file-name {
-  max-width: none;
-  flex: 1;
-}
-.help {
-  margin-top: 0.5rem;
+.audio-reference-picker {
+  margin-bottom: var(--bz-space-3);
 }
 .slider {
   -webkit-appearance: none;
@@ -3799,22 +3695,6 @@ input.music-toggle[type="checkbox"]:checked + label {
   border-radius: 50%;
   cursor: pointer;
 }
-.tag.is-dark {
-  background: var(--bz-scrim-strong);
-  color: var(--bz-fg);
-}
-.tag.is-warning {
-  background: rgba(255, 221, 87, 0.8);
-  color: #000;
-}
-.tag.is-clickable {
-  cursor: pointer;
-  transition: transform 0.1s ease;
-}
-.tag.is-clickable:hover {
-  transform: scale(1.05);
-  background: rgba(50, 50, 50, 0.8);
-}
 ul,
 ol {
   padding: 0;
@@ -3826,13 +3706,6 @@ ol.chat {
 }
 ol.chat li {
   position: relative;
-}
-.notification.is-warning.is-light {
-  background: rgba(255, 221, 87, 0.15);
-  color: var(--bz-fg);
-}
-.label.has-text-white {
-  color: var(--bz-fg) !important;
 }
 
 /* Fade-in animation for history items */
@@ -3854,6 +3727,11 @@ ol.chat li {
 
 .load-more-sentinel {
   min-height: 20px;
+  padding: var(--bz-space-4);
+  text-align: center;
+}
+.load-more-sentinel__text {
+  color: var(--bz-fg-muted);
 }
 
 /* Scroll to top button */
@@ -3941,18 +3819,8 @@ ol.chat li {
   align-items: center;
 }
 
-.lyrics-gen-row .input {
-  flex: 1;
-}
 
-.lyrics-gen-row .button {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
 
-.lyrics-gen-row .button .material-symbols-outlined {
-  border: none;
-}
 
 /* Vocal language row */
 .vocal-language-row {
@@ -4001,18 +3869,7 @@ ol.chat li {
   margin-right: 4px;
 }
 
-.structure-tags-help .tag {
-  cursor: pointer;
-  transition: all 0.15s ease;
-  font-size: 10px !important;
-  padding: 2px 6px !important;
-  height: auto !important;
-}
 
-.structure-tags-help .tag:hover {
-  background: var(--bz-border-brand) !important;
-  transform: scale(1.05);
-}
 
 /* Dimension selectors */
 .dimension-selectors {
@@ -4049,7 +3906,7 @@ ol.chat li {
 /* ═══════════════════════════════════════════════════════════════════════════
    MIDI CONTROLLER PAD - 3D rubber button with transparency
    ═══════════════════════════════════════════════════════════════════════════ */
-.dimension-tags .tag {
+.dimension-tags .dimension-chip {
   cursor: pointer;
   position: relative;
   aspect-ratio: 1;
@@ -4097,7 +3954,7 @@ ol.chat li {
 }
 
 /* 3D rim highlight pseudo-element */
-.dimension-tags .tag::before {
+.dimension-tags .dimension-chip::before {
   content: "";
   position: absolute;
   inset: 2px;
@@ -4112,7 +3969,7 @@ ol.chat li {
 }
 
 /* Inner surface detail */
-.dimension-tags .tag::after {
+.dimension-tags .dimension-chip::after {
   content: "";
   position: absolute;
   inset: 4px;
@@ -4126,7 +3983,7 @@ ol.chat li {
 }
 
 /* Hover - subtle lift */
-.dimension-tags .tag:hover {
+.dimension-tags .dimension-chip:hover {
   transform: translateY(-2px) scale(1.03);
   box-shadow:
     inset 3px 3px 6px var(--bz-border-strong),
@@ -4139,7 +3996,7 @@ ol.chat li {
 }
 
 /* Active/pressed - pushed in 3D effect */
-.dimension-tags .tag:active {
+.dimension-tags .dimension-chip:active {
   transform: translateY(2px) scale(0.96);
   box-shadow:
     /* Inverted for pressed-in look */
@@ -4147,213 +4004,6 @@ ol.chat li {
     inset 4px 4px 10px var(--bz-scrim),
     inset 0 4px 8px var(--bz-scrim),
     0 1px 2px var(--bz-scrim-soft);
-}
-
-/* ─────────────────────────────────────────────────────────────────────────────
-   UNSELECTED STATE - Dark translucent rubber pad
-   ───────────────────────────────────────────────────────────────────────────── */
-.dimension-tags .tag.is-dark {
-  background-color: rgba(25, 25, 28, 0.6);
-  border: 1px solid rgba(60, 60, 65, 0.4);
-  color: rgba(255, 255, 255, 0.35);
-}
-
-.dimension-tags .tag.is-dark:hover {
-  background-color: rgba(40, 40, 45, 0.7);
-  border-color: rgba(80, 80, 85, 0.5);
-  color: rgba(255, 255, 255, 0.55);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   SELECTED STATES - Glowing translucent 3D pads
-   ═══════════════════════════════════════════════════════════════════════════ */
-
-/* Genre - Ableton Coral */
-.dimension-tags .tag.is-info {
-  background-color: rgba(255, 94, 98, 0.55);
-  border: 1px solid rgba(255, 150, 150, 0.5);
-  color: var(--bz-fg);
-  text-shadow:
-    0 1px 3px var(--bz-scrim-deep),
-    0 0 8px rgba(255, 94, 98, 0.5);
-  box-shadow:
-    /* 3D inner shading with color */
-    inset 3px 3px 8px rgba(255, 200, 200, 0.25),
-    inset -3px -3px 10px rgba(150, 30, 35, 0.5),
-    inset 0 2px 4px rgba(255, 220, 220, 0.15),
-    inset 0 -5px 10px rgba(120, 20, 25, 0.4),
-    /* Multi-layer glow */ 0 0 15px rgba(255, 94, 98, 0.6),
-    0 0 30px rgba(255, 94, 98, 0.4),
-    0 0 45px rgba(255, 94, 98, 0.25),
-    0 0 60px rgba(255, 94, 98, 0.15),
-    /* Drop shadow */ 0 4px 8px var(--bz-scrim);
-}
-
-.dimension-tags .tag.is-info:hover {
-  background-color: rgba(255, 94, 98, 0.65);
-  box-shadow:
-    inset 3px 3px 8px rgba(255, 210, 210, 0.3),
-    inset -3px -3px 10px rgba(150, 30, 35, 0.45),
-    inset 0 2px 4px rgba(255, 230, 230, 0.2),
-    inset 0 -5px 10px rgba(120, 20, 25, 0.35),
-    0 0 20px rgba(255, 94, 98, 0.7),
-    0 0 40px rgba(255, 94, 98, 0.5),
-    0 0 60px rgba(255, 94, 98, 0.3),
-    0 0 80px rgba(255, 94, 98, 0.15),
-    0 8px 16px var(--bz-scrim);
-}
-
-/* Mood - Ableton Gold */
-.dimension-tags .tag.is-warning {
-  background-color: rgba(255, 195, 0, 0.55);
-  border: 1px solid rgba(255, 220, 100, 0.5);
-  color: var(--bz-canvas);
-  text-shadow: 0 1px 2px var(--bz-fg-low);
-  box-shadow:
-    inset 3px 3px 8px rgba(255, 245, 180, 0.35),
-    inset -3px -3px 10px rgba(160, 120, 0, 0.5),
-    inset 0 2px 4px rgba(255, 250, 200, 0.2),
-    inset 0 -5px 10px rgba(130, 100, 0, 0.4),
-    0 0 15px rgba(255, 195, 0, 0.6),
-    0 0 30px rgba(255, 195, 0, 0.4),
-    0 0 45px rgba(255, 195, 0, 0.25),
-    0 0 60px rgba(255, 195, 0, 0.15),
-    0 4px 8px var(--bz-scrim);
-}
-
-.dimension-tags .tag.is-warning:hover {
-  background-color: rgba(255, 195, 0, 0.65);
-  box-shadow:
-    inset 3px 3px 8px rgba(255, 250, 200, 0.4),
-    inset -3px -3px 10px rgba(160, 120, 0, 0.45),
-    inset 0 2px 4px rgba(255, 255, 220, 0.25),
-    inset 0 -5px 10px rgba(130, 100, 0, 0.35),
-    0 0 20px rgba(255, 195, 0, 0.7),
-    0 0 40px rgba(255, 195, 0, 0.5),
-    0 0 60px rgba(255, 195, 0, 0.3),
-    0 0 80px rgba(255, 195, 0, 0.15),
-    0 8px 16px var(--bz-scrim);
-}
-
-/* Instruments - Ableton Cyan */
-.dimension-tags .tag.is-success {
-  background-color: rgba(0, 210, 211, 0.55);
-  border: 1px solid rgba(100, 240, 240, 0.5);
-  color: var(--bz-fg);
-  text-shadow:
-    0 1px 3px var(--bz-scrim-deep),
-    0 0 8px rgba(0, 210, 211, 0.5);
-  box-shadow:
-    inset 3px 3px 8px rgba(180, 255, 255, 0.25),
-    inset -3px -3px 10px rgba(0, 120, 125, 0.5),
-    inset 0 2px 4px rgba(200, 255, 255, 0.15),
-    inset 0 -5px 10px rgba(0, 100, 105, 0.4),
-    0 0 15px rgba(0, 210, 211, 0.6),
-    0 0 30px rgba(0, 210, 211, 0.4),
-    0 0 45px rgba(0, 210, 211, 0.25),
-    0 0 60px rgba(0, 210, 211, 0.15),
-    0 4px 8px var(--bz-scrim);
-}
-
-.dimension-tags .tag.is-success:hover {
-  background-color: rgba(0, 210, 211, 0.65);
-  box-shadow:
-    inset 3px 3px 8px rgba(200, 255, 255, 0.3),
-    inset -3px -3px 10px rgba(0, 120, 125, 0.45),
-    inset 0 2px 4px rgba(220, 255, 255, 0.2),
-    inset 0 -5px 10px rgba(0, 100, 105, 0.35),
-    0 0 20px rgba(0, 210, 211, 0.7),
-    0 0 40px rgba(0, 210, 211, 0.5),
-    0 0 60px rgba(0, 210, 211, 0.3),
-    0 0 80px rgba(0, 210, 211, 0.15),
-    0 8px 16px var(--bz-scrim);
-}
-
-/* Vocals - Ableton Pink */
-.dimension-tags .tag.is-link {
-  background-color: rgba(255, 100, 177, 0.55);
-  border: 1px solid rgba(255, 160, 210, 0.5);
-  color: var(--bz-fg);
-  text-shadow:
-    0 1px 3px var(--bz-scrim-deep),
-    0 0 8px rgba(255, 100, 177, 0.5);
-  box-shadow:
-    inset 3px 3px 8px rgba(255, 210, 235, 0.25),
-    inset -3px -3px 10px rgba(160, 40, 100, 0.5),
-    inset 0 2px 4px rgba(255, 225, 245, 0.15),
-    inset 0 -5px 10px rgba(130, 30, 80, 0.4),
-    0 0 15px rgba(255, 100, 177, 0.6),
-    0 0 30px rgba(255, 100, 177, 0.4),
-    0 0 45px rgba(255, 100, 177, 0.25),
-    0 0 60px rgba(255, 100, 177, 0.15),
-    0 4px 8px var(--bz-scrim);
-}
-
-.dimension-tags .tag.is-link:hover {
-  background-color: rgba(255, 100, 177, 0.65);
-  box-shadow:
-    inset 3px 3px 8px rgba(255, 225, 245, 0.3),
-    inset -3px -3px 10px rgba(160, 40, 100, 0.45),
-    inset 0 2px 4px rgba(255, 235, 250, 0.2),
-    inset 0 -5px 10px rgba(130, 30, 80, 0.35),
-    0 0 20px rgba(255, 100, 177, 0.7),
-    0 0 40px rgba(255, 100, 177, 0.5),
-    0 0 60px rgba(255, 100, 177, 0.3),
-    0 0 80px rgba(255, 100, 177, 0.15),
-    0 8px 16px var(--bz-scrim);
-}
-
-/* Production - Ableton Purple */
-.dimension-tags .tag.is-primary {
-  background-color: rgba(155, 89, 182, 0.55);
-  border: 1px solid rgba(195, 150, 215, 0.5);
-  color: var(--bz-fg);
-  text-shadow:
-    0 1px 3px var(--bz-scrim-deep),
-    0 0 8px rgba(155, 89, 182, 0.5);
-  box-shadow:
-    inset 3px 3px 8px rgba(220, 195, 235, 0.25),
-    inset -3px -3px 10px rgba(90, 45, 115, 0.5),
-    inset 0 2px 4px rgba(235, 215, 250, 0.15),
-    inset 0 -5px 10px rgba(70, 35, 95, 0.4),
-    0 0 15px rgba(155, 89, 182, 0.6),
-    0 0 30px rgba(155, 89, 182, 0.4),
-    0 0 45px rgba(155, 89, 182, 0.25),
-    0 0 60px rgba(155, 89, 182, 0.15),
-    0 4px 8px var(--bz-scrim);
-}
-
-.dimension-tags .tag.is-primary:hover {
-  background-color: rgba(155, 89, 182, 0.65);
-  box-shadow:
-    inset 3px 3px 8px rgba(230, 210, 245, 0.3),
-    inset -3px -3px 10px rgba(90, 45, 115, 0.45),
-    inset 0 2px 4px rgba(245, 225, 255, 0.2),
-    inset 0 -5px 10px rgba(70, 35, 95, 0.35),
-    0 0 20px rgba(155, 89, 182, 0.7),
-    0 0 40px rgba(155, 89, 182, 0.5),
-    0 0 60px rgba(155, 89, 182, 0.3),
-    0 0 80px rgba(155, 89, 182, 0.15),
-    0 8px 16px var(--bz-scrim);
-}
-
-/* Subtle glow pulse for selected pads */
-@keyframes pad-glow-pulse {
-  0%,
-  100% {
-    filter: brightness(1) saturate(1);
-  }
-  50% {
-    filter: brightness(1.08) saturate(1.1);
-  }
-}
-
-.dimension-tags .tag.is-info,
-.dimension-tags .tag.is-warning,
-.dimension-tags .tag.is-success,
-.dimension-tags .tag.is-link,
-.dimension-tags .tag.is-primary {
-  animation: pad-glow-pulse 2.5s ease-in-out infinite;
 }
 
 /* Parameters grid */
@@ -4453,56 +4103,15 @@ ol.chat li {
 }
 
 /* Small textarea and input overrides for music mode */
-.music-section .textarea.is-small {
-  font-size: 13px;
-  background: rgba(50, 50, 50, 0.4);
-  border: 1px solid var(--bz-border-strong);
-  color: var(--bz-fg);
-  resize: vertical;
-}
 
-.music-section .input.is-small {
-  font-size: 13px;
-  background: rgba(50, 50, 50, 0.4);
-  border: 1px solid var(--bz-border-strong);
-  color: var(--bz-fg);
-  padding-right: 80px; /* Space for the generate button */
-}
 
-.music-section .textarea.is-small::placeholder,
-.music-section .input.is-small::placeholder {
-  color: var(--bz-fg-faint) !important;
-}
 
-.music-section .label {
-  font-size: 12px !important;
-  margin-bottom: 4px !important;
-}
 
-.music-section .checkbox {
-  font-size: 12px;
-}
 
-.music-section .checkbox input {
-  margin-right: 4px;
-}
 
 /* Ghost button for expand/collapse */
-.button.is-ghost {
-  background: transparent;
-  border: none;
-  color: var(--bz-fg-mid);
-  padding: 0;
-}
 
-.button.is-ghost:hover {
-  color: var(--bz-fg);
-  background: transparent;
-}
 
-.button.is-ghost .material-symbols-outlined {
-  border: none;
-}
 
 /* ════════════════════════════════════════════════════════════════
    Milestone 6 — canvas-first grid for audio history.
@@ -4558,8 +4167,7 @@ ol.chat {
 .lyrics-gen-row { align-items: stretch; }
 .lyrics-gen-row .bz-field-input { min-width: 0; }
 .lyrics-gen-row .bz-btn { min-width: 104px; flex-shrink: 0; }
-.music-workspace select,
-.music-workspace select.select.is-small.is-dark {
+.music-workspace select {
   min-height: 38px;
   border: 1px solid var(--bz-border) !important;
   border-radius: var(--bz-r-sm);
@@ -4568,7 +4176,7 @@ ol.chat {
 }
 .structure-tags-help { margin-top: var(--bz-space-3) !important; gap: var(--bz-space-1); }
 .structure-tags-help .skill-chip,
-.dimension-tags .tag {
+.dimension-tags .dimension-chip {
   width: auto !important;
   min-width: 0 !important;
   min-height: 30px !important;
@@ -4588,16 +4196,16 @@ ol.chat {
 }
 .structure-tags-help .skill-chip::before,
 .structure-tags-help .skill-chip::after,
-.dimension-tags .tag::before,
-.dimension-tags .tag::after { display: none !important; }
+.dimension-tags .dimension-chip::before,
+.dimension-tags .dimension-chip::after { display: none !important; }
 .structure-tags-help .skill-chip:hover,
-.dimension-tags .tag:hover {
+.dimension-tags .dimension-chip:hover {
   border-color: var(--bz-border-strong) !important;
   background: var(--bz-raised) !important;
   color: var(--bz-fg) !important;
   transform: none !important;
 }
-.dimension-tags .tag:not(.is-dark) {
+.dimension-tags .dimension-chip[aria-pressed="true"] {
   border-color: var(--bz-purple-300) !important;
   background: var(--bz-purple-soft) !important;
   color: var(--bz-fg) !important;
@@ -4657,11 +4265,11 @@ input.music-toggle[type="checkbox"]:checked + label {
 /* The composer follows the writing order: concept, lyrics, sound, settings. */
 .music-mode-controls { grid-column: 1 / -1; margin: 0; gap: 8px; }
 .music-mode-controls [aria-pressed="true"] { background: var(--bz-accent-soft); border-color: var(--bz-accent); color: var(--bz-fg); }
-.music-workspace .field { margin-bottom: 20px; }
+.music-workspace .audio-field { margin-bottom: 20px; }
 .music-workspace .audio-field-label { display: block; margin-bottom: 12px; }
 .music-workspace .params-grid { gap: 20px; }
 .music-workspace .dimension-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-.music-workspace .dimension-tags .tag { height: auto !important; min-height: 34px !important; padding: 7px 12px !important; color: var(--bz-fg-mid) !important; }
+.music-workspace .dimension-tags .dimension-chip { height: auto !important; min-height: 34px !important; padding: 7px 12px !important; color: var(--bz-fg-mid) !important; }
 .music-workspace .lyrics-gen-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .music-workspace .lyrics-gen-row > input { flex: 1 1 200px; }
 .music-workspace .lyrics-gen-row > select { float: none !important; max-width: 100%; height: 42px !important; border: 1px solid var(--bz-border) !important; }
@@ -4686,7 +4294,8 @@ input.music-toggle[type="checkbox"]:checked + label {
 .music-workspace .params-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:20px !important; }
 .music-workspace .param-item { min-width:0; padding:16px; background:var(--bz-canvas); border:1px solid var(--bz-border); border-radius:var(--bz-r-sm); }
 .music-workspace .param-label { display:flex; align-items:center; gap:8px; color:var(--bz-fg-mid); }
-.music-workspace .param-value { color:var(--bz-fg); font-variant-numeric:tabular-nums; }
+/* A value keeps its unit as written (60s), inside a label set in capitals. */
+.music-workspace .param-value { color:var(--bz-fg); font-variant-numeric:tabular-nums; text-transform:none; }
 .music-workspace input[type=range] { width:100%; accent-color:var(--bz-accent); cursor:pointer; }
 .music-workspace textarea { min-height:220px; resize:vertical; line-height:1.6; background:var(--bz-canvas); }
 .music-workspace .music-section--palette { border-top:1px solid var(--bz-border); }
@@ -4716,8 +4325,8 @@ input.music-toggle[type="checkbox"]:checked + label {
 .music-workspace .music-section--settings > .params-grid:not(.advanced-params) .param-control { display:flex; justify-content:center; }
 .music-workspace :is(#audio-musicDuration,#audio-musicBPM) { appearance:auto; writing-mode:vertical-lr; direction:rtl; width:24px; height:112px; margin:0; }
 .music-workspace .select-control select { min-width:0; width:100%; }
-.music-workspace .music-section--lyrics > .field:last-child { flex:1; display:flex; flex-direction:column; }
-.music-workspace .music-section--lyrics > .field:last-child .control { flex:1; display:flex; }
+.music-workspace .music-section--lyrics > .audio-field:last-child { flex:1; display:flex; flex-direction:column; }
+.music-workspace .music-section--lyrics > .audio-field:last-child .audio-field__control { flex:1; display:flex; }
 .music-workspace #audio-musicLyrics { flex:1; width:100%; min-height:200px; }
 .music-workspace .music-section--lyrics hr { margin:16px 0; }
 .music-workspace .structure-tags-help { display:flex; gap:6px; flex-wrap:wrap; font-size:12px; }
@@ -4731,11 +4340,10 @@ input.music-toggle[type="checkbox"]:checked + label {
 </style>
 <style scoped>
 .models__activity--payouts:has(.music-workspace) { background:transparent; border:0; padding:0; }
-.models__activity--payouts > .columns { margin:0; }
-.models__activity--payouts > .columns > .column { padding:0; }
+
 /* History is its own section: a section's space above it, its title close to what it holds. */
 .audio-history-head { display:flex; justify-content:space-between; align-items:center; gap:var(--bz-space-4); flex-wrap:wrap; margin:var(--bz-space-6) 0 var(--bz-space-3); padding:0; }
 .audio-history-head h2 { margin:0; text-align:left; }
-.audio-history-head .buttons { display:flex; gap:var(--bz-space-2); margin:0; }
+.audio-history-head__actions { display:flex; align-items:center; gap:var(--bz-space-2); margin:0; }
 .music-duration-estimate { margin: 8px 0 0; color: var(--bz-text-muted); font-family: inherit; font-size: 12px; line-height: 1.5; text-align: left; }
 </style>
