@@ -1132,7 +1132,7 @@
                     <span class="media-option-content"><strong>{{ media.name }}</strong><span class="media-option-description">{{ media.description }}</span></span>
                     <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? 'Recommended' : 'Optional' : settings[media.key] ? 'On' : 'Off' }}</span>
                   </button>
-                  <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>download {{ media.category }}<span v-if="mediaSize(media.model)" class="media-download-size">{{ mediaSize(media.model) }}</span></button>
+                  <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>download {{ media.category }}<span v-if="mediaSize(media)" class="media-download-size">{{ mediaSize(media) }}</span></button>
                   <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="mediaRows(media)" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" :update-count="needFor(media.model).updateCount" :update-bytes="needFor(media.model).updateBytes" @update="downloadMedia(media, { update: true })" />
                 </div>
               </div>
@@ -2500,7 +2500,7 @@ import { companionTokenService } from "../../services/companionToken.service.js"
 import { storageService } from "../../services/storage.service.js";
 import { memoryService } from "../../services/memory.service.js";
 import { voicePipelineFor } from "../../utils/voicePipeline.js";
-import { downloadNeed, downloadSize, planRows, refusedPlan } from "../../utils/downloadPresentation.js";
+import { downloadCard, downloadNeed, planRows, refusedPlan } from "../../utils/downloadPresentation.js";
 import { i18n } from "../../i18n/index.js";
 import {
   getEip1193Provider,
@@ -2841,12 +2841,13 @@ export default {
     // Each media model's plan, or the server's answer to a download that did not fit: what its card says it takes.
     const modelPlans = reactive({});
     const needFor = (modelKey) => downloadNeed(modelPlans[modelKey]);
-    // What a media model's button says it takes: its plan's figure, as its card reads it. Nothing until the plan answers.
-    const mediaSize = (modelKey) => {
-      const need = needFor(modelKey);
-      const size = downloadSize(need.needBytes, i18n.number);
-      if (!size) return "";
-      return need.needKnown ? size : i18n.t("rcDownloads.totalAtLeast", { size });
+    // What a media model's button says it takes: its card's total, read by the card's own reading, so the two never
+    // differ by a rounding. Nothing until the plan answers.
+    const mediaSize = (media) => {
+      const need = needFor(media.model);
+      const card = downloadCard(mediaRows(media), { category: media.category, needBytes: need.needBytes, needKnown: need.needKnown, number: i18n.number });
+      if (!card.total) return "";
+      return card.totalKnown ? card.total : i18n.t("rcDownloads.totalAtLeast", { size: card.total });
     };
     // A media card's rows: what its plan still lists, with the sizes it pinned; one row of unknown size until it answers.
     const mediaRows = (media) => {

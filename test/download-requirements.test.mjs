@@ -146,6 +146,57 @@ test('a size is never shown as 0 MB, and the space sentence tells its two figure
   assert.equal(presentation.spaceSizes(2e9, 0, english), null);
   assert.equal(presentation.spaceSizes(null, 1e9, english), null);
   assert.equal(presentation.spaceSizes(2e9, null, english), null);
+  // Under 1 kB is nothing free too: "0.001 kB is free" says nothing a person can act on.
+  for (const crumbs of [1, 40, 999]) assert.equal(presentation.spaceSizes(2e9, crumbs, english), null, String(crumbs));
+  assert.deepEqual(presentation.spaceSizes(2e9, 1e3, english), { size: '2.0 GB', free: '1.0 kB' });
+});
+
+// A figure is rounded once, as it is shown: the decimal is chosen from the rounding the reader sees. 9.95 MB shows
+// as 10 MB, never "10.0 MB" because a decimal was chosen for the 9.9 that toFixed makes of it.
+test('a size at a rounding midpoint reads as the next whole figure, the same wherever it is shown', () => {
+  const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+  assert.equal(presentation.downloadSize(9.95e6, english), '10 MB');
+  assert.equal(presentation.downloadSize(9.95e3, english), '10 kB');
+  assert.equal(presentation.downloadSize(99.95e9, english), '100 GB');
+  assert.equal(presentation.downloadSize(9.94e6, english), '9.9 MB');
+  assert.equal(presentation.rowSizes([9.95e6], english).total, '10 MB');
+  assert.deepEqual(presentation.spaceSizes(9.95e6, 3e6, english), { size: '10 MB', free: '3.0 MB' });
+});
+
+// Every figure a card shows is read once, at the card's precision: the total's. "123.8 GB" above and "Needs 124 GB"
+// below, or "124 GB" on the button that opens the card, is the same download told two ways.
+test('every figure on a card for 120.4 GB and 3.4 GB reads 123.8 GB, and so does the button that quotes it', async () => {
+  const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+  const items = [{ name: 'model.gguf', label: 'Model', category: 'image', bytes: 120.4e9 },
+    { name: 'encoder.gguf', label: 'Encoder', category: 'image', bytes: 3.4e9 }];
+  const gigabytes = html => [...html.replace(/<!--.*?-->/g, '').matchAll(/(\d[\d.,]*)\s?GB/g)].map(found => found[1]);
+  const full = await render({ category: 'image', items, needBytes: 123.8e9, freeBytes: 100e9 });
+  assert.match(full, /Needs 123\.8 GB; 100\.0 GB is free/);
+  assert.deepEqual(gigabytes(full).filter(figure => figure !== '100.0').sort(), ['120.4', '123.8', '123.8', '3.4']);
+  // A row the plan could not size: the total is a lower bound, read the same way.
+  const unsized = [...items, { name: 'extra.bin', label: 'Extra', category: 'image' }];
+  const atLeast = await render({ category: 'image', items: unsized, needBytes: 123.8e9, needKnown: false, freeBytes: 100e9 });
+  assert.match(atLeast, /At least 123\.8 GB/);
+  assert.match(atLeast, /Needs at least 123\.8 GB; 100\.0 GB is free/);
+  // A need above the rows' sum is read at the card's precision too: 124.5 GB, never 125 GB beside 120.4 GB and 3.4 GB.
+  const above = await render({ category: 'image', items: unsized, needBytes: 124.5e9, needKnown: false, freeBytes: 100e9 });
+  assert.match(above, /At least 124\.5 GB/);
+  assert.doesNotMatch(full + atLeast + above, /\b12[45] GB/);
+  // The button that opens a card quotes the card's own reading.
+  const card = presentation.downloadCard(items, { category: 'image', needBytes: 123.8e9, number: english });
+  assert.equal(card.total, '123.8 GB');
+  assert.deepEqual(card.rows, ['120.4 GB', '3.4 GB']);
+  const roleplay = fs.readFileSync(new URL('../src/components/skills/RoleplayChat.vue', import.meta.url), 'utf8');
+  const mediaSize = roleplay.slice(roleplay.indexOf('const mediaSize'), roleplay.indexOf('const mediaRows'));
+  assert.match(mediaSize, /downloadCard\(mediaRows\(media\)/, 'Roleplay\'s download button reads its card');
+  assert.doesNotMatch(roleplay, /downloadSize\(/, 'no figure in Roleplay is read on its own');
+});
+
+// One byte free reads as nothing free, in words.
+test('a card with under 1 kB free says no space is free', async () => {
+  const crumbs = await render({ category: 'image', items: [{ name: 'model.gguf', label: 'Model', bytes: 2e9 }], freeBytes: 1 });
+  assert.match(crumbs, /Needs 2\.0 GB; no space is free on this computer/);
+  assert.doesNotMatch(crumbs, /0\.001 kB|0 kB/);
 });
 
 test('a download shows what it takes before it starts, counting a shared repository once', () => {

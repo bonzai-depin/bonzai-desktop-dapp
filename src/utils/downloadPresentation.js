@@ -141,33 +141,58 @@ const unitOf = value => units.find(([, scale]) => value >= scale) || units[units
 const placesOf = (unit, amount) => (unit === 'gigabyte' ? amount < 100 : amount < 10) ? 1 : 0;
 const unitText = (amount, unit, places, number) =>
   number(amount, { style: 'unit', unit, unitDisplay: 'short', minimumFractionDigits: places, maximumFractionDigits: places });
-// How a figure is read: its unit, its decimals (at least `least`), and its last decimal in bytes, 0.1 GB for 23.7 GB
-// and 1 GB for 250 GB. Its rounding is carried before the decimals are chosen: 99.96 GB reads "100 GB", never
-// "100.0 GB", 9.96 MB reads "10 MB", and 999.96 MB reads "1.0 GB", never "1,000 MB".
-function readingOf(value, least = 0) {
+// An amount rounded as Intl rounds it when it is shown, half away from zero on the decimal the reader sees: 9.95
+// rounds to 10.0 there, where toFixed, working on the binary value, gives 9.9. The decisions below take this rounding,
+// so a figure never reads "10.0 MB" because a decimal was chosen for 9.9.
+const roundingFormats = new Map();
+function rounded(amount, places) {
+  if (!roundingFormats.has(places)) {
+    roundingFormats.set(places, new Intl.NumberFormat('en', { useGrouping: false, minimumFractionDigits: places, maximumFractionDigits: places }));
+  }
+  return Number(roundingFormats.get(places).format(amount));
+}
+// How a figure is read: its unit, its decimals (at least `least`, and at least the card's own in the card's unit),
+// and its last decimal in bytes, 0.1 GB for 23.7 GB and 1 GB for 250 GB. Its rounding is carried before the decimals
+// are chosen: 99.96 GB reads "100 GB", never "100.0 GB", 9.95 MB reads "10 MB", and 999.96 MB reads "1.0 GB", never
+// "1,000 MB".
+function readingOf(value, least = 0, precision = null) {
   let index = units.findIndex(([, scale]) => value >= scale);
   if (index < 0) index = units.length - 1;
   for (;;) {
     const [unit, scale] = units[index];
-    const rounded = Number((value / scale).toFixed(Math.max(placesOf(unit, value / scale), least)));
-    if (rounded >= 1000 && index > 0) { index -= 1; continue; }
-    const places = Math.max(placesOf(unit, rounded), least);
+    const fewest = precision?.unit === unit ? Math.max(least, precision.places) : least;
+    const shown = rounded(value / scale, Math.max(placesOf(unit, value / scale), fewest));
+    if (shown >= 1000 && index > 0) { index -= 1; continue; }
+    const places = Math.max(placesOf(unit, shown), fewest);
     return { unit, scale, places, step: scale / 10 ** places };
   }
 }
-function byteText(value, extra, number) {
-  const { unit, scale, places: read } = readingOf(value);
+function byteText(value, extra, number, precision = null) {
+  const { unit, scale, places: read } = readingOf(value, 0, precision);
   const amount = value / scale;
   let places = read + extra;
-  while (places < 3 && value > 0 && Number(amount.toFixed(places)) === 0) places += 1;
+  while (places < 3 && value > 0 && rounded(amount, places) === 0) places += 1;
   return unitText(amount, unit, places, number);
 }
 
-/** A download's size. Empty when there is nothing to say: no size is ever shown as "0 MB". */
-export function downloadSize(bytes, number = formatNumber) {
+const byteCounts = sizes => sizes.map(value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
+// How a card's total is read, which its rows and every other figure on it follow. The total's own rounding can carry
+// it into the next unit or decimal (99.97 GB reads 100 GB): readingOf reads it there. While a row in the total's unit
+// shows under 10 of it, the total keeps one decimal (see rowSizes).
+function totalReading(bytes) {
+  const sum = bytes.reduce((total, value) => total + value, 0);
+  const read = readingOf(sum);
+  return read.places === 0 && bytes.some(value => value >= read.scale && rounded(value / read.scale, 1) < 10) ? readingOf(sum, 1) : read;
+}
+
+/**
+ * A download's size. Empty when there is nothing to say: no size is ever shown as "0 MB". `precision` is the card's
+ * own (downloadCard's `precision`): a figure on a card in the card's unit keeps at least the card's decimals.
+ */
+export function downloadSize(bytes, number = formatNumber, precision = null) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value <= 0) return '';
-  return byteText(value, 0, number);
+  return byteText(value, 0, number, precision);
 }
 
 /**
@@ -181,13 +206,11 @@ export function downloadSize(bytes, number = formatNumber) {
  * `sizes` are byte counts, a row without one null; its text is then empty. The total is empty when nothing is sized.
  */
 export function rowSizes(sizes = [], number = formatNumber) {
-  const bytes = sizes.map(value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
+  const bytes = byteCounts(sizes);
   const sum = bytes.reduce((total, value) => total + value, 0);
   if (!(sum > 0)) return { total: '', rows: bytes.map(() => '') };
-  // The total's own rounding can carry it into the next unit or decimal (99.97 GB reads 100 GB): readingOf reads it there.
-  let read = readingOf(sum);
-  if (read.places === 0 && bytes.some(value => value >= read.scale && value / read.scale < 10)) read = readingOf(sum, 1);
-  const units = Math.round(sum / read.step);
+  const read = totalReading(bytes);
+  const units = rounded(sum / read.step, 0);
   const inUnit = value => value >= read.scale;
   const small = bytes.reduce((total, value) => total + (inUnit(value) ? 0 : value), 0);
   const shares = bytes.flatMap((value, index) => inUnit(value)
@@ -213,17 +236,38 @@ export function rowSizes(sizes = [], number = formatNumber) {
 }
 
 /**
- * The two figures of "Needs N; M is free", each in its own unit and by the card's rule, with more decimals while they
- * would read the same, so the screen never says "Needs 68 GB; 68 GB is free". Null when either is unknown, and when
- * nothing is free: that is said in words, never as "0 kB".
+ * A download card's rows and figures, as DownloadRequirement shows them, for the card and for anything that quotes
+ * it (a button that says what the download takes): one reading, so the card never says 123.8 GB where its button or
+ * its space line says 124 GB. `items` are the plan's rows; a row without a pinned size makes the total a lower bound,
+ * and a card without rows (a refusal carries only totals) shows the plan's need.
  */
-export function spaceSizes(needBytes, freeBytes, number = formatNumber) {
+export function downloadCard(items = [], { category = 'resources', needBytes = 0, needKnown = true, number = formatNumber } = {}) {
+  const need = Number(needBytes) > 0 ? Number(needBytes) : 0;
+  const entries = sizedRows(downloadItems(items, category), need, needKnown);
+  const figures = rowSizes(entries.map(row => row.bytes), number);
+  const rowBytes = entries.reduce((sum, row) => sum + (row.bytes || 0), 0);
+  const read = rowBytes > 0 ? totalReading(byteCounts(entries.map(row => row.bytes))) : null;
+  // The card's unit and decimals: every figure on it in that unit keeps at least those decimals.
+  const precision = read && { unit: read.unit, places: read.places };
+  const rowsKnown = entries.every(row => row.bytes);
+  const totalBytes = entries.length ? (rowsKnown ? rowBytes : Math.max(rowBytes, need)) : need;
+  const total = totalBytes <= 0 ? '' : totalBytes === rowBytes && entries.length ? figures.total : downloadSize(totalBytes, number, precision);
+  return { entries, rows: figures.rows, precision, rowBytes, totalBytes, totalKnown: entries.length ? rowsKnown : needKnown, total };
+}
+
+/**
+ * The two figures of "Needs N; M is free", each in its own unit and by the card's rule (at the card's `precision`
+ * when it has one), with more decimals while they would read the same, so the screen never says "Needs 68 GB; 68 GB
+ * is free". Null when either is unknown, and when nothing is free, under 1 kB counting as nothing: that is said in
+ * words, never as "0 kB" or "0.001 kB".
+ */
+export function spaceSizes(needBytes, freeBytes, number = formatNumber, precision = null) {
   const need = needBytes == null ? NaN : Number(needBytes);
   const free = freeBytes == null ? NaN : Number(freeBytes);
-  if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free <= 0) return null;
+  if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free < 1e3) return null;
   let extra = 0;
-  while (extra < 2 && byteText(need, extra, number) === byteText(free, extra, number)) extra += 1;
-  return { size: byteText(need, extra, number), free: byteText(free, extra, number) };
+  while (extra < 2 && byteText(need, extra, number, precision) === byteText(free, extra, number, precision)) extra += 1;
+  return { size: byteText(need, extra, number, precision), free: byteText(free, extra, number, precision) };
 }
 
 /**
