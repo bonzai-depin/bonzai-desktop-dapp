@@ -1,4 +1,5 @@
 import { downloadPart } from './downloadParts.js';
+import { listAllLLMs } from '../skills/flagship.js';
 
 /** Lowercase display labels; never mutate case-sensitive download URLs. */
 export const downloadName = value => String(value ?? '').trim().toLowerCase();
@@ -20,10 +21,19 @@ export function downloadCategory(value = {}, fallback = 'resources') {
   return fallback !== 'resources' && key !== fallback ? downloadCategory({ category: fallback }) : 'resources';
 }
 
+// The published size of each language model, by its file name: a team card names the models it lacks without sizes.
+let publishedSizes = null;
+function publishedSize(name) {
+  publishedSizes ??= new Map(listAllLLMs().filter(model => Number(model.filesizeBytes) > 0)
+    .map(model => [downloadName(model.filename), Number(model.filesizeBytes)]));
+  return publishedSizes.get(name) ?? null;
+}
+
 /**
  * The rows of a Download Required card. Each row is a part (downloadParts.js) with the bytes the plan pinned for it;
- * rows that are the same part of the same kind become one row with their bytes added. A row without a pinned size
- * keeps `bytes` null: the card says the size is not known rather than guessing it.
+ * rows that are the same part of the same kind become one row with their bytes added. A language model is a model of
+ * its own: it keeps its own row, at its published size when its caller gave none. Any other row without a pinned
+ * size keeps `bytes` null: the card says the size is not known rather than guessing it.
  */
 export function downloadItems(items = [], fallback = 'resources') {
   const files = new Set();
@@ -38,8 +48,9 @@ export function downloadItems(items = [], fallback = 'resources') {
     const known = value.part ? { part: value.part } : downloadPart(name);
     const category = known.category || downloadCategory(value, fallback);
     const part = known.part;
-    const bytes = pinnedBytes(value);
-    const id = value.label ? `label:${value.label}` : `${part}:${part === 'model' ? category : ''}`;
+    const language = part === 'model' && category === 'language' && name;
+    const bytes = pinnedBytes(value) ?? (language ? publishedSize(name) : null);
+    const id = value.label ? `label:${value.label}` : language ? `model:language:${name}` : `${part}:${part === 'model' ? category : ''}`;
     const row = rows.get(id);
     if (!row) rows.set(id, { category, part, label: value.label || '', names: name ? [name] : [], count: 1, bytes });
     else {
@@ -49,6 +60,17 @@ export function downloadItems(items = [], fallback = 'resources') {
     }
   }
   return [...rows.values()];
+}
+
+/**
+ * The card's rows with the one row its caller left unsized given what the total says is left: a card that lists the
+ * kind of download only ("Language model") and passes the published total. Never more than one, never a guess.
+ */
+export function sizedRows(rows = [], needBytes = 0, needKnown = true) {
+  const unsized = rows.filter(row => row.bytes == null);
+  const known = rows.reduce((sum, row) => sum + (row.bytes || 0), 0);
+  if (unsized.length !== 1 || !needKnown || !(needBytes > known)) return rows;
+  return rows.map(row => row === unsized[0] ? { ...row, bytes: needBytes - known } : row);
 }
 
 /** The rows a /pipelines/plan answer still lists: each missing repository and file, with the bytes it pinned. */
@@ -106,35 +128,36 @@ export function downloadTasks(tasks = [], items = [], fallback = 'resources') {
 const formatNumber = (value, options) => new Intl.NumberFormat(undefined, options).format(value);
 const units = [['gigabyte', 1e9], ['megabyte', 1e6], ['kilobyte', 1e3]];
 const unitOf = value => units.find(([, scale]) => value >= scale) || units[units.length - 1];
-// A figure in its own unit with up to `digits` decimals, and more when a size above nothing would read as 0.
-function byteText(value, digits, number) {
+// One rule for every figure on a card, so its rows add up to its total as read: one decimal under 100 GB (11.8 GB,
+// 23.7 GB), none above; megabytes and kilobytes keep one only under 10. `extra` decimals tell two figures apart, and
+// a size above nothing never reads as 0.
+function byteText(value, extra, number) {
   const [unit, scale] = unitOf(value);
-  const text = places => number(value / scale, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: places });
-  let places = digits;
-  while (places < 3 && value > 0 && Number(value / scale).toFixed(places) * 1 === 0) places += 1;
-  return text(places);
+  const amount = value / scale;
+  let places = (unit === 'gigabyte' ? amount < 100 : amount < 10) ? 1 : 0;
+  places += extra;
+  while (places < 3 && value > 0 && Number(amount.toFixed(places)) === 0) places += 1;
+  return number(amount, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: places });
 }
 
 /** A download's size. Empty when there is nothing to say: no size is ever shown as "0 MB". */
 export function downloadSize(bytes, number = formatNumber) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value <= 0) return '';
-  const [, scale] = unitOf(value);
-  return byteText(value, value / scale >= 10 ? 0 : 1, number);
+  return byteText(value, 0, number);
 }
 
 /**
- * The two figures of "Needs N; M is free", each in its own unit and told apart: one decimal under 100 GB, and as many
- * more as it takes when they would otherwise read the same, so the screen never says "Needs 68 GB; 68 GB is free".
- * Null when either is unknown.
+ * The two figures of "Needs N; M is free", each in its own unit and by the card's rule, with more decimals while they
+ * would read the same, so the screen never says "Needs 68 GB; 68 GB is free". Null when either is unknown.
  */
 export function spaceSizes(needBytes, freeBytes, number = formatNumber) {
   const need = needBytes == null ? NaN : Number(needBytes);
   const free = freeBytes == null ? NaN : Number(freeBytes);
   if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free < 0) return null;
-  let digits = Math.max(need, free) < 100e9 ? 1 : 0;
-  while (digits < 3 && byteText(need, digits, number) === byteText(free, digits, number)) digits += 1;
-  return { size: byteText(need, digits, number), free: byteText(free, digits, number) };
+  let extra = 0;
+  while (extra < 2 && byteText(need, extra, number) === byteText(free, extra, number)) extra += 1;
+  return { size: byteText(need, extra, number), free: byteText(free, extra, number) };
 }
 
 /**

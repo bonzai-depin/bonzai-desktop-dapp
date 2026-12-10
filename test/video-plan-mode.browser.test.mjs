@@ -66,7 +66,7 @@ test('Video asks for the image adapter only when it starts from an image', { ski
 
     await set('videoModel', 'fast');
     await set('mode', 'i2v');
-    await page.waitForFunction(() => document.querySelector('.bz-download-requirement__total')?.textContent.trim() === '68 GB');
+    await page.waitForFunction(() => document.querySelector('.bz-download-requirement__total')?.textContent.trim() === '67.9 GB');
     assert.deepEqual(await rows(), ['Supporting files', 'Video model', 'Adapter'], 'From Image lists the adapter it applies');
     assert.equal(planned.at(-1), 'video_fast');
 

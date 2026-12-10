@@ -39,7 +39,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useI18n } from '../i18n/index.js';
-import { downloadItems, downloadTasks, downloadPercent, downloadSize, spaceSizes } from '../utils/downloadPresentation.js';
+import { downloadItems, downloadTasks, downloadPercent, downloadSize, sizedRows, spaceSizes } from '../utils/downloadPresentation.js';
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -65,7 +65,8 @@ const props = defineProps({
 defineEmits(['download', 'cancel']);
 const { t, number } = useI18n();
 const heading = computed(() => props.title || t(props.active ? 'create.downloading' : 'create.downloadRequired'));
-const entries = computed(() => downloadItems(props.items, props.category));
+// A row its caller left unsized takes what the published total says is left of it.
+const entries = computed(() => sizedRows(downloadItems(props.items, props.category), props.needBytes, props.needKnown));
 const taskEntries = computed(() => downloadTasks(props.tasks, props.items, props.category));
 const taskStatusLabels = computed(() => ({ downloading: t('rcDownloads.downloading'), completed: t('rcDownloads.completed'), failed: t('rcDownloads.failed') }));
 // A row names its part, never a file or repository: those are model identifiers.

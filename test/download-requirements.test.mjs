@@ -160,7 +160,7 @@ test('a download shows what it takes before it starts, counting a shared reposit
   assert.deepEqual(presentation.downloadNeed({ ok: false, error: 'insufficient_space', download_bytes: 68e9, download_bytes_known: true, free_bytes: 40e9 }),
     { needBytes: 68e9, needKnown: true, freeBytes: 40e9 });
   const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
-  assert.equal(presentation.downloadSize(67_913_297_628, english), '68 GB');
+  assert.equal(presentation.downloadSize(67_913_297_628, english), '67.9 GB');
   assert.equal(presentation.downloadSize(2_504_012, english), '2.5 MB');
   assert.equal(presentation.downloadSize(NaN, english), '');
   for (const [locale, messages] of Object.entries(rcDownloadMessages)) {
@@ -217,4 +217,42 @@ test("a missing model's rows carry their pinned sizes, and a pipeline without a 
   assert.deepEqual(presentation.requirementNeed([lyrics, music], { music: detail }), { needBytes: 8e9 + lyrics.filesizeBytes, needKnown: true, freeBytes: 80e9 });
   // Several files under one published figure: no row claims the whole of it.
   assert.deepEqual(presentation.requirementRows({ type: 'llm', filename: ['a.gguf', 'b.gguf'], filesizeBytes: 9e9 }, {}).map(row => row.bytes), [null, null]);
+});
+
+// The team cards name the language models a team lacks and pass their published total. They once read "Size not
+// known" beside "At least 9.1 GB" for sizes the catalog knows, and several models merged into one row.
+test("a team card's language models each have their own row at their published size", async () => {
+  const { listAllLLMs } = await import('../src/skills/flagship.js');
+  const [first, second] = listAllLLMs().filter(model => !model.draft && Number(model.filesizeBytes) > 1e9).slice(0, 2);
+  const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+  const size = bytes => presentation.downloadSize(bytes, english);
+  const metas = html => [...html.matchAll(/__meta">([^<]*)</g)].map(match => match[1]);
+  const total = html => html.match(/__total[^>]*>([^<]*)</)?.[1];
+  const both = first.filesizeBytes + second.filesizeBytes;
+  // Goal Room: one item per model by its file, the published total beside them.
+  const room = await render({ category: 'language', items: [{ name: first.filename }, { name: second.filename }], needBytes: both, needKnown: true });
+  assert.deepEqual(metas(room), [size(first.filesizeBytes), size(second.filesizeBytes)], 'two models became one row, or lost their size');
+  assert.equal(total(room), size(both));
+  assert.doesNotMatch(room, /Size not known|At least/);
+  // The reader's state: one model by its file.
+  const reader = await render({ category: 'language', items: [{ name: first.filename }], needBytes: first.filesizeBytes, needKnown: true });
+  assert.deepEqual(metas(reader), [size(first.filesizeBytes)]);
+  assert.doesNotMatch(reader, /Size not known|At least/);
+  // The dashboard: the kind of download only, and the published total.
+  const dashboard = await render({ category: 'language', items: [{ category: 'language' }], needBytes: both, needKnown: true });
+  assert.deepEqual(metas(dashboard), [size(both)]);
+  assert.doesNotMatch(dashboard, /Size not known|At least/);
+  // A total that is a lower bound sizes nothing it does not know.
+  const unknown = await render({ category: 'language', items: [{ category: 'language' }], needBytes: both, needKnown: false });
+  assert.match(unknown, /Size not known/);
+  // Parts of one pipeline still share a row; a language model's file is never merged with another's.
+  assert.equal(presentation.downloadItems([{ name: 'wan2.2_high_q5.gguf', bytes: 1 }, { name: 'wan2.2_low_q5.gguf', bytes: 2 }], 'video').length, 1);
+});
+
+// Every figure on a card follows one rule, so its rows add up to its total as read.
+test("a card's rows add up to its total as they read", async () => {
+  const html = await render({ category: 'image', items: [
+    { name: 'qwen-image-2.1-q4_k_m.gguf', bytes: 11.8e9 }, { name: 'qwen/qwen-image-2.1', bytes: 11.8e9 }, { name: 'qwen-image-2.1-lora.safetensors', bytes: 80e6 }] });
+  assert.deepEqual([...html.matchAll(/__meta">([^<]*)</g)].map(match => match[1]), ['11.8 GB', '11.8 GB', '80 MB']);
+  assert.equal(html.match(/__total[^>]*>([^<]*)</)?.[1], '23.7 GB');
 });
