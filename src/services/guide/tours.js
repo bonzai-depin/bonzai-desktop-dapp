@@ -47,12 +47,15 @@ export const APP_TOURS = Object.freeze({
       { target: "image-history", key: "history" },
     ],
   },
-  // GenerativeAudio.vue. The prompt step shows in Text to Speech and Voice Clone, the music step in Music.
+  // GenerativeAudio.vue. The prompt step shows in Text to Speech and Voice Clone; Music shows its lyrics, its sound
+  // and its generate bar as three steps, each short enough to be lit whole beside the card in a 900-pixel window.
   audio: {
     steps: [
       { target: "audio-modes", key: "purpose" },
       { target: "audio-prompt", key: "prompt" },
-      { target: "audio-music", key: "music" },
+      { target: "audio-lyrics", key: "lyrics" },
+      { target: "audio-sound", key: "sound" },
+      { target: "audio-generate", key: "generate" },
       { target: "audio-history", key: "history" },
     ],
   },

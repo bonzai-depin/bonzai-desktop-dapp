@@ -74,12 +74,16 @@
         </p>
   <AccessRequirements v-if="!remoteMedia" ref="accessRef" level="LVL2" @access-changed="onAccessChanged" />
 
-        <DownloadRequirement v-if="mode === 'music' && !lyricsModelReady"
-          category="text" :items="[{ category: 'text' }]" :need-bytes="lyricsModelReady ? 0 : lyricsBytes"
-          :active="lyricsDownloading" :progress="lyricsDownloadProgress"
-          :error="lyricsDownloadError" :title="$t('audioScreen.lyricsWriter')" @download="downloadLyricsModel" />
+        <DownloadRequirement v-if="mode === 'music' && musicNeed.show"
+          category="audio" :items="musicNeed.items" :tasks="musicNeed.tasks"
+          :active="musicNeed.active" :progress="musicNeed.progress"
+          cancellable :cancelling="isCancellingDownloads" @cancel="cancelMusicDownloads"
+          :need-bytes="musicNeed.bytes" :need-known="musicNeed.known" :free-bytes="readiness.freeBytes"
+          :disabled="readiness.authRequired" :disabled-reason="$t('rcDownloads.authRequired')"
+          :error="readiness.authRequired ? $t('rcDownloads.authRequired') : musicNeed.failed ? (lyricsDownloadError || $t('rcDownloads.downloadFailed')) : ''"
+          @download="downloadMusicNeeds" />
         <!-- MUSIC MODE INPUTS -->
-        <div v-if="mode === 'music'" class="music-workspace" data-tour="audio-music">
+        <div v-if="mode === 'music'" class="music-workspace">
           <div class="audio-control-row music-mode-controls">
             <button type="button" class="bz-btn bz-btn--ghost" :aria-pressed="!musicAdvanced" @click="musicAdvanced = false">{{ $t('rcWorkflows.simple') }}</button>
             <button type="button" class="bz-btn bz-btn--ghost" :aria-pressed="musicAdvanced" @click="musicAdvanced = true">{{ $t('rcWorkflows.advanced') }}</button>
@@ -87,7 +91,7 @@
           <!-- ═══════════════════════════════════════════════════════════
                SECTION 1: LYRICS GENERATION
                ═══════════════════════════════════════════════════════════ -->
-          <div class="music-section music-section--lyrics">
+          <div class="music-section music-section--lyrics" data-tour="audio-lyrics">
             <!-- Lyrics Theme Input (for LLM generation) -->
             <div class="audio-field">
               <label
@@ -226,7 +230,7 @@
           <!-- ═══════════════════════════════════════════════════════════
                SECTION 3: INFERENCE PARAMETERS
                ═══════════════════════════════════════════════════════════ -->
-          <div class="music-section music-section--settings">
+          <div class="music-section music-section--settings" data-tour="audio-sound">
             <label
               class="audio-field-label fira-sans-condensed-black-italic"
             >
@@ -540,6 +544,7 @@
 
           <!-- Generate controls -->
           <div
+            data-tour="audio-generate"
             class="music-generate-bar generate-row"
           >
             <input
@@ -610,7 +615,7 @@
         </div>
 
         <DownloadRequirement category="audio"
-          v-if="!remoteMedia && ((showUpdateCTA && readiness.currentMode === mode) || downloads.active)"
+          v-if="mode !== 'music' && !remoteMedia && ((showUpdateCTA && readiness.currentMode === mode) || downloads.active)"
           :items="[...readiness.repoDetails, ...readiness.ggufNames]"
           :active="downloads.active"
           cancellable
@@ -1691,12 +1696,16 @@ export default {
     // events so the readiness flag flips automatically once the user pulls
     // the file via the skill downloader.
     const lyricsModelReady = ref(false);
+    const lyricsChecked = ref(false);
+    const lyricsCancelled = ref(false);
     const lyricsDownloading = ref(false);
     const lyricsDownloadProgress = ref(0);
     const lyricsDownloadError = ref('');
     const downloadLyricsModel = async () => {
       if (lyricsDownloading.value) return;
       lyricsDownloading.value = true;
+      lyricsCancelled.value = false;
+      lyricsDownloadProgress.value = 0;
       lyricsDownloadError.value = '';
       try {
         if (!window.electronAPI?.downloadModel) throw new Error('Model downloads require the desktop app.');
@@ -1704,14 +1713,15 @@ export default {
         if (result?.error) throw new Error(result.error);
         await checkLyricsModel();
         if (!lyricsModelReady.value) throw new Error('Download did not complete. Please retry.');
-      } catch (error) { lyricsDownloadError.value = error.message; }
-      finally { lyricsDownloading.value = false; }
+      } catch (error) { if (!lyricsCancelled.value) lyricsDownloadError.value = error.message; }
+      finally { lyricsDownloading.value = false; lyricsCancelled.value = false; }
     };
     const checkLyricsModel = async () => {
       try {
         const result = await window.electronAPI?.checkModel?.(LYRICS_LLM.filename);
         lyricsModelReady.value = result === true || result?.exists === true;
       } catch { lyricsModelReady.value = false; }
+      finally { lyricsChecked.value = true; }
     };
     checkLyricsModel();
     const unsubscribeLyricsDownload = window.electronAPI?.onDownloadProgress?.((_e, data) => {
@@ -2960,6 +2970,51 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         });
     });
 
+    // Music needs the lyrics writer (one model file) and the music pipeline's files. One Download Required card
+    // lists what is missing of both, with one Download that fetches it all and one Cancel that stops it all.
+    const musicPipelineMissing = computed(() => showUpdateCTA.value && readiness.currentMode === 'music');
+    const musicNeed = computed(() => {
+      const pipeline = musicPipelineMissing.value, lyrics = lyricsChecked.value && !lyricsModelReady.value;
+      const pipelineActive = downloads.active, lyricsActive = lyricsDownloading.value;
+      const pipelineBytes = pipeline || pipelineActive ? Number(readiness.needBytes) || 0 : 0;
+      const lyricsShare = lyrics || lyricsActive ? lyricsBytes : 0;
+      // The main process reports a model file's progress as a fraction; the pipeline's is a percentage.
+      const lyricsPercent = Math.round((Number(lyricsDownloadProgress.value) || 0) * 100);
+      const pipelinePercent = Number(downloads.total_progress || downloads.progress || 0);
+      const running = [pipelineActive && [pipelineBytes, pipelinePercent], lyricsActive && [lyricsShare, lyricsPercent]].filter(Boolean);
+      const weight = running.reduce((sum, [bytes]) => sum + bytes, 0);
+      const progress = !running.length ? 0 : weight > 0
+        ? running.reduce((sum, [bytes, percent]) => sum + bytes * percent, 0) / weight
+        : running.reduce((sum, [, percent]) => sum + percent, 0) / running.length;
+      return {
+        show: pipeline || lyrics || pipelineActive || lyricsActive,
+        active: pipelineActive || lyricsActive,
+        items: [...(pipeline || pipelineActive ? [...readiness.repoDetails, ...readiness.ggufNames] : []), ...(lyrics || lyricsActive ? [{ category: 'text', size: downloadSize(lyricsBytes, number) }] : [])],
+        tasks: [...(pipelineActive ? downloadTaskList.value : []), ...(lyricsActive ? [{ category: 'text', progress: lyricsPercent, status: 'downloading' }] : [])],
+        progress,
+        bytes: (pipeline ? pipelineBytes : 0) + (lyrics ? lyricsShare : 0),
+        known: !pipeline || readiness.needKnown,
+        failed: downloads.status === 'failed' || Boolean(lyricsDownloadError.value),
+      };
+    });
+    const downloadMusicNeeds = async () => {
+      const work = [];
+      if (musicPipelineMissing.value && !downloads.active) work.push(prefetchForMode());
+      if (!lyricsModelReady.value && !lyricsDownloading.value) work.push(downloadLyricsModel());
+      await Promise.allSettled(work);
+    };
+    const cancelMusicDownloads = async () => {
+      if (isCancellingDownloads.value) return;
+      if (lyricsDownloading.value) {
+        lyricsCancelled.value = true;
+        isCancellingDownloads.value = true;
+        try { await cancelLocalDownloads({ filenames: [LYRICS_LLM.filename] }); }
+        catch (error) { lyricsCancelled.value = false; lyricsDownloadError.value = error.message; }
+        finally { isCancellingDownloads.value = false; }
+      }
+      if (downloads.active) await cancelCurrentPipeline();
+    };
+
     // ------------ lifecycle ----------------
     // Merge only roleplay rows so an active generation keeps its live state.
     const refreshRoleplayHistory = async () => {
@@ -3122,7 +3177,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
       submitWhy,
       trackTip,
       generateLyrics,
-      lyricsModelReady, lyricsBytes, lyricsDownloading, lyricsDownloadProgress, lyricsDownloadError, downloadLyricsModel,
+      lyricsModelReady, lyricsBytes, lyricsDownloading, lyricsDownloadProgress, lyricsDownloadError, downloadLyricsModel, musicNeed, downloadMusicNeeds, cancelMusicDownloads,
       generateMusic,
       restoreFromHistory,
       openInspector,

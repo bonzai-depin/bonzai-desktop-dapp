@@ -11,7 +11,6 @@ const rows = {
   voiceMale: ['Male', '男声', '남성', '男性', 'Masculina', 'Masculine', 'Мужской'],
   remoteNote: ['Remote speech: your text is sent to OpenRouter.', '远程语音：你的文本会发送到 OpenRouter。', '원격 음성: 텍스트가 OpenRouter로 전송됩니다.', 'リモート音声：テキストは OpenRouter に送られます。', 'Voz remota: tu texto se envía a OpenRouter.', 'Voix distante : votre texte est envoyé à OpenRouter.', 'Удалённая озвучка: текст отправляется в OpenRouter.'],
   // Lyrics
-  lyricsWriter: ['Lyrics writer', '歌词写作模型', '가사 작성기', '作詞モデル', 'Escritor de letras', 'Parolier', 'Автор текстов'],
   lyricsTip: ['Drafts lyrics for this concept with a language model on this device.', '用此设备上的语言模型为这个概念起草歌词。', '이 기기의 언어 모델로 이 콘셉트의 가사 초안을 씁니다.', 'このデバイスの言語モデルで、このコンセプトの歌詞を下書きします。', 'Escribe un borrador de letra para este concepto con un modelo de lenguaje de este dispositivo.', 'Rédige des paroles pour ce concept avec un modèle de langage de cet appareil.', 'Пишет черновик текста песни по этой идее языковой моделью на этом устройстве.'],
   lyricsWhyDownload: ['Download the lyrics writer above first.', '请先下载上方的歌词写作模型。', '먼저 위의 가사 작성기를 내려받으세요.', '先に上の作詞モデルをダウンロードしてください。', 'Descarga primero el escritor de letras de arriba.', 'Téléchargez d’abord le parolier ci-dessus.', 'Сначала скачайте автора текстов выше.'],
   lyricsWhyTheme: ['Enter a song concept first.', '请先输入歌曲概念。', '먼저 노래 콘셉트를 입력하세요.', '先に曲のコンセプトを入力してください。', 'Escribe primero la idea de la canción.', 'Saisissez d’abord l’idée du morceau.', 'Сначала введите идею песни.'],
