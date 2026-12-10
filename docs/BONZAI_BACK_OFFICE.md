@@ -413,8 +413,9 @@ La recette SQLite isolée parcourt OI → diagnostic → achats → devis/PDF �
 
 ## Grants team and supervised portal browser
 
-Company automation now requires a one-time workspace license; a wallet, stake, NFT or subscription is not required when paying by card. Existing records remain readable/exportable while locked, and isolated business rehearsals remain available. See [workspace activation](WORKSPACE_ACCESS.md) for the temporary 1 USDC / USD 1 test price and payment configuration. Optional
-hired onchain workers and third-party service charges remain separate.
+Company automation is free: no workspace licence, payment, wallet, stake, NFT or subscription opens it (see
+[workspace access](WORKSPACE_ACCESS.md)). Optional hired onchain workers and third-party service charges remain
+separate, each approved on its own.
 
 The `government_grants` template is available through company templates and brief
 classification (including CEE, EDF primes and subventions). It installs grants,

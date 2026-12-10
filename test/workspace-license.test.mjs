@@ -1,23 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync} from 'node:crypto';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
-import {signLicense,verifyLicense,PRODUCT} from '../src/main/workspace/license.js';
 const require=createRequire(import.meta.url);
-const {privateKey,publicKey}=generateKeyPairSync('ed25519');
-
-// The retired checkout authority (scripts/workspace/checkout.mjs) still signs receipts; a forged or foreign one is
-// never accepted as its own.
-test('a checkout receipt verifies only for its own workspace, untampered and not a test',()=>{
- const payload={product:PRODUCT,workspaceId:'00000000-0000-4000-8000-000000000001',purchaseId:'paid-1',issuedAt:Date.now(),perpetual:true};const receipt=signLicense(payload,privateKey);
- assert.ok(verifyLicense(receipt,publicKey,payload.workspaceId));
- assert.equal(verifyLicense(receipt,publicKey,'other'),null);assert.equal(verifyLicense({...receipt,body:receipt.body+'a'},publicKey,payload.workspaceId),null);
- assert.equal(verifyLicense(signLicense({...payload,test:true},privateKey),publicKey,payload.workspaceId),null);
- assert.equal(verifyLicense(signLicense({...payload,product:'protocol-unlock'},privateKey),publicKey,payload.workspaceId),null);
-});
 
 // AGENTS.md: no workspace license is required. Nothing in the app opens a checkout, verifies a receipt, reports,
 // backs up or restores a licence, or holds a channel, a connector request, a team or a reminder on one.
@@ -32,6 +19,18 @@ test('nothing in the app checks, reports or keeps a workspace licence', () => {
   assert.doesNotMatch(main.slice(start, main.indexOf('\n}\n', start)), /workspaceLicense/);
   for (const file of ['main.js', 'main/ipc/db.js', 'company-runtime.js', 'preload.js'])
     assert.doesNotMatch(read(file), /workspaceLicense|needsWorkspaceLicense|workspace\/license|workspace\??\.status\(|\.unlocked\b/, file);
+});
+
+// The paid checkout was retired: no server that sells a workspace, signs a receipt or keeps a payment ledger
+// remains, and nothing configures or documents one.
+test('no paid-checkout server remains, and nothing configures or documents one', () => {
+  const root = new URL('../', import.meta.url);
+  const exists = file => fs.existsSync(new URL(file, root));
+  for (const file of ['scripts/workspace/checkout.mjs', 'src/main/workspace/license.js']) assert.equal(exists(file), false, file);
+  const files = dir => fs.readdirSync(new URL(dir, root), { recursive: true }).map(name => `${dir}${name}`).filter(name => /\.(m?js|vue|json|md)$/.test(name));
+  const sources = [...files('src/'), ...files('scripts/'), ...files('docs/'), 'package.json', '.env.example'];
+  const named = sources.filter(file => /createCheckoutAuthority|signLicense|verifyLicense|workspace\/license|workspace\/checkout|BONZAI_WORKSPACE_|BONZAI_CHECKOUT_|workspace-license\.json/.test(fs.readFileSync(new URL(file, root), 'utf8')));
+  assert.deepEqual(named, []);
 });
 
 // A team backup written while a licence existed may still carry its fields: it restores, without them.

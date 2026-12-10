@@ -49,7 +49,7 @@ Markdown under `openclaw/`, `hermes/`, and `src/skills/threejs/` is packaged or 
 
 Do not add completed plans, speculative proposals, duplicate user manuals, meeting notes, or generated research reports here. Update the relevant canonical document when implemented behavior changes.
 
-- [Company workspace activation](WORKSPACE_ACCESS.md) — payment authority setup, offline licenses, the no-built-in-data rule for new installations and teams, and validation boundaries.
+- [Company workspace access](WORKSPACE_ACCESS.md) — free access with no licence, the no-built-in-data rule for new installations and teams, and backups and rehearsals from earlier versions.
 
 - [Application activity](APPLICATION_ACTIVITY.md): global operation reporting, sources, recovery and verification.
 

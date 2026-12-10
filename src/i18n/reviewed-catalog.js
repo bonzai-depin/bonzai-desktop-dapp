@@ -220,15 +220,6 @@ for (const [locale, values] of Object.entries(teamExecutionCopy)) {
 
 Object.assign(reviewedCatalogOverrides.fr ||= {}, {
  'Company workspace':'Espace entreprise',
- 'One purchase for all your teams and their business workflows.':'Un achat pour toutes vos équipes et leurs processus métier.',
- 'One-time test price · no subscription':'Prix de test unique · sans abonnement',
- 'Card checkout: US$1. Local model execution remains free.':'Paiement par carte : 1 USD. L’exécution locale des modèles reste gratuite.',
- 'Pay by card':'Payer par carte', 'Pay with wallet':'Payer avec un portefeuille',
- 'Check payment':'Vérifier le paiement', 'Restore license':'Restaurer la licence',
- 'Back up license':'Sauvegarder la licence', 'Unlock workspace':'Activer l’espace',
- 'Read-only workspace':'Espace en lecture seule', 'Test activation':'Activation de test',
- 'Company workspace unlocked':'Espace entreprise activé', 'View existing records':'Consulter les dossiers existants',
- 'Checkout is not configured yet. You can run the demonstrations and read your existing records.':'Le paiement n’est pas encore configuré. Vous pouvez lancer les démonstrations et consulter vos dossiers existants.',
  'Try A Workflow':'Essayer un workflow',
  'Run Demo':'Lancer la démo', 'Run Again':'Relancer', 'Sample data · external actions simulated':'Données fictives · actions externes simulées',
  'Guided Examples':'Exemples guidés', 'Demo workflow':'Workflow de démonstration',
