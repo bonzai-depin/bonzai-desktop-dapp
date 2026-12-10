@@ -7,6 +7,7 @@ import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as links from "../../../src/main/db/repos/gmaoClientLinks.js";
 import * as reports from "../../../src/main/db/repos/gmaoClientReports.js";
 import * as audit from "../../../src/main/db/repos/audit.js";
+import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { clientView } from "../../../src/main/db/repos/gmaoClientPortal.js";
 import { createClientPortal } from "../../../src/main/gmao/clientPortalServer.js";
@@ -116,6 +117,7 @@ assert.equal(december("ZETA").published, false, "another client still waits for 
 assert.equal((await call(`/c/${link.token}/report-2026-12.html`, january)).status, 200);
 assert.equal((await call(`/c/${zetaLink.token}/report-2026-12.html`, january)).status, 404);
 assert.ok(audit.all(id).some((e) => e.action === "gmao.clientReport" && e.status === "auto"));
+assert.equal(brief(id, { now: january }).sections.done.find((l) => l.code === "reports_published").refs.some((r) => r.auto), true);
 
 // ── Withdrawing takes it off the page at once and ends the standing approval ──
 assert.deepEqual(reports.withdraw(id, { id: december("ACME").id, decidedBy: "Owner", now: january }), { withdrawn: true, standingEnded: true });
@@ -126,4 +128,19 @@ make(north, "Demande de janvier", { received_at: at(2027, 1, 10), reported_at: a
 assert.equal(reports.propose(id, { now: february }).find((r) => r.client === "ACME" && r.period.key === "2027-01").published, false);
 assert.throws(() => reports.decide("another-company", { id: mine.id, decision: "approve", confirmed: true, decidedBy: "X" }));
 assert.equal(audit.verify(id).firstBrokenSeq, null);
+
+// ── A restored copy keeps the original's published reports as history, and says none as published here ──
+// (A team without client links: a copy restored beside an original that has links is a separate question.)
+const solo = "reports-solo";
+companies.save({ ...makeCharter({ name: "CLIM SOLO", mission: solo }), id: solo, name: "CLIM SOLO", status: "active" });
+const omega = ops.saveClient(solo, { name: "OMEGA", email: "contact@omega.example", address: "4 rue Exemple" });
+const omegaSite = gmao.saveSite(solo, { name: "SITE OMEGA", trigram: "OMG", clientId: omega.id });
+const omegaOrder = gmao.createWorkOrder(solo, { siteId: omegaSite.id, title: "Fuite atelier" });
+db.prepare("UPDATE gmao_work_orders SET received_at=?, reported_at=? WHERE id=?").run(at(2026, 11, 6), at(2026, 11, 6), omegaOrder.id);
+const omegaReport = reports.propose(solo, { now }).find((r) => r.client === "OMEGA");
+reports.decide(solo, { id: omegaReport.id, decision: "approve", confirmed: true, decidedBy: "Owner", now });
+assert.equal(brief(solo, { now }).sections.done.find((l) => l.code === "reports_published").refs[0].label, "OMEGA · 2026-11");
+const copy = portability.importBundle(portability.exportBundle(solo));
+assert.deepEqual(reports.list(copy.id).map((r) => [r.client, r.period.key, r.published, r.imported]), [["OMEGA", "2026-11", true, true]]);
+assert.equal(brief(copy.id, { now }).sections.done.some((l) => l.code === "reports_published"), false);
 console.log("Client reports passed");

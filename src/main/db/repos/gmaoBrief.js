@@ -54,7 +54,8 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
     const waiting = sources.filter((s) => s.status === "queued");
     sections.arrived.push(...line("documents_waiting_team", waiting, {}, (s) => ({ type: "source", id: s.id, label: s.name })));
   }
-  const filed = db.prepare("SELECT result FROM company_intake_actions WHERE company_id=? AND status='applied' AND created_at>=? AND result IS NOT NULL").all(companyId, since);
+  // Filed here: a filing imported with a restored copy was done in the original.
+  const filed = db.prepare("SELECT result FROM company_intake_actions WHERE company_id=? AND status='applied' AND created_at>=? AND result IS NOT NULL AND json_extract(data,'$.imported') IS NULL").all(companyId, since);
   const filedOrders = new Set(filed.flatMap((r) => [].concat(JSON.parse(r.result) || [])).filter((x) => x?.type === "work_order").map((x) => x.id));
 
   // ── What the team did ──────────────────────────────────────────────────────
@@ -112,7 +113,8 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   const reportRef = (r) => ({ type: "report", id: r.id, clientId: r.clientId, label: `${r.client} · ${r.period.key}`, period: r.period, counts: r.counts, published: r.published, standing: r.standing, auto: r.decision === "auto", decidedBy: r.decidedBy });
   const reports = clientReports.list(companyId, { clientId });
   sections.decide.push(...line("reports_proposed", reports.filter((r) => !r.published), {}, reportRef));
-  sections.done.push(...line("reports_published", reports.filter((r) => r.published && r.decidedAt >= since), {}, reportRef));
+  // Published here: a report imported with a restored copy was published by the original, and is not said as done here.
+  sections.done.push(...line("reports_published", reports.filter((r) => r.published && !r.imported && r.decidedAt >= since), {}, reportRef));
   // Findings on file that call for a quote on a dossier that has none: the owner starts it, or sets it aside.
   sections.decide.push(...line("quotes_to_prepare", quoteDrafts.waiting(companyId, { clientId }), {}, (q) => ({ type: "quote_needed", id: q.workOrderId, workOrderId: q.workOrderId, label: q.label, site: q.site, findings: q.findings, ...(q.sales ? { sales: q.sales } : {}) })));
   // A finding proposed to the sales team is read back from its case: not yet priced, priced, or accepted and waiting to come back.

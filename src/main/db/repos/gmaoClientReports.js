@@ -26,7 +26,7 @@ const rowOf = (companyId, id) => {
 const standingRow = (companyId, clientId) => db().prepare("SELECT * FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id=?").get(companyId, REPORT_KIND, clientId) || null;
 const shape = (r) => {
   const p = parse(r.payload, {}), result = parse(r.result, null);
-  return { id: r.id, clientId: r.client_id, client: p.client, period: p.period, counts: p.counts, status: r.status, decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, published: r.status === "done", locale: result?.locale || null, standing: !!standingRow(r.company_id, r.client_id) };
+  return { id: r.id, clientId: r.client_id, client: p.client, period: p.period, counts: p.counts, status: r.status, decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, published: r.status === "done", imported: p.imported === true, locale: result?.locale || null, standing: !!standingRow(r.company_id, r.client_id) };
 };
 
 function freeze(companyId, row, by, decision, locale, now) {

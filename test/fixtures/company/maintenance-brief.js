@@ -155,6 +155,15 @@ for (let i = 1; i <= 20; i++) {
   intake.decideGroup(id, { key: g.key, decision: "apply", confirmed: true, expected: 1 });
 }
 assert.equal(kindOf("work_order").offered, true);
+// A restored copy says none of these work orders as filed here: the original filed them, and the copy keeps them as history.
+const filedCodes = (company) => brief(company, { now: Date.now() }).sections.done.filter((l) => /^filed_/.test(l.code)).map((l) => l.code);
+assert.deepEqual(filedCodes(id), ["filed_corrective"]);
+const restored = portability.importBundle(portability.exportBundle(id));
+const copiedFilings = db.prepare("SELECT result, created_at FROM company_intake_actions WHERE company_id=? AND status='applied' AND result IS NOT NULL").all(restored.id);
+const copiedOrders = copiedFilings.flatMap((r) => [].concat(JSON.parse(r.result) || [])).filter((x) => x?.type === "work_order").map((x) => x.id);
+assert.ok(copiedOrders.length >= 20 && copiedOrders.every((o) => db.prepare("SELECT 1 FROM gmao_work_orders WHERE company_id=? AND id=?").get(restored.id, o)), "the copy keeps the filings, on its own work orders");
+assert.ok(copiedFilings.every((r) => r.created_at >= Date.now() - DAY), "within the brief's window");
+assert.deepEqual(filedCodes(restored.id), []);
 intake.setAutonomy(id, { kind: "work_order", enabled: true, confirmed: true, approvedBy: "Owner" });
 const dismissWaiting = () => { const g = intake.reviewGroups(id).find((x) => x.type === "work_order"); intake.decideGroup(id, { key: g.key, decision: "dismiss", confirmed: true, expected: g.count }); };
 // Not through a route of the owner's, read with less assurance, or already past "reported" (which
