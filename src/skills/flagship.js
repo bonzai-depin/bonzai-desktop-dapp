@@ -1841,7 +1841,7 @@ export const MODEL_REQUIREMENTS = {
     repo: "Tongyi-MAI/Z-Image-Turbo",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
-    size: "~24 GB",
+    size: "~13 GB",
     vram: "10 GB",
     description: "High-quality image generation (GGUF Q4)",
     additionalFiles: [

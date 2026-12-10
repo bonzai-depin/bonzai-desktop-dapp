@@ -37,20 +37,37 @@ class ImageRequirementsTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(data)
 
+    def sized(self, name, size):
+        """A file of its pinned size, which takes no room: readiness reads its size, not its bytes."""
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'wb') as handle:
+            handle.truncate(size)
+
     def test_every_image_component_is_required(self):
         for repo in ['black-forest-labs/FLUX.2-klein-4b', 'Tongyi-MAI/Z-Image-Turbo']:
             spec = self.env['REPO_SPECS'][repo]
+            pinned = spec.get('file_sizes', {})
             for name in spec['must_files']:
-                self.write(name)
+                # An index names the shards pinned beside it.
+                shards = {n.split('/', 1)[1]: n.split('/', 1)[1] for n in pinned if n.startswith(name.split('/')[0] + '/')}
+                self.write(name, json.dumps({'weight_map': shards}) if name.endswith('.index.json') else '{}')
             self.write('tokenizer/tokenizer.json')
+            for name, size in pinned.items():
+                self.sized(name, size)
             for component in spec['must_weight_dirs']:
-                self.write(component + '/model.safetensors', 'weights')
-            self.assertTrue(self.env['_repo_completeness'](repo)['ok'])
+                if not any(n.startswith(component + '/') for n in pinned):
+                    self.write(component + '/model.safetensors', 'weights')
+            self.assertTrue(self.env['_repo_completeness'](repo)['ok'], repo)
             for component in spec['must_weight_dirs']:
-                path = self.root / component / 'model.safetensors'
-                path.unlink()
+                weights = [p for p in (self.root / component).iterdir() if p.suffix == '.safetensors']
+                saved = {p: p.stat().st_size for p in weights}
+                for path in weights:
+                    path.unlink()
                 self.assertFalse(self.env['_repo_completeness'](repo)['ok'], component)
-                self.write(str(path.relative_to(self.root)), 'weights')
+                for path, size in saved.items():
+                    self.sized(str(path.relative_to(self.root)), size)
+            self.assertTrue(self.env['_repo_completeness'](repo)['ok'], repo)
 
     def test_missing_shard_never_passes_readiness(self):
         self.write('text_encoder/model.safetensors.index.json', json.dumps({'weight_map': {'a': 'one.safetensors', 'b': 'two.safetensors'}}))

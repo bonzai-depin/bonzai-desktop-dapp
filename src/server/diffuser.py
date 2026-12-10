@@ -205,6 +205,46 @@ SDXL_BASE_REPO = "stabilityai/stable-diffusion-xl-base-1.0"
 SDXL_REFINER_REPO = "stabilityai/stable-diffusion-xl-refiner-1.0"
 SDXL_LORA_NAME = "sdxl-lora.safetensors"
 SDXL_LORA_URL = "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev/models/sdxl-lora.safetensors"
+# The files of the SDXL repositories that /image/sdxl and the SDXL LoRA trainer read: the fp16 weights
+# (the full-precision files cast to fp16 are the same bytes), never the fp32, Flax, ONNX or OpenVINO copies
+# or the root checkpoints. The refiner takes its second text encoder and its VAE from the base model, so
+# only its UNet is read. Sizes and SHA-256 as the Hub listed them on 2026-12-10:
+# https://huggingface.co/api/models/stabilityai/stable-diffusion-xl-base-1.0/tree/main?recursive=true
+# https://huggingface.co/api/models/stabilityai/stable-diffusion-xl-refiner-1.0/tree/main?recursive=true
+SDXL_BASE_CONFIG_FILES = [
+    "model_index.json",
+    "scheduler/scheduler_config.json",
+    "text_encoder/config.json",
+    "text_encoder_2/config.json",
+    "tokenizer/merges.txt",
+    "tokenizer/special_tokens_map.json",
+    "tokenizer/tokenizer_config.json",
+    "tokenizer/vocab.json",
+    "tokenizer_2/merges.txt",
+    "tokenizer_2/special_tokens_map.json",
+    "tokenizer_2/tokenizer_config.json",
+    "tokenizer_2/vocab.json",
+    "unet/config.json",
+    "vae/config.json",
+]
+SDXL_BASE_PINNED_FILES = {
+    "text_encoder/model.fp16.safetensors": (246_144_152, "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd"),
+    "text_encoder_2/model.fp16.safetensors": (1_389_382_176, "ec310df2af79c318e24d20511b601a591ca8cd4f1fce1d8dff822a356bcdb1f4"),
+    "unet/diffusion_pytorch_model.fp16.safetensors": (5_135_149_760, "83e012a805b84c7ca28e5646747c90a243c65c8ba4f070e2d7ddc9d74661e139"),
+    "vae/diffusion_pytorch_model.fp16.safetensors": (167_335_342, "bcb60880a46b63dea58e9bc591abe15f8350bde47b405f9c38f4be70c6161e68"),
+}
+SDXL_REFINER_CONFIG_FILES = [
+    "model_index.json",
+    "scheduler/scheduler_config.json",
+    "tokenizer_2/merges.txt",
+    "tokenizer_2/special_tokens_map.json",
+    "tokenizer_2/tokenizer_config.json",
+    "tokenizer_2/vocab.json",
+    "unet/config.json",
+]
+SDXL_REFINER_PINNED_FILES = {
+    "unet/diffusion_pytorch_model.fp16.safetensors": (4_519_210_760, "3ea0376dcf065eaefd27806394a90e310001b1a71d4f1cf1f655e86c0e566ffe"),
+}
 
 # FLUX Klein: retained 4B repository identity and current 9B GGUF Turbo assets
 FLUX_KLEIN_REPO = "black-forest-labs/FLUX.2-klein-4b"
@@ -234,6 +274,29 @@ Z_REPO = "Tongyi-MAI/Z-Image-Turbo"
 Z_GGUF_NAME = "z-image-turbo-q4_k_m.gguf"
 Z_GGUF_URL = "https://huggingface.co/unsloth/Z-Image-Turbo-GGUF/resolve/main/z-image-turbo-Q4_K_M.gguf"
 Z_LOCAL_CHECKPOINT_NAME = "z_image_turbo-lora.safetensors"
+# The files of Z_REPO that /image/quality reads. The transformer comes from the GGUF or the local checkpoint,
+# so only its config is read here, and the 24 GB of transformer shards are not downloaded. Sizes and SHA-256
+# as the Hub listed them on 2026-12-10:
+# https://huggingface.co/api/models/Tongyi-MAI/Z-Image-Turbo/tree/main?recursive=true
+Z_CONFIG_FILES = [
+    "model_index.json",
+    "scheduler/scheduler_config.json",
+    "text_encoder/config.json",
+    "text_encoder/generation_config.json",
+    "text_encoder/model.safetensors.index.json",
+    "tokenizer/merges.txt",
+    "tokenizer/tokenizer_config.json",
+    "tokenizer/vocab.json",
+    "transformer/config.json",
+    "vae/config.json",
+]
+Z_PINNED_FILES = {
+    "text_encoder/model-00001-of-00003.safetensors": (3_957_900_840, "328a91d3122359d5547f9d79521205bc0a46e1f79a792dfe650e99fc2d651223"),
+    "text_encoder/model-00002-of-00003.safetensors": (3_987_450_520, "6cd087b316306a68c562436b5492edbcf6e16c6dba3a1308279caa5a58e21ca5"),
+    "text_encoder/model-00003-of-00003.safetensors": (99_630_640, "7ca841ee75b9c61267c0c6148fd8d096d3d21b6d3e161256a9b878154f91fc52"),
+    "tokenizer/tokenizer.json": (11_422_654, "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"),
+    "vae/diffusion_pytorch_model.safetensors": (167_666_902, "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3"),
+}
 
 # LTX-2 (19B DiT Model) - /video endpoint supports:
 # - Text-to-Video (t2v): Generate video from text prompt only
@@ -1667,17 +1730,13 @@ def _tid_repo(repo_id: str) -> str:
 # REPO PATTERNS & SPECS
 # =============================================================================
 
-def _sdxl_patterns() -> List[str]:
-    return [
-        "model_index.json", "scheduler/**", "tokenizer/**", "tokenizer_2/**",
-        "text_encoder/**", "text_encoder_2/**", "unet/**", "vae/**",
-        "**/*.json", "**/*.safetensors", "**/*.bin"
-    ]
-
-
 def allow_patterns_for_repo(repo_id: str) -> Optional[List[str]]:
-    if repo_id in (SDXL_BASE_REPO, SDXL_REFINER_REPO):
-        return _sdxl_patterns()
+    if repo_id == SDXL_BASE_REPO:
+        # Only the fp16 files /image/sdxl and the LoRA trainer read.
+        return [*SDXL_BASE_CONFIG_FILES, *SDXL_BASE_PINNED_FILES]
+    if repo_id == SDXL_REFINER_REPO:
+        # The refiner's UNet: its text encoder and VAE come from the base model.
+        return [*SDXL_REFINER_CONFIG_FILES, *SDXL_REFINER_PINNED_FILES]
     if repo_id == QWEN_IMAGE_21_TURBO_REPO:
         return ["model_index.json", "scheduler/**", "transformer/config.json", "processor/**", "text_encoder/**", "vae/**"]
     if repo_id == QWEN_IMAGE_21_REPO:
@@ -1687,8 +1746,8 @@ def allow_patterns_for_repo(repo_id: str) -> Optional[List[str]]:
         return ["model_index.json", "scheduler/**", "tokenizer/**", "text_encoder/**",
                 "vae/**", "transformer/config.json"]
     if repo_id == Z_REPO:
-        return ["model_index.json", "scheduler/**", "tokenizer/**", "text_encoder/**",
-                "transformer/config.json", "vae/**"]
+        # Only what /image/quality reads: not the transformer shards the GGUF replaces.
+        return [*Z_CONFIG_FILES, *Z_PINNED_FILES]
     if repo_id == LTX2_REPO:
         # Only what /video reads: neither the root checkpoints nor the transformer weights the GGUF replaces.
         return [*LTX2_CONFIG_FILES, "tokenizer/**", *LTX2_PINNED_FILES]
@@ -1759,18 +1818,6 @@ REPO_SPECS = {
         "must_tokenizers": ["tokenizer"],
         "must_weight_dirs": ["vae", "text_encoder"],
     },
-    "stabilityai/stable-diffusion-xl-base-1.0": {
-        "must_files": ["model_index.json"],
-        "must_weight_dirs": ["unet", "vae", "text_encoder", "text_encoder_2"],
-        "must_tokenizers": ["tokenizer", "tokenizer_2"],
-        "extra_dirs": ["text_encoder", "text_encoder_2", "scheduler"],
-    },
-    "stabilityai/stable-diffusion-xl-refiner-1.0": {
-        "must_files": ["model_index.json"],
-        "must_tokenizers": ["tokenizer_2"],
-        "must_weight_dirs": ["unet", "vae", "text_encoder_2"],
-        "extra_dirs": ["scheduler"],
-    },
     "black-forest-labs/FLUX.2-klein-4b": {
         "must_files": ["model_index.json", "transformer/config.json", "vae/config.json",
                        "text_encoder/config.json", "scheduler/scheduler_config.json"],
@@ -1783,13 +1830,6 @@ REPO_SPECS = {
         "must_weight_dirs": [],
         "fallback_any_weights": True,
     },
-    "Tongyi-MAI/Z-Image-Turbo": {
-        "must_files": ["model_index.json", "transformer/config.json", "vae/config.json",
-                       "text_encoder/config.json", "scheduler/scheduler_config.json"],
-        "must_tokenizers": ["tokenizer"],
-        "must_weight_dirs": ["vae", "text_encoder"],
-        "extra_dirs": ["scheduler"],
-    },
     # LTX-2: every component LTX2Pipeline reads; the transformer weights come from the GGUF.
     LTX2_REPO: {
         "must_files": LTX2_CONFIG_FILES,
@@ -1797,6 +1837,26 @@ REPO_SPECS = {
         "must_weight_dirs": ["text_encoder", "connectors", "vae", "audio_vae", "vocoder"],
         # A shard cut short by an interrupted download is missing, not ready.
         "file_sizes": {name: size for name, (size, _sha256) in LTX2_PINNED_FILES.items()},
+    },
+    # SDXL: the fp16 files the base and refiner loads read, each at its Hub size.
+    SDXL_BASE_REPO: {
+        "must_files": SDXL_BASE_CONFIG_FILES,
+        "must_tokenizers": ["tokenizer", "tokenizer_2"],
+        "must_weight_dirs": ["text_encoder", "text_encoder_2", "unet", "vae"],
+        "file_sizes": {name: size for name, (size, _sha256) in SDXL_BASE_PINNED_FILES.items()},
+    },
+    SDXL_REFINER_REPO: {
+        "must_files": SDXL_REFINER_CONFIG_FILES,
+        "must_tokenizers": ["tokenizer_2"],
+        "must_weight_dirs": ["unet"],
+        "file_sizes": {name: size for name, (size, _sha256) in SDXL_REFINER_PINNED_FILES.items()},
+    },
+    # Z-Image: the transformer comes from the GGUF, which reads only its config here.
+    Z_REPO: {
+        "must_files": Z_CONFIG_FILES,
+        "must_tokenizers": ["tokenizer"],
+        "must_weight_dirs": ["text_encoder", "vae"],
+        "file_sizes": {name: size for name, (size, _sha256) in Z_PINNED_FILES.items()},
     },
     # Wan 2.2: the transformers come from the GGUFs, which read only their configs here.
     WAN_REPO: {
@@ -2069,8 +2129,8 @@ _plan_cache: Dict[str, Dict[str, Any]] = {}
 
 
 def _cached_plan_for(pipeline: str) -> Dict[str, Any]:
-    # Local H3 overrides can appear/disappear without restarting the server.
-    if pipeline.strip().lower() in ("video_sota", "minimax_h3"):
+    # Local H3 and Z-Image checkpoints can appear/disappear without restarting the server.
+    if pipeline.strip().lower() in ("video_sota", "minimax_h3", "image_quality", "image_advanced", "z_image_turbo"):
         return _plan_for(pipeline)
     if pipeline in _plan_cache:
         return _plan_cache[pipeline]
@@ -2137,7 +2197,11 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
     if pipeline == "sdxl":
         return {"repos_to_fetch": [SDXL_BASE_REPO, SDXL_REFINER_REPO], "single_files": [_sf(SDXL_LORA_NAME, SDXL_LORA_URL)]}
     if pipeline in ("image_quality", "image_advanced", "z_image_turbo"):
-        return {"repos_to_fetch": [Z_REPO], "single_files": [_sf(Z_GGUF_NAME, Z_GGUF_URL)]}
+        # /image/quality reads the local checkpoint when it is there, and the GGUF only when it is not.
+        transformer = (_sf(Z_LOCAL_CHECKPOINT_NAME, "")
+                       if (MODEL_DIR / Z_LOCAL_CHECKPOINT_NAME).is_file()
+                       else _sf(Z_GGUF_NAME, Z_GGUF_URL))
+        return {"repos_to_fetch": [Z_REPO], "single_files": [transformer]}
 
     # Audio pipelines
     # Kokoro's files come through Download Required: the route never fetches them.
@@ -3389,7 +3453,7 @@ def image_standard_sdxl():
     guard = _repos_ready_or_resp(SDXL_BASE_REPO, SDXL_REFINER_REPO)
     if guard:
         if auto_dl:
-            started = _start_prefetch_pipeline("sdxl_intermediate")
+            started = _start_prefetch_pipeline("sdxl")
             return jsonify(_json_sanitize(started["json"])), started["http_status"]
         return guard
 
@@ -7651,12 +7715,14 @@ def start_sdxl_lora_training():
             else:
                 dtype = torch.float32
             
-            # Load selected image base model.
-            from diffusers import AutoPipelineForText2Image
-            pipe = AutoPipelineForText2Image.from_pretrained(
+            # Load selected image base model: the fp16 files generation downloads. Cast to fp16, the
+            # full-precision weights are these same bytes; on CPU they are widened to float32. Only SDXL is
+            # trained here, so its own pipeline class: AutoPipeline imports every pipeline diffusers has.
+            pipe = StableDiffusionXLPipeline.from_pretrained(
                 str(repo_local_dir(image_repo)),
                 torch_dtype=dtype,
                 use_safetensors=True,
+                variant="fp16",
                 local_files_only=True,
             )
             

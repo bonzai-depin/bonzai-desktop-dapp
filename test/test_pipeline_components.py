@@ -3,8 +3,10 @@
 The generation routes load their models from the folders the downloader fills, with local_files_only. A
 component the download leaves out, or that readiness does not check, passes Download Required and then
 fails the generation: LTX-2 once read a text encoder it never downloaded. This reads every load in
-diffuser.py and holds each one to its repository's download patterns and readiness spec. The LTX-2 files
-are pinned to their Hub sizes, so a shard cut short by an interrupted download is reported as missing.
+diffuser.py and holds each one to its repository's download patterns and readiness spec. The LTX-2, Wan,
+SDXL and Z-Image files are pinned to their Hub sizes, so a shard cut short by an interrupted download is
+reported as missing, and those repositories download exactly the files their loads read: a folder that keeps
+only those files is ready, and one emptied of them is downloaded again with nothing more.
 """
 import ast
 import builtins
@@ -43,6 +45,16 @@ NOT_WEIGHTS = {"scheduler", "tokenizer", "tokenizer_2", "processor", "feature_ex
 # The test route reads what an earlier run left in the Hugging Face cache, never a downloaded folder: its own
 # file list is its check, and `test_the_cache_route_checks_every_file_it_reads` holds it to its loads.
 CACHE_ROUTES = {"wan_i2v_video_test"}
+# The Hub's file listings of the pinned repositories (path: [size, sha256 or None]), as listed on 2026-12-10.
+HUB_TREES = json.loads((ROOT / "test" / "fixtures" / "hub-model-trees.json").read_text(encoding="utf-8"))["repos"]
+PINNED_REPOS = {
+    "stabilityai/stable-diffusion-xl-base-1.0": "SDXL_BASE",
+    "stabilityai/stable-diffusion-xl-refiner-1.0": "SDXL_REFINER",
+    "Tongyi-MAI/Z-Image-Turbo": "Z",
+    "Wan-AI/Wan2.2-I2V-A14B-Diffusers": "WAN",
+}
+# Pipelines whose repositories are downloaded as fp16 files only.
+FP16_PIPELINES = {"StableDiffusionXLPipeline", "StableDiffusionXLImg2ImgPipeline", "AutoPipelineForText2Image"}
 
 
 def module_scope() -> Dict[str, Any]:
@@ -54,7 +66,7 @@ def module_scope() -> Dict[str, Any]:
                 scope[node.targets[0].id] = ast.literal_eval(node.value)
             except ValueError:
                 pass
-    wanted = {"REPO_SPECS", "WHOLE_REPOS", "WAN_TEST_FILES", "_sdxl_patterns", "allow_patterns_for_repo"}
+    wanted = {"REPO_SPECS", "WHOLE_REPOS", "WAN_TEST_FILES", "allow_patterns_for_repo"}
     body = [node for node in TREE.body
             if (isinstance(node, ast.ImportFrom) and node.module in LIGHT_MODULES)
             or (isinstance(node, ast.FunctionDef) and node.name in wanted)
@@ -201,6 +213,63 @@ class PipelineComponentsTest(unittest.TestCase):
                      "transformer_2/diffusion_pytorch_model-00012-of-00012.safetensors", "assets/moe_arch.png"):
             self.assertFalse(listed(name), name)
 
+    def test_each_pinned_repository_downloads_exactly_the_files_its_loads_read(self):
+        # Removing the repository folder costs nothing but a download of these files again, and a folder
+        # keeping only them is all a generation needs: no full-precision, Flax, ONNX or OpenVINO copy, no
+        # root checkpoint, no transformer shard a GGUF replaces.
+        for repo, prefix in PINNED_REPOS.items():
+            tree = HUB_TREES[repo]
+            config, pinned = self.scope[f"{prefix}_CONFIG_FILES"], self.scope[f"{prefix}_PINNED_FILES"]
+            listed = self.listed(repo)
+            with self.subTest(repo=repo):
+                self.assertEqual({name for name in tree if listed(name)}, {*config, *pinned})
+                for name, (size, sha256) in pinned.items():
+                    self.assertEqual(tree[name], [size, sha256], f"{name} is pinned to what the Hub does not list")
+
+    def test_the_sdxl_downloads_leave_out_the_copies_no_load_reads(self):
+        base = self.listed("stabilityai/stable-diffusion-xl-base-1.0")
+        for name in ("unet/diffusion_pytorch_model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors",
+                     "vae/diffusion_pytorch_model.fp16.safetensors", "tokenizer_2/vocab.json"):
+            self.assertTrue(base(name), name)
+        for name in ("unet/diffusion_pytorch_model.safetensors", "unet/openvino_model.bin", "unet/model.onnx_data",
+                     "text_encoder_2/flax_model.msgpack", "vae_1_0/diffusion_pytorch_model.safetensors",
+                     "vae_decoder/openvino_model.bin", "sd_xl_base_1.0.safetensors"):
+            self.assertFalse(base(name), name)
+        refiner = self.listed("stabilityai/stable-diffusion-xl-refiner-1.0")
+        self.assertTrue(refiner("unet/diffusion_pytorch_model.fp16.safetensors"))
+        # The refiner is given the base model's second text encoder and VAE.
+        for name in ("unet/diffusion_pytorch_model.safetensors", "text_encoder_2/model.fp16.safetensors",
+                     "vae/diffusion_pytorch_model.fp16.safetensors", "sd_xl_refiner_1.0.safetensors"):
+            self.assertFalse(refiner(name), name)
+        refiner_reads = [(owner, component) for _, repo, owner, component, _ in self.loads
+                         if repo == "stabilityai/stable-diffusion-xl-refiner-1.0"]
+        self.assertEqual(sorted(refiner_reads), [("StableDiffusionXLImg2ImgPipeline", "scheduler"),
+                                                 ("StableDiffusionXLImg2ImgPipeline", "unet")])
+
+    def test_each_repository_has_one_readiness_spec(self):
+        # A second entry for the same repository silently replaces the first.
+        specs = next(n.value for n in TREE.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                     and n.targets[0].id == "REPO_SPECS")
+        repos = []
+        for key in specs.keys:
+            if key is None:  # a spread table of repositories, each its own id
+                continue
+            repos.append(key.value if isinstance(key, ast.Constant) else self.scope[key.id])
+        self.assertGreater(len(repos), 10)
+        self.assertEqual(sorted(r for r in set(repos) if repos.count(r) > 1), [])
+
+    def test_every_sdxl_load_reads_the_fp16_files(self):
+        # Only the fp16 files are downloaded: a load without the variant asks for full-precision files
+        # the folder does not hold, generation and the LoRA trainer alike.
+        calls = [call for call in ast.walk(TREE) if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                 and call.func.attr == "from_pretrained" and ast.unparse(call.func.value) in FP16_PIPELINES]
+        self.assertGreaterEqual(len(calls), 3)
+        for call in calls:
+            variant = next((k.value for k in call.keywords if k.arg == "variant"), None)
+            with self.subTest(line=call.lineno, owner=ast.unparse(call.func.value)):
+                self.assertIsInstance(variant, ast.Constant)
+                self.assertEqual(variant.value, "fp16")
+
     def test_every_repository_a_plan_fetches_lists_its_files_or_says_why_not(self):
         plan = next(n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name == "_plan_for")
         repos = set()
@@ -265,6 +334,10 @@ class PipelineComponentsTest(unittest.TestCase):
 class PinnedReadiness:
     """Readiness reads the folder only: no request, and every pinned file at its full size."""
     REPO = PREFIX = ""
+    # The component whose weights the "without" test removes.
+    WEIGHTS = "text_encoder"
+    # Indexes an earlier full download left behind, of weights a GGUF replaces and that were removed since.
+    LEFTOVER_INDEXES: tuple = ()
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -279,7 +352,7 @@ class PinnedReadiness:
         exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), self.scope)
         self.root = self.scope["repo_local_dir"](self.REPO)
         self.pinned = self.scope[f"{self.PREFIX}_PINNED_FILES"]
-        self.shards = [name for name in self.pinned if name.startswith("text_encoder/")]
+        self.shards = [name for name in self.pinned if name.startswith(f"{self.WEIGHTS}/")]
         for name in self.scope[f"{self.PREFIX}_CONFIG_FILES"]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -296,18 +369,35 @@ class PinnedReadiness:
     def readiness(self):
         return self.scope["_repo_completeness"](self.REPO)
 
-    def test_a_complete_folder_is_ready_without_the_transformer_weights(self):
+    def test_a_folder_of_only_the_files_read_is_ready(self):
         report = self.readiness()
         self.assertEqual(report["missing"], [])
         self.assertTrue(report["ok"])
         self.assertEqual(report["bytes"], 0)
 
-    def test_a_folder_without_its_text_encoder_is_not_ready(self):
+    def test_an_index_left_without_its_shards_does_not_hold_the_folder_back(self):
+        # The shards a GGUF replaces were removed by hand; their index stayed.
+        for name in self.LEFTOVER_INDEXES:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"weight_map": {"block.0": "diffusion_pytorch_model-00001-of-00003.safetensors"}}))
+        report = self.readiness()
+        self.assertEqual(report["missing"], [])
+        self.assertTrue(report["ok"])
+
+    def test_an_empty_folder_asks_for_every_pinned_byte(self):
+        for name in self.pinned:
+            (self.root / name).unlink()
+        report = self.readiness()
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["bytes"], sum(size for size, _ in self.pinned.values()))
+
+    def test_a_folder_without_its_weights_is_not_ready(self):
         for shard in self.shards:
             (self.root / shard).unlink()
         report = self.readiness()
         self.assertFalse(report["ok"])
-        self.assertIn("text_encoder/*(weights)", report["missing"])
+        self.assertIn(f"{self.WEIGHTS}/*(weights)", report["missing"])
 
     def test_a_shard_cut_short_is_not_ready(self):
         shard = self.root / self.shards[-1]
@@ -332,6 +422,113 @@ class Ltx2ReadinessTest(PinnedReadiness, unittest.TestCase):
 
 class WanReadinessTest(PinnedReadiness, unittest.TestCase):
     REPO, PREFIX = "Wan-AI/Wan2.2-I2V-A14B-Diffusers", "WAN"
+    LEFTOVER_INDEXES = ("transformer/diffusion_pytorch_model.safetensors.index.json",
+                        "transformer_2/diffusion_pytorch_model.safetensors.index.json")
+
+
+class SdxlBaseReadinessTest(PinnedReadiness, unittest.TestCase):
+    REPO, PREFIX, WEIGHTS = "stabilityai/stable-diffusion-xl-base-1.0", "SDXL_BASE", "unet"
+
+
+class SdxlRefinerReadinessTest(PinnedReadiness, unittest.TestCase):
+    REPO, PREFIX, WEIGHTS = "stabilityai/stable-diffusion-xl-refiner-1.0", "SDXL_REFINER", "unet"
+
+
+class ZImageReadinessTest(PinnedReadiness, unittest.TestCase):
+    REPO, PREFIX = "Tongyi-MAI/Z-Image-Turbo", "Z"
+    LEFTOVER_INDEXES = ("transformer/diffusion_pytorch_model.safetensors.index.json",)
+
+
+
+class SdxlLoadsFromTheListedFilesTest(unittest.TestCase):
+    """Tiny SDXL models in the Hub's layout, cut down to the listed files, load the way the routes load them."""
+
+    def setUp(self):
+        try:
+            import torch  # noqa: F401
+            import diffusers  # noqa: F401
+            import transformers  # noqa: F401
+        except ImportError:
+            self.skipTest("torch, diffusers and transformers are not installed here")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.scope = module_scope()
+
+    def keep_only(self, root: Path, prefix: str):
+        """Remove what the download leaves out; every listed file must have been written."""
+        # The Hub's tokenizers are a vocabulary and merges, where transformers now writes tokenizer.json.
+        for tokenizer in ("tokenizer", "tokenizer_2"):
+            if (root / tokenizer).is_dir():
+                for name in ("vocab.json", "merges.txt"):
+                    (root / tokenizer / name).write_bytes((self.folder / "words" / name).read_bytes())
+                (root / tokenizer / "special_tokens_map.json").write_text(json.dumps(
+                    {"bos_token": "<|startoftext|>", "eos_token": "<|endoftext|>", "pad_token": "<|endoftext|>",
+                     "unk_token": "<|endoftext|>"}))
+        listed = {*self.scope[f"{prefix}_CONFIG_FILES"], *self.scope[f"{prefix}_PINNED_FILES"]}
+        written = {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
+        self.assertLessEqual(listed, written, "the tiny models are not in the layout the Hub lists")
+        for name in written - listed:
+            (root / name).unlink()
+        return written - listed
+
+    def components(self):
+        import torch
+        from diffusers import AutoencoderKL, EulerDiscreteScheduler, UNet2DConditionModel
+        from transformers import CLIPTextConfig, CLIPTextModel, CLIPTextModelWithProjection, CLIPTokenizer
+        torch.manual_seed(0)
+        unet = UNet2DConditionModel(
+            block_out_channels=(32, 64), layers_per_block=1, sample_size=16, in_channels=4, out_channels=4,
+            down_block_types=("DownBlock2D", "CrossAttnDownBlock2D"), up_block_types=("CrossAttnUpBlock2D", "UpBlock2D"),
+            attention_head_dim=(2, 4), use_linear_projection=True, addition_embed_type="text_time",
+            addition_time_embed_dim=8, transformer_layers_per_block=(1, 1), projection_class_embeddings_input_dim=80,
+            cross_attention_dim=64, norm_num_groups=1)
+        vae = AutoencoderKL(block_out_channels=[32, 64], in_channels=3, out_channels=3, latent_channels=4,
+                            down_block_types=["DownEncoderBlock2D"] * 2, up_block_types=["UpDecoderBlock2D"] * 2)
+        config = CLIPTextConfig(bos_token_id=0, eos_token_id=1, pad_token_id=1, hidden_size=32, intermediate_size=37,
+                                num_attention_heads=4, num_hidden_layers=2, vocab_size=8, projection_dim=32)
+        words = self.folder / "words"
+        words.mkdir()
+        (words / "vocab.json").write_text(json.dumps({"<|startoftext|>": 0, "<|endoftext|>": 1, "a</w>": 2, "b</w>": 3}))
+        (words / "merges.txt").write_text("#version: 0.2\n")
+        tokenizer = CLIPTokenizer(str(words / "vocab.json"), str(words / "merges.txt"))
+        scheduler = EulerDiscreteScheduler(beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear")
+        return dict(unet=unet, vae=vae, text_encoder=CLIPTextModel(config), text_encoder_2=CLIPTextModelWithProjection(config),
+                    tokenizer=tokenizer, tokenizer_2=tokenizer, scheduler=scheduler)
+
+    def test_generation_and_training_load_from_the_listed_files(self):
+        import torch
+        from diffusers import StableDiffusionXLImg2ImgPipeline, StableDiffusionXLPipeline
+        parts = self.components()
+        base_dir, refiner_dir = self.folder / "base", self.folder / "refiner"
+        StableDiffusionXLPipeline(**parts).save_pretrained(base_dir, variant="fp16")
+        StableDiffusionXLImg2ImgPipeline(
+            vae=parts["vae"], text_encoder=None, text_encoder_2=parts["text_encoder_2"], tokenizer=None,
+            tokenizer_2=parts["tokenizer_2"], unet=parts["unet"], scheduler=parts["scheduler"],
+            requires_aesthetics_score=True, force_zeros_for_empty_prompt=False,
+        ).save_pretrained(refiner_dir, variant="fp16")
+        self.keep_only(base_dir, "SDXL_BASE")
+        removed = self.keep_only(refiner_dir, "SDXL_REFINER")
+        self.assertIn("text_encoder_2/model.fp16.safetensors", removed)
+        self.assertIn("vae/diffusion_pytorch_model.fp16.safetensors", removed)
+
+        # /image/sdxl: the base, then the refiner given the base's second text encoder and VAE.
+        options = dict(torch_dtype=torch.float16, use_safetensors=True, variant="fp16", local_files_only=True)
+        base = StableDiffusionXLPipeline.from_pretrained(str(base_dir), **options)
+        refiner = StableDiffusionXLImg2ImgPipeline.from_pretrained(
+            str(refiner_dir), text_encoder_2=base.text_encoder_2, vae=base.vae, **options)
+        self.assertIs(refiner.vae, base.vae)
+        self.assertTrue(torch.equal(refiner.unet.conv_in.weight, parts["unet"].conv_in.weight.to(torch.float16)))
+        # The LoRA trainer, on CPU: the fp16 files widened to float32.
+        trainer = StableDiffusionXLPipeline.from_pretrained(
+            str(base_dir), torch_dtype=torch.float32, use_safetensors=True, variant="fp16", local_files_only=True)
+        self.assertEqual(trainer.unet.dtype, torch.float32)
+        self.assertIsNotNone(trainer.text_encoder_2)
+
+        # Without the variant, the folder the download leaves does not load: why every load names it.
+        with self.assertRaises((OSError, ValueError, EnvironmentError)):
+            StableDiffusionXLPipeline.from_pretrained(str(base_dir), torch_dtype=torch.float16,
+                                                      use_safetensors=True, local_files_only=True)
 
 
 if __name__ == "__main__":

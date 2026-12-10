@@ -132,6 +132,28 @@ class ReadinessOfflineTest(OfflineScope):
         self.assertFalse(wheel[0]["exists"])
         self.assertOffline()
 
+    def test_every_download_a_route_starts_has_a_plan(self):
+        # A route asked to download what it lacks starts the plan it names: a name no plan answers to
+        # raised instead, and the generation failed before anything downloaded.
+        names = set(plan_names())
+        started = [(call.lineno, call.args[0].value) for call in ast.walk(TREE) if isinstance(call, ast.Call)
+                   and isinstance(call.func, ast.Name)
+                   and call.func.id in ("_start_prefetch_pipeline", "_ensure_files_present_or_start")
+                   and call.args and isinstance(call.args[0], ast.Constant)]
+        self.assertGreaterEqual(len(started), 10)
+        self.assertIn("sdxl", [name for _, name in started])
+        for line, name in started:
+            with self.subTest(line=line):
+                self.assertIn(name, names)
+
+    def test_image_quality_asks_only_for_the_transformer_it_reads(self):
+        # /image/quality reads the local checkpoint when there is one: the GGUF is not needed then.
+        names = lambda: [f["name"] for f in self.scope["_cached_plan_for"]("image_quality")["single_files"]]
+        self.assertEqual(names(), [self.scope["Z_GGUF_NAME"]])
+        (self.models / self.scope["Z_LOCAL_CHECKPOINT_NAME"]).write_bytes(b"weights")
+        self.assertEqual(names(), [self.scope["Z_LOCAL_CHECKPOINT_NAME"]])
+        self.assertOffline()
+
     def test_pinned_files_show_their_sizes_before_anything_downloads(self):
         sizes = {}
         for name in ("video_fast", "video_enhance_realesrgan"):
