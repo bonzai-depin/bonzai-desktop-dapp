@@ -328,6 +328,14 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       saveSettings: (companyId, input) => ipcRenderer.invoke("db:companyAccounting:saveSettings", companyId, input),
       exportEntries: (companyId, input) => ipcRenderer.invoke("db:companyAccounting:exportEntries", companyId, input),
     },
+    // The connector for agents on this device: off until the owner switches it on, and what it served.
+    agentConnector: {
+      status: () => ipcRenderer.invoke("db:agentConnector:status"),
+      setEnabled: (enabled) => ipcRenderer.invoke("db:agentConnector:setEnabled", enabled === true),
+      rotate: () => ipcRenderer.invoke("db:agentConnector:rotate"),
+      served: (input) => ipcRenderer.invoke("db:agentConnector:served", input),
+      onServed: (cb) => { const h = () => cb(); ipcRenderer.on("db:agentConnector:served", h); return () => ipcRenderer.removeListener("db:agentConnector:served", h); },
+    },
     gmao: {
       saveClient: (companyId, ...args) => ipcRenderer.invoke("db:gmao:saveClient", companyId, ...args),
       saveServiceContract: (companyId, ...args) => ipcRenderer.invoke("db:gmao:saveServiceContract", companyId, ...args),

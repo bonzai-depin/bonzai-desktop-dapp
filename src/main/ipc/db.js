@@ -61,6 +61,8 @@ import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
 import * as companyAccounting from "../db/repos/companyAccounting.js";
 import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
 import { createClientPortal } from "../gmao/clientPortalServer.js";
+import * as agentConnector from "../db/repos/agentConnector.js";
+import { createAgentConnectorServer } from "../agentConnectorServer.js";
 import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
 import * as gmaoManuals from "../db/repos/gmaoManuals.js";
 import * as gmaoFirstRun from "../db/repos/gmaoFirstRun.js";
@@ -679,6 +681,14 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     if (link.technician) broadcast("db:companyIntake:changed", { companyId: link.companyId });
   } });
   clientPortal.sync().catch((error) => console.warn("[client-portal]", error?.message));
+  // The connector for agents on this device (TEAM_OUTCOMES standard 8): listening only while the owner's switch is on.
+  const agentServer = createAgentConnectorServer({ onServed: () => broadcast("db:agentConnector:served", {}) });
+  agentServer.sync().catch((error) => console.warn("[agent-connector]", error?.message));
+  ipcMain.handle("db:agentConnector:status", () => agentServer.status());
+  // Switching on issues a token, returned once here for the owner to give the agent; switching off forgets it.
+  ipcMain.handle("db:agentConnector:setEnabled", async (_e, enabled) => { const { token } = agentConnector.setEnabled(enabled === true); return { ...(await agentServer.sync()), token }; });
+  ipcMain.handle("db:agentConnector:rotate", async () => { const { token } = agentConnector.rotate(); return { ...(await agentServer.sync()), token }; });
+  ipcMain.handle("db:agentConnector:served", (_e, input) => agentConnector.served({ teamId: typeof input?.teamId === "string" ? input.teamId : "", limit: input?.limit }));
   const portalChange = (operation) => async (_e, companyId, ...args) => {
     const result = operation(companyId, ...args), portal = await clientPortal.sync();
     broadcast("db:audit:changed", { companyId });

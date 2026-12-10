@@ -214,7 +214,8 @@ export function guarded({ now = Date.now() } = {}) {
 }
 
 const KIND = { customer: "Customer", site: "Site", person: "Person", supplier: "Supplier", term: "Terms", decider: "Decides" };
-const SOURCE = { client: "customer record", site: "site record", contract: "contract", service_contract: "service contract", billing_profile: "billing terms", supplier: "supplier record", purchasing_policy: "purchasing policy" };
+/** What each kind of source record is called where a value is cited. */
+export const SOURCE = { client: "customer record", site: "site record", contract: "contract", service_contract: "service contract", billing_profile: "billing terms", supplier: "supplier record", purchasing_policy: "purchasing policy" };
 
 /**
  * The register as a team's prompt carries it: one line per fact, each value with its team, record and date. A

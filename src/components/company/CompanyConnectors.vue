@@ -77,6 +77,9 @@
 
     <CompanyFinanceRecords v-if="state.connectors?.some(tool => ['qonto', 'stripe'].includes(tool.kind) && tool.status === 'active')" :company-id="charter.id" :connectors="state.connectors || []" />
 
+    <!-- Agents on this device: off by default, this team's privacy rule, and what was served from it -->
+    <CompanyAgentConnector :key="charter.id" :charter="charter" />
+
     <!-- Catalog — the full set users can add ad-hoc -->
     <div class="conn-section-head conn-catalog-head">
       <h3 class="conn-section-title fira-sans-condensed-black-italic">{{ $ui('Available tools') }}</h3>
@@ -169,6 +172,7 @@ import CompanyMetricStrip from './CompanyMetricStrip.vue';
 import CompanyProviderConnect from './CompanyProviderConnect.vue';
 import { COMPANY_OAUTH_PROVIDERS } from '../../shared/companyOAuth.js';
 import CompanyFinanceRecords from "./CompanyFinanceRecords.vue";
+import CompanyAgentConnector from "./CompanyAgentConnector.vue";
 import { ref, reactive, computed } from "vue";
 import companyStore from "../../stores/companyStore.js";
 import { COMPANY_CONNECTOR_CATALOG, connectorCatalogEntry, supportedConnectorKinds } from "../../config/companyConnectors.js";
@@ -179,7 +183,7 @@ import { i18n } from "../../i18n/index.js";
 
 export default {
   name: "CompanyConnectors",
-  components: { BzCloseButton, CompanyFinanceRecords, CompanyMetricStrip, CompanyProviderConnect },
+  components: { BzCloseButton, CompanyAgentConnector, CompanyFinanceRecords, CompanyMetricStrip, CompanyProviderConnect },
   props: {
     state: { type: Object, required: true },
     charter: { type: Object, required: true },
