@@ -18,7 +18,7 @@ Object.assign(bundle.charter, { workspaceLicense: licence, license: status, ...s
 const restored = portability.importBundle(bundle);
 assert.ok(restored?.id && restored.id !== 'ledger', 'the old backup restores as a copy');
 const charter = companies.getById(restored.id);
-for (const key of ['workspaceLicense', 'license', 'licensed', 'unlocked', 'bypassed', 'receipt'])
+for (const key of ['workspaceLicense', 'license', 'licensed', 'unlocked', 'bypassed', 'receipt', 'price'])
   assert.equal(key in charter, false, `the restored team carries no ${key}`);
 assert.deepEqual(issues.list(restored.id).map(issue => issue.title), ['Send the quote'], 'its work comes back');
 companies.setStatus(restored.id, 'active');

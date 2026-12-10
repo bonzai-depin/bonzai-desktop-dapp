@@ -39,7 +39,7 @@ Ownership → **Web3 Guide** is the in-app entry point. Its 15 activities explai
 | Pay an agent | Remote Smart Agent → review quote/terms → social token or reviewed USDC conversion → fund escrow | Provider accepts/submits; consumer approves/disputes; settlement creates withdrawal credits; funded DEX acceptance remains required |
 | Earn for inference | Network → Provider; Rewards → Inference Provider Rewards | Only attested service seconds and funded finalized pools; stake required when earning, not when claiming; explicit claim pause applies; local timing is not entitlement |
 | Publish attribution | Datasets / training provenance → explicit registry/revenue actions | Permission and ownership assertions are not independent proof; metadata alone does not distribute funds |
-| Unlock workflows | Smart Workflows → explore/demo → workspace checkout | One-time license where enabled; separate from remote jobs and free local inference |
+| Run workflows | Smart Workflows → choose a workflow → inputs → run | Local workflows and inference are free, with no workspace licence; a remote agent service is paid separately, after its own approval |
 
 Rewards → Payments & Royalties now discovers revenue-router routes and escrow currency balances from onchain indexes. It supports native/token claims, reserved fee forwarding and workflow recovery independently of the local paid-job journal. Model trading shares use Markets' liquidity-vault controls. This requires the newly indexed contracts; renderer changes alone cannot add indexes to an older deployment.
 

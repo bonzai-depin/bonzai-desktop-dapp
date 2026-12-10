@@ -147,7 +147,8 @@ export function importBundle(bundle, options = {}) {
   delete charter.purchasingTeamId;
   delete charter.purchasingRole;
   // A backup from when a workspace licence existed may still carry its fields: none comes back, and none is checked.
-  for (const key of ['workspaceLicense', 'license', 'licensed', 'unlocked', 'bypassed', 'receipt']) delete charter[key];
+  // A charter has no price of its own: one at its top level is the licence's.
+  for (const key of ['workspaceLicense', 'license', 'licensed', 'unlocked', 'bypassed', 'receipt', 'price']) delete charter[key];
   const attachments = Object.entries(bundle.blobs || {}).map(([hash, blob]) => {
     if (!/^[a-f0-9]{64}$/.test(hash) || !/^[a-zA-Z0-9]+$/.test(blob.ext || '') || typeof blob.data !== 'string') throw new Error('Invalid attachment.');
     const bytes = Buffer.from(blob.data, 'base64');

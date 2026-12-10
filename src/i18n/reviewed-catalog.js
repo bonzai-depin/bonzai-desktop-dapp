@@ -251,8 +251,6 @@ Object.assign(reviewedCatalogOverrides.fr ||= {}, {
  'Reusable document, preparation, submission evidence, award and settlement saved. Provider and bank evidence are simulated.':'Pièce réutilisable, préparation, preuve de dépôt, attribution et versement enregistrés. Les justificatifs du financeur et de la banque sont simulés.'
 });
 
-Object.assign(reviewedCatalogOverrides.fr, {'Open demo records':'Ouvrir les dossiers de démonstration','Start another checkout':'Commencer un autre paiement','Sign in with email':'Se connecter par e-mail'});
-
 Object.assign(reviewedCatalogOverrides.fr, Object.fromEntries(Object.values(demoGuide)));
 
 Object.assign(reviewedCatalogOverrides.fr, {
@@ -280,11 +278,6 @@ Object.assign(reviewedCatalogOverrides.fr, {
  'Sample records only. This team stays outside your operating teams.':'Données fictives uniquement. Cette équipe reste séparée de vos équipes opérationnelles.',
  'Guided walkthrough':'Parcours guidé',
  'Back to my teams':'Retour à mes équipes'
-});
-
-Object.assign(reviewedCatalogOverrides.fr, {
- 'Standard unlock price · one-time purchase':'Tarif standard de déblocage · achat unique',
- 'Test checkout only: charged 1 USDC with a wallet or US$1 by card, not 1 ETH.':'Paiement de test uniquement : 1 USDC par portefeuille ou 1 $ US par carte sera débité, et non 1 ETH.'
 });
 
 Object.assign(reviewedCatalogOverrides.fr, {
