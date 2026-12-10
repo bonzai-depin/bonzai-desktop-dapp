@@ -157,6 +157,8 @@ export async function manualRoleTick(charter, roleKey) {
 
 async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) {
   if (charter.status !== "active") return { skipped: true, reason: "paused" };
+  // The owner paused this lane in the team's schedule: its timer passes; "Run now" still runs it once.
+  if (triggerType !== "manual" && charter.heartbeat?.paused?.[lane]) return { skipped: true, reason: "lane_paused" };
   if (lane === 'ceo' && !allowsAutonomousPlanning(charter)) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'workflow_tasks_only' };
   // Nothing asked, nothing planned: counted before the run opens, so an idle new team shows no activity and gains no task.
   // A live goal or an open task: a cancelled goal or finished work asks nothing more.

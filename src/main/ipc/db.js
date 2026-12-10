@@ -431,6 +431,12 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:schedules:create", (_e, companyId, input) => { const r = schedulesRepo.create(companyId, input); schedulesChanged(companyId); return r; });
   ipcMain.handle("db:schedules:update", (_e, companyId, id, patch) => { const r = schedulesRepo.update(companyId, id, patch); schedulesChanged(companyId); return r; });
   ipcMain.handle("db:schedules:remove", (_e, companyId, id) => { const r = schedulesRepo.remove(companyId, id); schedulesChanged(companyId); return r; });
+  ipcMain.handle("db:schedules:overview", (_e, companyId) => schedulesRepo.overview(companyId));
+  ipcMain.handle("db:schedules:runNow", (_e, companyId, id) => {
+    const r = schedulesRepo.runNow(companyId, id);
+    if (r.created) { schedulesChanged(companyId); broadcast("db:issues:changed", { companyId }); }
+    return r;
+  });
   ipcMain.handle("db:schedules:runDue", (_e, companyId) => {
     const r = schedulesRepo.runDue(companyId);
     if (r.created.length || r.skipped.length) schedulesChanged(companyId);

@@ -22,6 +22,13 @@ export const create = (companyId, input) => _write(api => api.create(companyId, 
 export const update = (companyId, id, patch) => _write(api => api.update(companyId, id, patch));
 export const remove = (companyId, id) => _write(api => api.remove(companyId, id));
 export const runDue = (companyId) => _write(api => api.runDue(companyId));
+/** Every schedule and heartbeat lane of the team, with its next run and how its last run ended. */
+export async function overview(companyId) {
+  const api = _api();
+  if (!api?.overview) return { active: false, items: [] };
+  return api.overview(companyId);
+}
+export const runNow = (companyId, id) => _write(api => api.runNow(companyId, id));
 export function onChanged(callback) {
   return _api()?.onChanged?.(callback) || (() => {});
 }

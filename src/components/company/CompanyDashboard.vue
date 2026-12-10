@@ -272,7 +272,7 @@
           </div>
         </div>
 
-        <CompanyPlanning :charter="charter" :goals="filteredGoals" data-tour="issues-planning" @changed="store.refreshActive()" />
+        <CompanyPlanning :charter="charter" :goals="filteredGoals" data-tour="issues-planning" @changed="store.refreshActive()" @open-task="openOperationalTask" />
         <label class="company-search work-search" data-tour="issues-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="workQuery" :aria-label="$ui('Search work')" :placeholder="$ui('Search work')" /></label>
         <div class="work-status-tabs" aria-label="Work status filter" data-tour="issues-filters">
           <button

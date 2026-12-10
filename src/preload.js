@@ -267,6 +267,8 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       create: (companyId, input) => ipcRenderer.invoke("db:schedules:create", companyId, input),
       update: (companyId, id, patch) => ipcRenderer.invoke("db:schedules:update", companyId, id, patch),
       remove: (companyId, id) => ipcRenderer.invoke("db:schedules:remove", companyId, id),
+      overview: (companyId) => ipcRenderer.invoke("db:schedules:overview", companyId),
+      runNow: (companyId, id) => ipcRenderer.invoke("db:schedules:runNow", companyId, id),
       runDue: (companyId) => ipcRenderer.invoke("db:schedules:runDue", companyId),
       onChanged: (cb) => {
         const h = (_e, p) => cb(p);

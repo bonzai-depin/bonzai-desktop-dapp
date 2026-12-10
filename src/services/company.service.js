@@ -290,6 +290,25 @@ export async function updateCompany(charter) {
   return charter;
 }
 
+/**
+ * Pause or resume one heartbeat lane of a team from its schedule: "ceo" (planning) or "roles" (task execution).
+ * The team stays active; its other lane and its schedules go on.
+ */
+export async function setLanePaused(id, lane, paused) {
+  if (!["ceo", "roles"].includes(lane)) throw new Error("Unknown recurring work.");
+  const c = await _loadCharter(id);
+  if (!c) throw new Error("not found");
+  c.heartbeat = { ...(c.heartbeat || {}), paused: { ...(c.heartbeat?.paused || {}), [lane]: Boolean(paused) } };
+  c.updatedAt = Date.now();
+  await _saveCharter(c);
+  await audit.append(c.id, {
+    kind: "schedule", role: lane === "ceo" ? "CEO" : "scheduler", action: paused ? "schedule.disabled" : "schedule.enabled",
+    status: "executed", note: lane === "ceo" ? "Team planning" : "Task execution",
+  });
+  await schedule('updateCharter', c);
+  return c;
+}
+
 /** Pause a company (heartbeat keeps running but no-ops). */
 export async function pauseCompany(id) {
   const c = await _loadCharter(id);

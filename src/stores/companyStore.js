@@ -506,6 +506,12 @@ export async function tickNow() {
   await refreshActive();
 }
 
+/** Pause or resume one heartbeat lane of a team ("ceo" planning, "roles" execution). */
+export async function setLanePaused(companyId, lane, paused) {
+  await svc.setLanePaused(companyId, lane, paused);
+  if (_state.activeId === companyId) await refreshActive();
+}
+
 export async function tickRoleNow(roleKey) {
   if (!_state.activeId) return;
   await svc.tickRoleNow(_state.activeId, roleKey);
@@ -756,6 +762,7 @@ export const companyStore = {
   dissolve,
   tickNow,
   tickRoleNow,
+  setLanePaused,
   approve,
   approveMany,
   reject,

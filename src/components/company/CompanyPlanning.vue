@@ -20,7 +20,7 @@
     </form>
 
     <div class="planning-head">
-      <span class="planning-head__title"><span class="material-symbols-outlined" aria-hidden="true">event_repeat</span>{{ $t('companyPlan.scheduledWork') }} <b class="bz-metric">{{ schedules.length }}</b></span>
+      <span v-tip="$t('companyPlan.scheduleTip')" class="planning-head__title"><span class="material-symbols-outlined" aria-hidden="true">event_repeat</span>{{ $t('companyPlan.scheduledWork') }} <b class="bz-metric">{{ items.length }}</b></span>
       <button v-if="!formOpen" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="!roles.length" @click="openForm"><span class="material-symbols-outlined" aria-hidden="true">add</span>{{ $t('companyPlan.addSchedule') }}</button>
     </div>
     <p v-if="loadError" class="planning-error" role="alert">{{ loadError }}</p>
@@ -46,17 +46,38 @@
       </footer>
     </form>
 
-    <ul v-if="schedules.length" class="planning-list">
-      <li v-for="schedule in schedules" :key="schedule.id" :class="{ 'is-paused': !schedule.enabled }">
+    <!-- Every schedule and heartbeat lane of the team: what runs, its next run in local time, how its last run
+         ended, with pause and run now (TEAM_OUTCOMES standard 5). -->
+    <ul v-if="items.length" class="planning-list">
+      <li v-for="item in items" :key="item.kind + item.id" :class="{ 'is-paused': !item.enabled }" :data-schedule="item.kind + ':' + item.id">
         <div class="planning-list__main">
-          <strong>{{ schedule.title }}</strong>
-          <small>{{ roleLabel(schedule.assigneeRole) }} · {{ cadenceLabel(schedule.cadence) }}<template v-if="schedule.enabled"> · {{ $t('companyPlan.nextRun', { date: $d(schedule.nextRunAt) }) }}</template></small>
+          <p class="planning-list__title"><strong>{{ itemTitle(item) }}</strong><span v-if="item.kind === 'lane'" class="planning-kind">{{ $t('companyPlan.heartbeat') }}</span></p>
+          <small>{{ itemWhat(item) }}</small>
+          <dl class="planning-runs">
+            <div><dt>{{ $t('companyPlan.nextLabel') }}</dt><dd>{{ nextText(item) }}</dd></div>
+            <div>
+              <dt>{{ $t('companyPlan.lastLabel') }}</dt>
+              <dd v-if="item.last">
+                <time v-if="item.last.at">{{ when(item.last.at) }}</time>
+                <span class="planning-outcome" :class="'is-' + item.last.outcome">{{ outcomeLabel(item.last.outcome) }}</span>
+                <span v-if="item.last.reason" class="planning-reason">{{ item.last.reason }}</span>
+                <button v-if="item.last.issueId && item.last.outcome !== 'missing'" v-tip="$t('companyPlan.openTaskTip')" type="button" class="planning-link" @click="emit('open-task', item.last.issueId)">{{ $t('companyPlan.openTask') }}</button>
+              </dd>
+              <dd v-else>{{ $t('companyPlan.neverRun') }}</dd>
+            </div>
+          </dl>
         </div>
-        <label class="planning-toggle">
-          <input type="checkbox" role="switch" :checked="schedule.enabled" :disabled="pending === schedule.id" @change="toggle(schedule, $event.target.checked)" />
-          <span>{{ schedule.enabled ? $t('companyPlan.active') : $t('companyPlan.paused') }}</span>
-        </label>
-        <button type="button" class="bz-iconbtn bz-iconbtn--sm" :title="$t('companyPlan.remove')" :aria-label="$t('companyPlan.remove')" :disabled="pending === schedule.id" @click="removeSchedule(schedule)"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+        <div class="planning-actions">
+          <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="!state.active || pending === item.kind + item.id || item.running"
+            v-tip="state.active ? $t('companyPlan.runNowTip') : $t('companyPlan.refusedTeamPaused')" @click="runNow(item)">
+            <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>{{ item.running || pending === item.kind + item.id ? $t('companyPlan.runningNow') : $t('companyPlan.runNow') }}
+          </button>
+          <label class="planning-toggle">
+            <input type="checkbox" role="switch" :checked="item.enabled" :disabled="pending === item.kind + item.id" :aria-label="$t('companyPlan.autoRunLabel', { name: itemTitle(item) })" @change="toggle(item, $event.target.checked)" />
+            <span>{{ item.enabled ? $t('companyPlan.active') : $t('companyPlan.paused') }}</span>
+          </label>
+          <button v-if="item.kind === 'schedule'" type="button" class="bz-iconbtn bz-iconbtn--sm" :title="$t('companyPlan.remove')" :aria-label="$t('companyPlan.remove')" :disabled="pending === item.kind + item.id" @click="removeSchedule(item)"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+        </div>
       </li>
     </ul>
     <p v-else-if="!formOpen && !loadError" class="planning-empty">{{ $t('companyPlan.noSchedules') }}</p>
@@ -71,9 +92,11 @@ import { operationText } from '../../i18n/operations.js';
 import { formatRoleTitle } from '../../services/company/presentation.js';
 import * as schedulesSvc from '../../services/company/schedules.js';
 import * as goalsSvc from '../../services/company/goals.js';
+import companyStore from '../../stores/companyStore.js';
+import { vTip } from '../../services/company/guide/tooltip.js';
 
 const props = defineProps({ charter: { type: Object, required: true }, goals: { type: Array, default: () => [] } });
-const emit = defineEmits(['changed']);
+const emit = defineEmits(['changed', 'open-task']);
 const i18n = useI18n();
 
 const MIN_EVIDENCE = 10;
@@ -96,11 +119,13 @@ async function decide(goal, met) {
 }
 
 // ─── Scheduled work ──────────────────────────────────────────────
-const schedules = ref([]), loadError = ref(''), listError = ref(''), pending = ref('');
+// The team's recurring work as the main process reads it from records (schedules.js `overview`).
+const state = ref({ active: false, items: [] }), loadError = ref(''), listError = ref(''), pending = ref('');
+const items = computed(() => state.value.items || []);
 const formOpen = ref(false), formError = ref(''), saving = ref(false);
 const draft = reactive({ title: '', description: '', assigneeRole: '', every: 'day', weekday: 1, day: 1, at: '09:00' });
 async function load() {
-  try { schedules.value = await schedulesSvc.list(props.charter.id); loadError.value = ''; }
+  try { state.value = await schedulesSvc.overview(props.charter.id); loadError.value = ''; }
   catch (error) { loadError.value = error.message || String(error); }
 }
 function openForm() {
@@ -126,17 +151,53 @@ async function createSchedule() {
     await load();
   } catch (error) { formError.value = error.message || String(error); } finally { saving.value = false; }
 }
-async function change(schedule, action) {
-  pending.value = schedule.id; listError.value = '';
+async function change(item, action) {
+  pending.value = item.kind + item.id; listError.value = '';
   try { await action(); } catch (error) { listError.value = error.message || String(error); } finally { pending.value = ''; await load(); }
 }
-const toggle = (schedule, enabled) => change(schedule, () => schedulesSvc.update(props.charter.id, schedule.id, { enabled }));
+// A schedule pauses itself; a lane pauses in the team's charter, and the team goes on.
+const toggle = (item, enabled) => change(item, () => item.kind === 'lane'
+  ? companyStore.setLanePaused(props.charter.id, item.id, !enabled).then(() => emit('changed'))
+  : schedulesSvc.update(props.charter.id, item.id, { enabled }));
+const REFUSED = { unfinished: 'companyPlan.refusedUnfinished', team_paused: 'companyPlan.refusedTeamPaused' };
+/** Run once now, on the owner's click. A refusal is said in the owner's language; the next run keeps its time. */
+function runNow(item) {
+  return change(item, async () => {
+    if (item.kind === 'lane') {
+      const run = item.id === 'ceo' ? companyStore.tickCompanyNow(props.charter.id) : companyStore.tickRoleForCompany(props.charter.id);
+      setTimeout(load, 300); // the run's lease shows it running while it works
+      await run;
+      return;
+    }
+    const result = await schedulesSvc.runNow(props.charter.id, item.id);
+    if (result?.refused) throw new Error(i18n.t(REFUSED[result.refused]));
+    emit('changed');
+  });
+}
+const LANE_WORDS = { ceo: ['companyPlan.laneCeo', 'companyPlan.laneCeoWhat'], roles: ['companyPlan.laneRoles', 'companyPlan.laneRolesWhat'] };
+const itemTitle = (item) => (item.kind === 'lane' ? i18n.t(LANE_WORDS[item.id][0]) : item.title);
+const itemWhat = (item) => (item.kind === 'lane'
+  ? `${i18n.t(LANE_WORDS[item.id][1])} · ${i18n.t('companyPlan.cadenceInterval', { minutes: item.everyMinutes })}`
+  : `${roleLabel(item.role)} · ${cadenceLabel(item.cadence)}`);
+// Dates in the owner's own time zone and language.
+const when = (ms) => new Intl.DateTimeFormat(i18n.state.locale, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
+function nextText(item) {
+  if (item.next) return when(item.next);
+  if (state.value.status && state.value.status !== 'active') return i18n.t('companyPlan.noNextTeamPaused');
+  if (!item.enabled) return i18n.t('companyPlan.noNextPaused');
+  return item.kind === 'lane' ? i18n.t('companyPlan.noNextSoon') : i18n.t('companyPlan.noNextTeamPaused');
+}
+const OUTCOMES = { done: 'outcomeDone', waiting_owner: 'outcomeWaitingOwner', waiting_team: 'outcomeWaitingTeam', failed: 'outcomeFailed', cancelled: 'outcomeCancelled',
+  running: 'outcomeRunning', queued: 'outcomeQueued', stopped: 'outcomeStopped', missing: 'outcomeMissing' };
+const outcomeLabel = (outcome) => i18n.t(`companyPlan.${OUTCOMES[outcome] || 'outcomeRunning'}`);
 function removeSchedule(schedule) {
   if (!window.confirm(i18n.t('companyPlan.removeConfirm'))) return;
   return change(schedule, () => schedulesSvc.remove(props.charter.id, schedule.id));
 }
 
-watch(() => props.charter.id, () => { formOpen.value = false; schedules.value = []; load(); }, { immediate: true });
+watch(() => props.charter.id, () => { formOpen.value = false; state.value = { active: false, items: [] }; load(); }, { immediate: true });
+// A lane's pause and the team's own pause live in the charter: read the list again when it changes.
+watch(() => [props.charter.status, JSON.stringify(props.charter.heartbeat?.paused || {})], () => load());
 // The main process creates due tasks and advances the next run; reflect that without polling.
 const stop = schedulesSvc.onChanged(payload => { if (!payload?.companyId || payload.companyId === props.charter.id) load(); });
 onBeforeUnmount(stop);
@@ -163,7 +224,7 @@ onBeforeUnmount(stop);
 .planning-error { margin: 0 auto 0 0; color: var(--bz-danger); font-size: var(--bz-size-meta); overflow-wrap: anywhere; }
 .planning-empty { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-size-body); }
 .planning-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.planning-list li { display: flex; align-items: center; gap: var(--bz-space-3); padding: var(--bz-space-3) 0; border-top: 1px solid var(--bz-border); min-width: 0; }
+.planning-list li { display: flex; align-items: flex-start; gap: var(--bz-space-4); padding: var(--bz-space-4) 0; border-top: 1px solid var(--bz-border); min-width: 0; }
 .planning-list li:first-child { border-top: 0; }
 .planning-list__main { display: grid; gap: var(--bz-space-1); flex: 1; min-width: 0; }
 .planning-list strong { font-weight: 500; font-size: var(--bz-size-body); }
@@ -171,5 +232,19 @@ onBeforeUnmount(stop);
 .planning-list li.is-paused strong { color: var(--bz-fg-mid); }
 .planning-toggle { display: inline-flex; align-items: center; gap: var(--bz-space-2); flex: none; font-size: var(--bz-size-meta); color: var(--bz-fg-mid); cursor: pointer; }
 .planning-toggle input { accent-color: var(--bz-accent); }
-@media (max-width: 600px) { .planning-list li { flex-wrap: wrap; } .planning-list__main { flex-basis: 100%; } }
+.planning-list__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--bz-space-2); margin: 0; }
+.planning-kind { padding: 0 var(--bz-space-2); border: 1px solid var(--bz-border); border-radius: var(--bz-r-pill); color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.planning-runs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--bz-space-2) var(--bz-space-6); margin: var(--bz-space-2) 0 0; }
+.planning-runs > div { display: grid; align-content: start; gap: var(--bz-space-1); min-width: 0; }
+.planning-runs dt { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.planning-runs dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--bz-space-1) var(--bz-space-2); margin: 0; color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); font-variant-numeric: tabular-nums; }
+.planning-outcome { padding: 0 var(--bz-space-2); border: 1px solid var(--bz-border); border-radius: var(--bz-r-pill); color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.planning-outcome.is-done { color: var(--bz-success); border-color: currentColor; }
+.planning-outcome.is-waiting_owner { color: var(--bz-accent); border-color: currentColor; }
+.planning-outcome.is-failed { color: var(--bz-danger); border-color: currentColor; }
+.planning-reason { flex-basis: 100%; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
+.planning-link { padding: 0; border: 0; background: none; color: var(--bz-accent); font: inherit; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); cursor: pointer; }
+.planning-link:hover, .planning-link:focus-visible { text-decoration: underline; text-underline-offset: var(--bz-space-1); }
+.planning-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bz-space-3); flex: none; }
+@media (max-width: 600px) { .planning-list li { flex-wrap: wrap; } .planning-list__main, .planning-actions { flex-basis: 100%; } }
 </style>

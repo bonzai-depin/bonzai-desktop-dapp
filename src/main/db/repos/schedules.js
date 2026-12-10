@@ -11,6 +11,8 @@ import * as audit from "./audit.js";
 import * as issuesRepo from "./issues.js";
 import { companySchedules } from "../schema/companies.js";
 import { nextRun, validateCadence } from "../../../shared/companySchedule.js";
+import * as automation from "./automation.js";
+import { LANES, taskOutcome, runOutcome, laneInterval, laneNext } from "../../../shared/scheduleOutcome.js";
 
 const PRIORITIES = ["low", "normal", "high", "urgent"];
 const UNFINISHED = ["open", "in_progress", "blocked"];
@@ -120,5 +122,65 @@ export function runDue(companyId, now = Date.now()) {
       result.created.push(issue);
     }
     return result;
+  })();
+}
+
+/**
+ * The team's recurring work in one list (TEAM_OUTCOMES standard 5): every schedule the owner made and every
+ * heartbeat lane of the team, each with its next run computed by code and its last run read from the records it
+ * left: the task a schedule created, the run record of a lane. A paused team, schedule or lane has no next run.
+ */
+export function overview(companyId, now = Date.now()) {
+  const { db } = get();
+  const row = db.prepare("SELECT status, demo_mode, charter FROM companies WHERE id = ?").get(companyId);
+  if (!row) throw new Error("Team not found.");
+  let charter = {};
+  try { charter = JSON.parse(row.charter) || {}; } catch { /* an unreadable charter keeps the defaults */ }
+  // A rehearsal does not run the owner's schedules (runDue), so it shows none as coming.
+  const active = row.status === "active" && !row.demo_mode;
+  const items = list(companyId).map((s) => {
+    const issue = s.lastIssueId ? issuesRepo.getById(companyId, s.lastIssueId) : null;
+    return {
+      kind: "schedule", id: s.id, title: s.title, role: s.assigneeRole, cadence: s.cadence, enabled: Boolean(s.enabled),
+      next: active && s.enabled ? s.nextRunAt : null,
+      last: s.lastRunAt ? { at: s.lastRunAt, issueId: s.lastIssueId, ...taskOutcome(s.lastIssueId ? issue : undefined) } : null,
+    };
+  });
+  const state = automation.getState(companyId) || {};
+  const runs = automation.recent(companyId, 200);
+  // Planning runs only for a team that plans its own work; a team that runs one workflow has execution only.
+  for (const lane of LANES.filter((l) => l !== "ceo" || !charter.workspace?.executionWorkflowId)) {
+    const paused = Boolean(charter.heartbeat?.paused?.[lane]);
+    const intervalMs = laneInterval(charter, lane);
+    const lastRun = runs.find((r) => r.lane === lane) || null;
+    const lastAt = lane === "ceo" ? state.lastCeoAt : state.lastRolesAt;
+    items.push({
+      kind: "lane", id: lane, enabled: !paused, everyMinutes: intervalMs / 60_000, running: state.activeLane === lane,
+      next: laneNext({ active, paused, lastAt, nextAt: lane === "ceo" ? state.nextCeoAt : state.nextRolesAt, intervalMs, now }),
+      last: runOutcome(lastRun),
+    });
+  }
+  return { status: row.status, demo: Boolean(row.demo_mode), active, items };
+}
+
+/**
+ * Run a schedule now, on the owner's click: one ordinary task, as a due run creates it. The next run keeps its
+ * time. Nothing is created for a paused team, or while the previous run is unfinished: the answer says which.
+ */
+export function runNow(companyId, id, now = Date.now()) {
+  const { db } = get();
+  return db.transaction(() => {
+    const schedule = getById(companyId, id);
+    if (!schedule) throw new Error("Scheduled work not found.");
+    const company = db.prepare("SELECT status, demo_mode FROM companies WHERE id = ?").get(companyId);
+    if (!company || company.status !== "active" || company.demo_mode) return { created: null, refused: "team_paused" };
+    const previous = schedule.lastIssueId ? issuesRepo.getById(companyId, schedule.lastIssueId) : null;
+    if (previous && UNFINISHED.includes(previous.status)) return { created: null, refused: "unfinished", issueId: previous.id };
+    const issue = issuesRepo.create(companyId, { title: schedule.title, description: schedule.description, assigneeRole: schedule.assigneeRole,
+      priority: schedule.priority, createdBy: "schedule", dueAt: schedule.nextRunAt || nextRun(schedule.cadence, now), labels: [`schedule:${id}`] });
+    db.prepare("UPDATE company_schedules SET last_run_at = ?, last_issue_id = ?, updated_at = ? WHERE id = ? AND company_id = ?").run(now, issue.id, now, id, companyId);
+    audit.append(companyId, { kind: "schedule", role: schedule.assigneeRole, action: "schedule.run", status: "executed", issueId: issue.id,
+      note: `Run now by the owner: ${schedule.title}`.slice(0, 500) });
+    return { created: issue, refused: null };
   })();
 }
