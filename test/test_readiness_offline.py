@@ -787,6 +787,17 @@ class VerifyTest(OfflineScope):
         self.assertTrue(self.scope["_spacy_wheel_entry"]()["strict"])
         self.assertOffline()
 
+    def test_a_file_that_changes_while_it_is_read_records_nothing(self):
+        # Its digest is of no one state of the file: a marker for it would vouch for bytes nobody read.
+        path = self.models / "model.gguf"
+        record = self.scope["_record_digest"]
+        status = record(path, self.models, self.entry["sha256"], None, None, lambda _count: os.utime(path, ns=(1, 1)))
+        self.assertEqual(status, "unreadable")
+        self.assertFalse(self.scope["_verified_marker_path"](path, self.models).exists())
+        self.assertEqual(record(path, self.models, self.entry["sha256"]), "verified", "unchanged, it is recorded")
+        self.assertTrue(self.scope["_single_file_status"](self.entry)["verified"])
+        self.assertOffline()
+
     def test_verify_reads_each_file_as_readiness_does(self):
         # The upscaler and the tagger run their pinned bytes only: readiness counts a strict file at another size as
         # missing, so Verify must say "damaged — download again", never "an update is available".

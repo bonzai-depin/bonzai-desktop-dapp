@@ -10,6 +10,7 @@ import json
 import logging
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -23,7 +24,7 @@ REPOS = ("SDXL_BASE_REPO", "SDXL_REFINER_REPO", "Z_REPO", "LTX2_REPO", "WAN_REPO
 MAPS = ("SDXL_BASE_PINNED_FILES", "SDXL_REFINER_PINNED_FILES", "Z_PINNED_FILES", "LTX2_PINNED_FILES",
         "WAN_PINNED_FILES", "LISTED_REPO_FILES", "PINNED_REPO_FILES", "HUB_REVISIONS", "VERIFIED_DIR")
 HELPERS = ("_download_repo_files", "_hub_revision", "_write_verified_marker", "_verified_marker_path", "_verified_marker",
-           "_weights_header_ok")
+           "_weights_header_ok", "_gguf_lock")
 
 
 class RepoFileDownloadTest(unittest.TestCase):
@@ -40,6 +41,7 @@ class RepoFileDownloadTest(unittest.TestCase):
             hf_hub_url=lambda repo_id, filename, revision=None, **_: f"https://example.test/{repo_id}/{revision}/{filename}",
             repo_local_dir=lambda repo_id: self.root / repo_id.replace("/", "--"),
             _is_valid_safetensors=lambda _path: True, _is_valid_gguf=lambda _path: True,
+            threading=threading, _GGUF_LOCKS={}, _GGUF_LOCKS_GUARD=threading.Lock(),
         )
         nodes = [node for node in TREE.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
                  and node.targets[0].id in (*REPOS, *MAPS)]
@@ -48,6 +50,11 @@ class RepoFileDownloadTest(unittest.TestCase):
         self.pipeline = mock.Mock(cancelled=False)
 
     def run_download(self, repo_id, manifest, transfer, verify, **options):
+        self.streaming(transfer)
+        with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=verify)}):
+            self.env["_download_repo_files"](self.pipeline, "task", repo_id, manifest, **options)
+
+    def streaming(self, transfer):
         def stream(url, dest, finish=None, **kwargs):
             # As _stream_download does: the bytes land in the .part, which is checked before it takes its name.
             part = dest.with_suffix(dest.suffix + ".part")
@@ -60,8 +67,6 @@ class RepoFileDownloadTest(unittest.TestCase):
                     raise
             part.replace(dest)
         self.env["_stream_download"] = mock.Mock(side_effect=stream)
-        with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=verify)}):
-            self.env["_download_repo_files"](self.pipeline, "task", repo_id, manifest, **options)
 
     @staticmethod
     def sparse(size):
@@ -69,6 +74,43 @@ class RepoFileDownloadTest(unittest.TestCase):
             with open(dest, "wb") as stream:
                 stream.truncate(size)
         return write
+
+    def test_a_download_started_again_waits_for_the_cancelled_one_on_the_same_file(self):
+        # A cancelled download can still be writing a file's .part, or checking it, when the owner starts it again:
+        # the new one waits for it to let go, instead of writing into the same .part beside it, or clearing the
+        # folder it writes in, which holds only an empty .part at first.
+        repo_id = self.env["SDXL_REFINER_REPO"]
+        (path, (size, _sha256)), = self.env["SDXL_REFINER_PINNED_FILES"].items()
+        release, events = threading.Event(), []
+
+        def transfer(_url, dest, **_):
+            first = not events
+            events.append("start")
+            if first:
+                release.wait(5)
+            with open(dest, "wb") as stream:
+                stream.truncate(size)
+            events.append("end")
+        self.streaming(transfer)
+        download, manifest = self.env["_download_repo_files"], [{"path": path, "size": size}]
+        with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=mock.Mock())}):
+            old = threading.Thread(target=download, args=(self.pipeline, "old", repo_id, manifest))
+            again = threading.Thread(target=download, args=(mock.Mock(cancelled=False), "again", repo_id, manifest))
+            old.start()
+            try:
+                for _ in range(500):
+                    if events:
+                        break
+                    time.sleep(0.01)
+                again.start()
+                again.join(0.3)
+                self.assertEqual(events, ["start"], "the second waited for the first to let go")
+            finally:
+                release.set()
+                old.join(5)
+                if again.is_alive() or again.ident:
+                    again.join(5)
+        self.assertEqual(events, ["start", "end"], "and found the file it finished: nothing was fetched twice")
 
     def test_every_repository_with_pinned_files_is_checked(self):
         pinned = self.env["PINNED_REPO_FILES"]

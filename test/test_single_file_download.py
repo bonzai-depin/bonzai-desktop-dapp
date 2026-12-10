@@ -219,6 +219,33 @@ class StreamDownloadTest(unittest.TestCase):
         self.assertEqual(checked, [self.body])
         self.assertEqual(self.dest.read_bytes(), self.body)
 
+    def test_a_whole_part_the_server_answers_416_without_a_length_is_finished(self):
+        # Some servers answer a range past the end with a bare 416. A .part at the pinned size is the whole file:
+        # it is checked and takes its name, never fetched again.
+        self.part.write_bytes(self.body)
+        checked = []
+        ranges = self.stream(Response(416), expected_size=len(self.body), finish=lambda part: checked.append(part.read_bytes()))
+        self.assertEqual(ranges, [f'bytes={len(self.body)}-'])
+        self.assertEqual(checked, [self.body])
+        self.assertEqual(self.dest.read_bytes(), self.body)
+        # Short of the pinned size, the same answer means the server will not resume it: it is fetched again.
+        self.dest.unlink()
+        self.requests.reset_mock()
+        self.part.write_bytes(self.body[:5])
+        ranges = self.stream(Response(416), Response(200, self.body), expected_size=len(self.body))
+        self.assertEqual(ranges, ['bytes=5-', None])
+        self.assertEqual(self.dest.read_bytes(), self.body)
+
+    def test_a_cancel_while_the_bytes_are_checked_stops_before_the_rename(self):
+        # Checking gigabytes takes a while: a cancel meanwhile leaves the owner's copy as it was, and the checked
+        # .part for a later download to finish.
+        self.dest.write_bytes(b'GGUF the owners copy')
+        cancelled = []
+        with self.assertRaises(self.env['CancelledDownload']):
+            self.stream(Response(200, self.body), is_cancelled=lambda: bool(cancelled), finish=lambda _part: cancelled.append(True))
+        self.assertEqual(self.dest.read_bytes(), b'GGUF the owners copy')
+        self.assertEqual(self.part.read_bytes(), self.body)
+
     def test_the_bytes_are_checked_before_they_take_their_final_name(self):
         # A crash while checking leaves a .part, never a file under its final name that nothing checked. Bytes the
         # check refuses are deleted, and the owner's copy at the final name stays as it was.

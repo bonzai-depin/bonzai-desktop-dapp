@@ -2572,15 +2572,16 @@ def _verified_marker_path(path: Path, root: Path) -> Path:
 
 
 def _write_verified_marker(path: Path, root: Path, sha256: str, revision: Optional[str] = None,
-                           marker: Optional[Path] = None) -> None:
+                           marker: Optional[Path] = None, info=None) -> None:
     """Records the SHA-256 this file had at its size and modification time: its pin's, or, when Verify found other
     bytes, the one it found.
 
     Readiness reads the marker instead of hashing gigabytes again. A file changed since no longer matches its marker.
-    A marker that cannot be written only costs a later check, so it never fails the download.
+    A marker that cannot be written only costs a later check, so it never fails the download. `info` is the file's
+    stat taken before it was hashed, when the caller has it: the marker then records the bytes that were read.
     """
     try:
-        info = path.stat()
+        info = info or path.stat()
         marker = marker or _verified_marker_path(path, root)
         marker.parent.mkdir(parents=True, exist_ok=True)
         staging = marker.with_name(marker.name + ".tmp")
@@ -2707,10 +2708,17 @@ def _record_digest(path: Path, root: Path, sha256: str, revision: Optional[str] 
                 progress(count)
             return count
 
+    before = path.stat()
     with path.open("rb") as stream:
         digest = hashlib.file_digest(Counted(stream), "sha256").hexdigest()
+    after = path.stat()
+    if (before.st_size, before.st_mtime_ns, before.st_ino) != (after.st_size, after.st_mtime_ns, after.st_ino):
+        # Written or replaced while it was read: the digest is of no one state of the file. Nothing is recorded, and
+        # the check says it could not read it; checked again, it is read whole.
+        logger.warning(f"[Verify] {path.name} changed while it was read; nothing recorded")
+        return "unreadable"
     matched = digest == sha256
-    _write_verified_marker(path, root, digest, revision if matched else None, marker)
+    _write_verified_marker(path, root, digest, revision if matched else None, marker, info=before)
     return "verified" if matched else "damaged"
 
 
@@ -3225,108 +3233,111 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
 
 def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest: List[Dict[str, Any]],
                          update: bool = False):
-    headers = {"Authorization": f"Bearer {_hf_token()}"} if _hf_token() else {}
-    base = repo_local_dir(repo_id)
+    # One thread at a time on a repository: a download started again after a cancel waits for the cancelled one to let
+    # go, instead of writing into the same .part beside it, or clearing the folder it is still writing in.
+    with _gguf_lock(str(repo_local_dir(repo_id))):
+        headers = {"Authorization": f"Bearer {_hf_token()}"} if _hf_token() else {}
+        base = repo_local_dir(repo_id)
 
-    # Clean up empty/corrupt repo directories before downloading
-    if base.exists():
-        # Check if directory is empty or has only empty subdirectories
-        has_real_files = any(f.is_file() and f.stat().st_size > 0 for f in base.rglob("*"))
-        if not has_real_files:
-            logger.warning(f"[Download] Removing empty/corrupt repo directory: {base}")
-            import shutil
-            shutil.rmtree(base, ignore_errors=True)
+        # Clean up empty/corrupt repo directories before downloading
+        if base.exists():
+            # Check if directory is empty or has only empty subdirectories
+            has_real_files = any(f.is_file() and f.stat().st_size > 0 for f in base.rglob("*"))
+            if not has_real_files:
+                logger.warning(f"[Download] Removing empty/corrupt repo directory: {base}")
+                import shutil
+                shutil.rmtree(base, ignore_errors=True)
 
-    base.mkdir(parents=True, exist_ok=True)
+        base.mkdir(parents=True, exist_ok=True)
 
-    # A pinned file is measured by its pinned size, whatever the listing says, and checked by its SHA-256 below.
-    pinned = PINNED_REPO_FILES.get(repo_id, {})
-    manifest = [{**f, "size": pinned[f["path"]][0]} if f["path"] in pinned else f for f in manifest]
+        # A pinned file is measured by its pinned size, whatever the listing says, and checked by its SHA-256 below.
+        pinned = PINNED_REPO_FILES.get(repo_id, {})
+        manifest = [{**f, "size": pinned[f["path"]][0]} if f["path"] in pinned else f for f in manifest]
 
-    # Calculate total bytes; if sizes unknown, use file count for consistent tracking
-    byte_total = sum(int(f.get("size") or 0) for f in manifest)
-    use_bytes = byte_total > 0
-    total = byte_total if use_bytes else max(len(manifest), 1)
-    done = 0
-    files_done = 0
-    download_manager.update_progress(pl, tid, done, total)
+        # Calculate total bytes; if sizes unknown, use file count for consistent tracking
+        byte_total = sum(int(f.get("size") or 0) for f in manifest)
+        use_bytes = byte_total > 0
+        total = byte_total if use_bytes else max(len(manifest), 1)
+        done = 0
+        files_done = 0
+        download_manager.update_progress(pl, tid, done, total)
 
-    for f in manifest:
-        if pl.cancelled:
-            return
-        rel = f["path"]
-        rsz = int(f.get("size") or 0)
-        dest = base / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        cached_file_valid = dest.exists() and (rsz == 0 or dest.stat().st_size == rsz)
-        if not update and not cached_file_valid and rel in pinned and dest.is_file() and dest.stat().st_size > 0 \
-                and (_is_valid_safetensors(dest) if dest.suffix == ".safetensors" else dest.stat().st_size > rsz):
-            # A pinned file the owner holds at another size, whose weights read, is their copy from another revision.
-            # Readiness counts it usable, so fetching what is missing keeps it: replacing it is the optional update,
-            # asked with `update`, which writes the pinned upload beside it and then replaces it.
-            logger.info(f"[Download] Keeping {rel} from another revision ({dest.stat().st_size} bytes)")
-            cached_file_valid = True
-        if cached_file_valid and dest.suffix in (".safetensors", ".gguf"):
-            cached_file_valid = _weights_header_ok(dest)
-            if not cached_file_valid:
-                logger.warning(f"[Download] Removing weights whose header does not read: {dest}")
-                dest.unlink(missing_ok=True)
-                dest.with_suffix(dest.suffix + ".part").unlink(missing_ok=True)
-        if cached_file_valid and rel in pinned and dest.stat().st_size == pinned[rel][0]:
-            # Verify found other bytes at the pinned size: damage, replaced like a missing file.
-            marker = _verified_marker(dest, base)
-            if marker and marker.get("sha256") != pinned[rel][1]:
-                logger.warning(f"[Download] Replacing damaged {rel}")
-                dest.unlink(missing_ok=True)
-                cached_file_valid = False
-        if cached_file_valid:
+        for f in manifest:
+            if pl.cancelled:
+                return
+            rel = f["path"]
+            rsz = int(f.get("size") or 0)
+            dest = base / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            cached_file_valid = dest.exists() and (rsz == 0 or dest.stat().st_size == rsz)
+            if not update and not cached_file_valid and rel in pinned and dest.is_file() and dest.stat().st_size > 0 \
+                    and (_is_valid_safetensors(dest) if dest.suffix == ".safetensors" else dest.stat().st_size > rsz):
+                # A pinned file the owner holds at another size, whose weights read, is their copy from another revision.
+                # Readiness counts it usable, so fetching what is missing keeps it: replacing it is the optional update,
+                # asked with `update`, which writes the pinned upload beside it and then replaces it.
+                logger.info(f"[Download] Keeping {rel} from another revision ({dest.stat().st_size} bytes)")
+                cached_file_valid = True
+            if cached_file_valid and dest.suffix in (".safetensors", ".gguf"):
+                cached_file_valid = _weights_header_ok(dest)
+                if not cached_file_valid:
+                    logger.warning(f"[Download] Removing weights whose header does not read: {dest}")
+                    dest.unlink(missing_ok=True)
+                    dest.with_suffix(dest.suffix + ".part").unlink(missing_ok=True)
+            if cached_file_valid and rel in pinned and dest.stat().st_size == pinned[rel][0]:
+                # Verify found other bytes at the pinned size: damage, replaced like a missing file.
+                marker = _verified_marker(dest, base)
+                if marker and marker.get("sha256") != pinned[rel][1]:
+                    logger.warning(f"[Download] Replacing damaged {rel}")
+                    dest.unlink(missing_ok=True)
+                    cached_file_valid = False
+            if cached_file_valid:
+                if use_bytes:
+                    done += (rsz or dest.stat().st_size)
+                else:
+                    files_done += 1
+                    done = files_done
+                download_manager.update_progress(pl, tid, done, total)
+                continue
+            url = hf_hub_url(repo_id=repo_id, filename=rel, repo_type="model", revision=_hub_revision(repo_id))
+
+            def finish(part: Path):
+                # Checked, and its digest recorded, while it is still the .part: only checked bytes take the final name,
+                # and a crash leaves a .part. The marker is the final file's: the rename keeps what it records.
+                if rsz > 0 and part.stat().st_size != rsz:
+                    raise ValueError(f"Downloaded {rel} has size {part.stat().st_size}, expected {rsz}")
+                if dest.suffix == ".safetensors" and not _is_valid_safetensors(part):
+                    raise ValueError(f"Downloaded {rel} is not a valid safetensors file")
+                if dest.suffix == ".gguf" and not _is_valid_gguf(part):
+                    raise ValueError(f"Downloaded {rel} is not a valid GGUF file")
+                if rel in pinned:
+                    from video_enhance import verify_asset
+                    try:
+                        verify_asset(part, pinned[rel][1])
+                    except ValueError:
+                        raise ValueError(f"Downloaded {rel} does not match its published SHA-256")
+                    _write_verified_marker(part, base, pinned[rel][1], _hub_revision(repo_id), _verified_marker_path(dest, base))
+
             if use_bytes:
-                done += (rsz or dest.stat().st_size)
+                current_done = done
+                # Use a mutable container to accumulate progress within the callback
+                accumulated = [0]
+                def make_update_cb(base, acc):
+                    def cb(inc):
+                        acc[0] += inc
+                        download_manager.update_progress(pl, tid, min(base + acc[0], total), total)
+                    return cb
+                _stream_download(url, dest, headers=headers,
+                                 update=make_update_cb(current_done, accumulated),
+                                 is_cancelled=lambda: pl.cancelled, expected_size=rsz, finish=finish)
+                done = min(done + (rsz or (dest.stat().st_size if dest.exists() else 0)), total)
             else:
+                _stream_download(url, dest, headers=headers,
+                                 update=lambda inc: None,  # No byte-level progress when tracking by file count
+                                 is_cancelled=lambda: pl.cancelled, expected_size=rsz, finish=finish)
                 files_done += 1
                 done = files_done
             download_manager.update_progress(pl, tid, done, total)
-            continue
-        url = hf_hub_url(repo_id=repo_id, filename=rel, repo_type="model", revision=_hub_revision(repo_id))
-
-        def finish(part: Path):
-            # Checked, and its digest recorded, while it is still the .part: only checked bytes take the final name,
-            # and a crash leaves a .part. The marker is the final file's: the rename keeps what it records.
-            if rsz > 0 and part.stat().st_size != rsz:
-                raise ValueError(f"Downloaded {rel} has size {part.stat().st_size}, expected {rsz}")
-            if dest.suffix == ".safetensors" and not _is_valid_safetensors(part):
-                raise ValueError(f"Downloaded {rel} is not a valid safetensors file")
-            if dest.suffix == ".gguf" and not _is_valid_gguf(part):
-                raise ValueError(f"Downloaded {rel} is not a valid GGUF file")
-            if rel in pinned:
-                from video_enhance import verify_asset
-                try:
-                    verify_asset(part, pinned[rel][1])
-                except ValueError:
-                    raise ValueError(f"Downloaded {rel} does not match its published SHA-256")
-                _write_verified_marker(part, base, pinned[rel][1], _hub_revision(repo_id), _verified_marker_path(dest, base))
-
-        if use_bytes:
-            current_done = done
-            # Use a mutable container to accumulate progress within the callback
-            accumulated = [0]
-            def make_update_cb(base, acc):
-                def cb(inc):
-                    acc[0] += inc
-                    download_manager.update_progress(pl, tid, min(base + acc[0], total), total)
-                return cb
-            _stream_download(url, dest, headers=headers,
-                             update=make_update_cb(current_done, accumulated),
-                             is_cancelled=lambda: pl.cancelled, expected_size=rsz, finish=finish)
-            done = min(done + (rsz or (dest.stat().st_size if dest.exists() else 0)), total)
-        else:
-            _stream_download(url, dest, headers=headers,
-                             update=lambda inc: None,  # No byte-level progress when tracking by file count
-                             is_cancelled=lambda: pl.cancelled, expected_size=rsz, finish=finish)
-            files_done += 1
-            done = files_done
-        download_manager.update_progress(pl, tid, done, total)
-        time.sleep(0)
+            time.sleep(0)
 
 
 def _download_single_file(pl: PipelineDownload, tid: str, name: str, url: str, size_hint: int = 0, sha256: str = ""):
@@ -3401,7 +3412,8 @@ def _stream_download(url, dest, headers, update, is_cancelled=None, expected_siz
     any, stays as it was.
 
     A .part larger than `expected_size`, or one the server will not resume (416) that is not the whole file, holds
-    bytes of something else: it is deleted and the file fetched from its first byte.
+    bytes of something else: it is deleted and the file fetched from its first byte. A cancel stops it before the
+    rename, even one that comes while `finish` reads the bytes.
     """
     tmp = dest.with_suffix(dest.suffix + ".part")
     if expected_size > 0 and tmp.is_file() and tmp.stat().st_size > expected_size:
@@ -3415,7 +3427,10 @@ def _stream_download(url, dest, headers, update, is_cancelled=None, expected_siz
         with requests.get(url, headers=range_headers, stream=True, timeout=(10, 600)) as r:
             if r.status_code == 416 and downloaded > 0:
                 remote_size = r.headers.get("Content-Range", "").rsplit("/", 1)[-1]
-                if remote_size.isdigit() and int(remote_size) == downloaded:
+                # The server says how long the file is, or, saying nothing, the .part is already the file's pinned
+                # size: either way it holds the whole file, and `finish` checks it instead of fetching it again.
+                whole = int(remote_size) == downloaded if remote_size.isdigit() else 0 < expected_size == downloaded
+                if whole:
                     update(downloaded)
                     break
                 logger.warning("[Download] The server will not resume %s; starting it again", tmp.name)
@@ -3454,6 +3469,10 @@ def _stream_download(url, dest, headers, update, is_cancelled=None, expected_siz
         except Exception:
             tmp.unlink(missing_ok=True)
             raise
+    if is_cancelled and is_cancelled():
+        # Cancelled while its bytes were checked: they keep their .part and the owner's file at `dest` stays as it
+        # was. A later download finishes the .part without fetching it again.
+        raise CancelledDownload()
     try:
         tmp.replace(dest)
     except FileNotFoundError:
