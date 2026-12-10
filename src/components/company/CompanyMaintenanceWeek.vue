@@ -16,7 +16,8 @@ const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const declining = ref(false);
 const picks = ref({});
 const reset = () => { picks.value = Object.fromEntries(props.proposal.placed.map((p) => [p.orderId, { day: p.day, technician: p.technician, kept: true }])); };
-watch(() => props.proposal, reset, { immediate: true });
+// A new week closes the refusal step: a confirm only ever refuses the week the owner was shown when they opened it.
+watch(() => props.proposal, () => { reset(); declining.value = false; }, { immediate: true });
 const dayName = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long" }); };
 const time = (ms) => new Date(ms).toLocaleTimeString(i18n.state.locale, { hour: "2-digit", minute: "2-digit" });
 const moved = (p) => picks.value[p.orderId]?.day !== p.day || picks.value[p.orderId]?.technician !== p.technician;
@@ -87,7 +88,8 @@ const accept = () => emit("accept", kept.value.map((p) => ({ orderId: p.orderId,
     </section>
     <p class="week-sub">{{ ui("Accepter fixe les créneaux dans votre planning. Rien n’est envoyé : prévenir un client reste soumis à vos consignes et à votre accord.") }}</p>
     <div class="week-actions">
-      <button class="bz-btn bz-btn--primary" :disabled="busy || !kept.length" @click="accept">{{ changed ? ui("Accepter avec mes changements ({count})", { count: kept.length }) : ui("Accepter la semaine ({count})", { count: kept.length }) }}</button>
+      <!-- One filled button at a time: while the refusal step is open, its confirm is the one. -->
+      <button class="bz-btn" :class="declining ? 'bz-btn--ghost' : 'bz-btn--primary'" :disabled="busy || !kept.length" @click="accept">{{ changed ? ui("Accepter avec mes changements ({count})", { count: kept.length }) : ui("Accepter la semaine ({count})", { count: kept.length }) }}</button>
       <button v-if="changed" class="bz-btn bz-btn--ghost" :disabled="busy" @click="reset">{{ ui("Revenir à la proposition") }}</button>
       <button class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="declining" @click="declining = !declining">{{ ui("Refuser la semaine") }}</button>
     </div>
