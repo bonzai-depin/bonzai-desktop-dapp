@@ -194,22 +194,56 @@ const samePhone = (a, b) => { const n = Math.min(9, a.length, b.length); return 
 const OF = new Set(["de", "du", "des", "d", "of", "from", "at", "chez", "del", "von", "di"]);
 const ARTICLES = new Set(["l", "la", "le", "les", "the", "el", "los", "las"]);
 
+// Review 34. What a task writes as a reference or a name is found by its shape, whether or not a record holds it: one
+// no record holds ("OT-2026-0007", one zero short) names nothing, and the call says so rather than send every recent
+// record. An address (an email, a web address, "@orange.fr") names a record only whole, as the record holds it: its
+// words ("bernard" in x.bernard@orange.fr, "dupont" in a link) name no one.
+const WEB = /(?:https?:\/\/|www\.)[^\s<>"'«»]+/giu;
+const DOMAIN = /(?<![\p{L}\p{N}._%+-])@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+const QUOTED = /«\s*([^«»\n]{2,80}?)\s*»|“([^“”\n]{2,80}?)”|"([^"\n]{2,80}?)"/gu;
+// Capitalised in English though no one's name: a run of capitals they are in is not, for them, a name.
+const CALENDAR = new Set("monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "));
+const compact = (v) => fold(v).replace(/[^\p{L}\p{N}]+/gu, "");
+const webOf = (v) => String(v).toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[.,;:!?)\]/]+$/, "");
+const blank = (text, re) => text.replace(re, (m) => " ".repeat(m.length));
+// A phone written as one: from + or 0, never a date.
+const phoneShaped = (raw) => /^[+0]/.test(raw) && !/^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}$/.test(raw);
+// A record's number: letters then digits joined by a hyphen (OT-2026-00007, BC-778, M-2025-03), capitals then four
+// digits or more (BC7781); written with spaces (OT 2026 00007) only after letters some record's number starts with.
+const codeShaped = (raw) => (/^\p{L}{1,4}-\d[\d-]*$/u.test(raw) && digitsOf(raw).length >= 2) || /^\p{Lu}{1,4}\d{4,}$/u.test(raw);
+
+/** The addresses a task writes, and the task with them blanked out, so their words name no one. */
+function addressesOf(text) {
+  const raw = String(text ?? "");
+  const emails = [...raw.matchAll(EMAIL)].map((m) => ({ at: m.index, name: m[0].replace(/[.]+$/, "") }));
+  let masked = blank(raw, EMAIL);
+  const webs = [...masked.matchAll(WEB)].map((m) => ({ at: m.index, name: m[0].replace(/[.,;:!?)\]]+$/, "") }));
+  masked = blank(masked, WEB);
+  const domains = [...masked.matchAll(DOMAIN)].map((m) => ({ at: m.index, name: m[0] }));
+  return { masked: blank(masked, DOMAIN), emails, webs, domains };
+}
+
 /**
  * The entities a task names, as code finds them: names longest first, references, and what one record says of
  * another. Returns the entities named (with what they hold and what holds them), the names that match more than
  * one record and so name none, and whether the task names anything at all.
  */
-function namedBy(text, graph) {
-  const toks = tokensOf(text), { nodes, ancestors } = graph;
+function namedBy(text, graph, known = []) {
+  const { masked, emails: written, webs, domains } = addressesOf(text);
+  const toks = tokensOf(masked), { nodes, ancestors } = graph;
   const hits = [];
-  for (const node of nodes.values()) for (const needle of node.needles) {
+  const found = (needle, take) => {
     const list = needle.split(" ");
     for (let i = at(toks, list); i >= 0; i = at(toks, list, i + 1)) {
       // A word of everyday speech names no one unless written as a name or after a title.
       if (list.length === 1 && COMMON.has(list[0]) && !(toks[i].cap && !toks[i].initial) && !TITLES.has(toks[i - 1]?.f)) continue;
-      hits.push({ s: i, e: i + list.length, key: node.key });
+      take(i, i + list.length);
     }
-  }
+  };
+  for (const node of nodes.values()) for (const needle of node.needles) found(needle, (s, e) => hits.push({ s, e, key: node.key }));
+  // Names of what is not a record (a team, a thread's subject): a run of capitals that is one of them names something.
+  const spoken = [];
+  for (const needle of known) found(needle, (s, e) => spoken.push({ s, e }));
   // The longest name first: "Hôtel du Parc" leaves no "Parc" behind it. Names of the very same words are one mention.
   hits.sort((a, b) => (b.e - b.s) - (a.e - a.s) || a.s - b.s);
   const claimed = [], spans = new Map();
@@ -228,16 +262,80 @@ function namedBy(text, graph) {
     while (i < toks.length && (OF.has(toks[i].f) || ARTICLES.has(toks[i].f))) { of ||= OF.has(toks[i].f); i++; }
     if (of && startsAt.has(i)) sp.of = startsAt.get(i);
   }
-  // References only one record holds: an email, a phone, a number such as OT-2026-00012, BC-7781 or M-2025-003.
-  const emails = [...String(text).matchAll(EMAIL)].map((m) => m[0].toLowerCase().replace(/[.]+$/, ""));
-  const phones = [...String(text).matchAll(PHONE)].map((m) => digitsOf(m[0])).filter((d) => d.length >= 8);
-  const firm = new Set();
+  // References only one record holds: an email, a phone, a number such as OT-2026-00012, BC-7781 or M-2025-003, a web
+  // address; each as a record holds it, a number in capitals or small letters, with hyphens or spaces.
+  const emails = written.map((e) => e.name.toLowerCase());
+  const phones = [...masked.matchAll(PHONE)].map((m) => ({ at: m.index, name: m[0].trim(), digits: digitsOf(m[0]) })).filter((p) => p.digits.length >= 8);
+  const prefixes = new Set([...nodes.values()].flatMap((n) => [...n.refs].map((r) => r.match(/^(\p{L}{1,4})[-\s]?\d/u)?.[1]).filter(Boolean).map(fold)));
+  const codes = [];
+  toks.forEach((t, i) => {
+    const raw = masked.slice(t.start, t.end);
+    if (codeShaped(raw)) { codes.push({ at: t.start, name: raw, s: i, e: i + 1 }); return; }
+    // "OT 2026 00007": capitals some record's number starts with, then groups of digits.
+    if (!/^\p{Lu}{1,4}$/u.test(raw) || !prefixes.has(t.f)) return;
+    let e = i + 1;
+    while (e < toks.length && /^\d{2,}$/.test(toks[e].f) && /^ ?$/.test(masked.slice(toks[e - 1].end, toks[e].start))) e++;
+    if (e - i >= 2 && digitsOf(masked.slice(t.start, toks[e - 1].end)).length >= 3) codes.push({ at: t.start, name: masked.slice(t.start, toks[e - 1].end), s: i, e });
+  });
+  const firm = new Set(), held = new Set();
   for (const node of nodes.values()) for (const ref of node.refs) {
-    const hit = ref.includes("@") ? emails.includes(ref.toLowerCase())
-      : isPhone(ref) ? phones.some((p) => samePhone(p, digitsOf(ref)))
-      : /\p{L}/u.test(ref) && /\d/.test(ref) && ref.length >= 4 ? at(toks, words(ref)) >= 0
-      : digitsOf(ref).length >= 6 && at(toks, words(ref)) >= 0;
-    if (hit) firm.add(node.key);
+    const mail = ref.includes("@") && emails.includes(ref.toLowerCase());
+    const web = !ref.includes("@") && /[./]/.test(ref) && /\p{L}/u.test(ref) && webs.filter((w) => webOf(w.name) === webOf(ref));
+    const phone = isPhone(ref) && phones.filter((p) => samePhone(p.digits, digitsOf(ref)));
+    const code = !ref.includes("@") && !isPhone(ref) && codes.filter((c) => compact(c.name) === compact(ref));
+    const hit = ref.includes("@") ? mail
+      : isPhone(ref) ? phone.length > 0
+      : (web && web.length) || code.length > 0 || (/\p{L}/u.test(ref) && /\d/.test(ref) && ref.length >= 4 ? at(toks, words(ref)) >= 0
+      : digitsOf(ref).length >= 6 && at(toks, words(ref)) >= 0);
+    if (!hit) continue;
+    firm.add(node.key);
+    if (mail) held.add(`@${ref.toLowerCase()}`);
+    for (const x of [...(web || []), ...(phone || []), ...(code || [])]) held.add(x.at);
+  }
+  // What the task writes as a reference no record holds, and names it writes no record has: each is said, and the
+  // call is sent no record in its place. A name is a word written with a capital inside a sentence, with the
+  // capitals, titles and "du" around it, or words in quotes; one a record or a team is named by, even in part, is not said.
+  const covered = (s, e) => hits.some((h) => h.s < e && h.e > s) || spoken.some((h) => h.s < e && h.e > s) || codes.some((c) => c.s < e && c.e > s && held.has(c.at));
+  const tokenRange = (from, to) => { const r = toks.map((t, i) => [t, i]).filter(([t]) => t.start >= from && t.end <= to).map(([, i]) => i); return r.length ? [r[0], r.at(-1) + 1] : null; };
+  const unmatched = [
+    ...written.filter((e) => !held.has(`@${e.name.toLowerCase()}`)),
+    ...webs.filter((w) => !held.has(w.at)), ...domains,
+    ...phones.filter((p) => phoneShaped(p.name) && !held.has(p.at)),
+    ...codes.filter((c) => !held.has(c.at)),
+  ];
+  const shaped = unmatched.length + written.length + webs.length + codes.length > 0;
+  const quotes = [...masked.matchAll(QUOTED)].map((m) => ({ at: m.index, end: m.index + m[0].length, name: (m[1] || m[2] || m[3]).trim() }));
+  for (const q of quotes) {
+    const r = tokenRange(q.at, q.end);
+    if (!r || !/\p{L}/u.test(q.name) || codes.some((c) => c.s >= r[0] && c.e <= r[1]) || covered(...r)) continue;
+    unmatched.push({ at: q.at, name: q.name });
+  }
+  const inQuote = (i) => quotes.some((q) => toks[i].start >= q.at && toks[i].end <= q.end);
+  const capital = (i) => toks[i].cap && !CALENDAR.has(toks[i].f) && !inQuote(i) && !codes.some((c) => i >= c.s && i < c.e);
+  for (let i = 0; i < toks.length; i++) {
+    if (!capital(i)) continue;
+    let e = i + 1, last = i;
+    while (e < toks.length && /^[\s'’-]*$/.test(masked.slice(toks[e - 1].end, toks[e].start))) {
+      if (capital(e)) last = e; else if (!(OF.has(toks[e].f) || ARTICLES.has(toks[e].f))) break;
+      e++;
+    }
+    const end = last + 1;
+    // The words of the run that are a name, not a title; and whether a title is written before them ("M. Laurent").
+    const name = (from) => toks.slice(from, end).filter((t, k) => capital(from + k) && !TITLES.has(t.f));
+    const titled = (from) => toks.slice(from, end).some((t) => TITLES.has(t.f)) || TITLES.has(toks[from - 1]?.f);
+    const qualifies = (from) => { const n = name(from); return n.length >= 1 && (titled(from) || n.some((t) => !t.initial)); };
+    // A sentence's first word joined to a name is the verb before it ("Relancer Hotel du Parcs", "Appeler Mme Laurent");
+    // joined by "du", it is the name's own ("Hotel du Parcs attend").
+    const from = toks[i].initial && !TITLES.has(toks[i].f) && i + 1 < end && capital(i + 1) && qualifies(i + 1) ? i + 1 : i;
+    // Said with the title, the legal form or the word in capitals written before it ("M. Laurent", "SCI Bellevues",
+    // "EHPAD Les Hibiscu").
+    const lead = from > 0 && (DROPPED.has(toks[from - 1].f) || /^\p{Lu}{2,6}$/u.test(masked.slice(toks[from - 1].start, toks[from - 1].end)));
+    if (!qualifies(from) || covered(from, end)) { i = last; continue; }
+    const at = toks[lead ? from - 1 : from].start, prior = unmatched.at(-1);
+    // Two names no record holds, joined by "et" or "and", are one: "Filtres et Cies".
+    if (prior?.to && /^\s+(?:et|and|&|y|und)\s+$/i.test(masked.slice(prior.to, at))) { prior.name = String(text).slice(prior.at, toks[last].end); prior.to = toks[last].end; }
+    else unmatched.push({ at, to: toks[last].end, name: String(text).slice(at, toks[last].end) });
+    i = last;
   }
   const resolved = new Map(), ambiguous = [];
   for (const sp of list) if (sp.cands.size === 1 && !sp.of) { resolved.set(sp, new Set(sp.cands)); for (const k of sp.cands) firm.add(k); }
@@ -273,7 +371,13 @@ function namedBy(text, graph) {
   const goDown = (k) => { if (all.has(k)) return; all.add(k); for (const c of nodes.get(k).children) goDown(c); };
   for (const k of direct) goUp(k);
   for (const k of up) goDown(k);
-  return { named: all, ambiguous, any: list.length > 0 || firm.size > 0 };
+  const said = new Set();
+  return {
+    named: all, ambiguous,
+    unmatched: unmatched.sort((a, b) => a.at - b.at).map((u) => u.name.replace(/\s+/g, " ").trim()).filter((n) => n && !said.has(n) && said.add(n)),
+    // A task that writes a reference or a name, held by a record or not, is about it: never about the latest records.
+    any: list.length > 0 || firm.size > 0 || shaped || unmatched.length > 0,
+  };
 }
 
 const NOT_SENT = "Not sent (code chose what this call is given):";
@@ -304,8 +408,11 @@ const MORE_CHARS = 300;
  *   unsent: { ambiguous: Array, more: object|undefined } }}
  */
 export function selectContext({ text = "", blocks = [], budget = CONTEXT_CHARS, reserve = 0 } = {}) {
-  const said = ` ${words(text).join(" ")} `, terms = termsOf(text);
-  const graph = graphOf(blocks), found = namedBy(text, graph), { nodes, entityOf, rootOf } = graph;
+  // An address's words are not the task's: "bernard" in x.bernard@orange.fr names no one and shares nothing (review 34).
+  const plain = addressesOf(text).masked;
+  const said = ` ${words(plain).join(" ")} `, terms = termsOf(plain);
+  const graph = graphOf(blocks), { nodes, entityOf, rootOf } = graph;
+  const found = namedBy(text, graph, blocks.flatMap((b) => (b.items || []).filter((i) => !entityOf.has(i)).flatMap((i) => (i.subjects || []).flatMap(needles))));
   const generic = (item) => !entityOf.has(item) && (item.subjects || []).some((s) => spoken(said, s));
   const named = (item) => (entityOf.has(item) ? found.named.has(entityOf.get(item)) : generic(item));
   const entityKey = (item) => entityOf.get(item) ?? (item.subjects?.length ? `~${fold(item.subjects[0])}` : `#${item.id}`);
@@ -366,7 +473,11 @@ export function selectContext({ text = "", blocks = [], budget = CONTEXT_CHARS, 
   }
   // What the call cannot send, said in a line or two: a name that matches more than one record, and the named
   // entities none of whose records fit.
-  const ambiguousLines = found.ambiguous.map((a) => `- ${a.name}: ${a.count} matches (${a.kinds.join(", ")}), not sent`);
+  const ambiguousLines = [
+    ...found.ambiguous.map((a) => `- ${a.name}: ${a.count} matches (${a.kinds.join(", ")}), not sent`),
+    // Review 34: a reference or a name no record holds. Nothing is sent in its place; the model asks the owner.
+    ...found.unmatched.slice(0, 10).map((name) => `- ${name.slice(0, 120)}: no matching record`),
+  ];
   const entitiesKept = new Set(kept.filter((p) => p.why === "named" && entityOf.has(p.item)).map((p) => rootOf(entityOf.get(p.item))));
   const noteRoom = (ambiguousLines.length || entitiesKept.size > 1 ? NOT_SENT.length + 3 : 0) + ambiguousLines.reduce((n, l) => n + l.length + 1, 0) + (entitiesKept.size > 1 ? MORE_CHARS + 1 : 0);
   // Everything the call sends counts: an item, its number and line break, and a block's header, footer and the
@@ -422,7 +533,7 @@ export function selectContext({ text = "", blocks = [], budget = CONTEXT_CHARS, 
       exception: short && item.exception ? { kind: item.exception.kind, values: [] } : item.exception, ...(short ? { short: true } : {}),
     })),
     dropped, chars: out.length, offered,
-    unsent: { ambiguous: found.ambiguous, more: more && { count: more.count, kind: more.kind, names: more.names } },
+    unsent: { ambiguous: found.ambiguous, unmatched: found.unmatched, more: more && { count: more.count, kind: more.kind, names: more.names } },
   };
 }
 
@@ -447,9 +558,11 @@ export function sentList(selection, { call = "step", at = Date.now(), instructio
     n: s.n, kind: s.kind, label: cut(s.label, 160) || "", why: s.why, chars: s.chars, detail: cut(s.detail, 240), subject: cut(s.subject, 160), fact: s.fact || undefined,
     at: Number(s.at) || undefined, open: s.open || undefined, exception: s.exception || undefined, short: s.short || undefined,
   }));
-  // What the call could not send: names that match more than one record, and entities none of whose records fit.
-  const unsent = selection.unsent && (selection.unsent.ambiguous?.length || selection.unsent.more) ? {
+  // What the call could not send: names that match more than one record, references and names no record holds, and
+  // entities none of whose records fit.
+  const unsent = selection.unsent && (selection.unsent.ambiguous?.length || selection.unsent.unmatched?.length || selection.unsent.more) ? {
     ambiguous: (selection.unsent.ambiguous || []).slice(0, 10).map((a) => ({ name: cut(a.name, 120), count: a.count, kinds: a.kinds.slice(0, 6) })),
+    unmatched: selection.unsent.unmatched?.length ? selection.unsent.unmatched.slice(0, 10).map((name) => cut(name, 120)) : undefined,
     more: selection.unsent.more ? { count: selection.unsent.more.count, kind: selection.unsent.more.kind, names: selection.unsent.more.names.slice(0, 20).map((n) => cut(n, 120)) } : undefined,
   } : undefined;
   // Stored as JSON on the step: a field an item does not have is left out, not written empty.

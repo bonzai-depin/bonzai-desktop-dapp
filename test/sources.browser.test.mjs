@@ -220,3 +220,41 @@ test('an answer is shown as written: its lines and lists kept, no space added af
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Review 34. A reference or a name in the task that no record holds is said under the answer, where the owner reads it
+// and can correct the task, and in the list of what was not sent; nothing was sent in its place.
+test('a reference no record holds is said under the answer and in what was not sent', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    const missing = { ...sent, items: sent.items.slice(0, 1), unsent: { unmatched: ['OT-2026-0007', 'Hotel du Parcs'] } };
+    await mountBrief(page, { given: missing, text: "Je n'ai trouvé aucune intervention OT-2026-0007 [no source]. Laquelle faut-il envoyer ?" });
+    const row = page.locator('.brief-handed').filter({ hasText: 'Relancer Dupont sur le devis' });
+    const note = row.locator('.context-sent__unmatched');
+    await note.waitFor();
+    assert.equal((await note.innerText()).replace(/search_off\s*/, '').trim(), 'No matching record for OT-2026-0007 and Hotel du Parcs: nothing was sent in its place. Check the name or the number in the task.');
+    assert.equal(await note.getAttribute('role'), 'status');
+    await row.getByRole('button', { name: 'See what was sent' }).click();
+    const group = page.locator('dialog .context-sent__group[data-part="unsent"]');
+    assert.deepEqual(await group.locator('li strong').allInnerTexts(), ['OT-2026-0007: no matching record', 'Hotel du Parcs: no matching record']);
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await page.keyboard.press('Escape');
+      for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 1000 });
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+        await row.screenshot({ path: `${shots}/sources-unmatched-${theme}-${width}.png` });
+      }
+    }
+    // Every language says it.
+    for (const locale of ['zh', 'ko', 'ja', 'es', 'fr', 'ru']) {
+      await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+      assert.doesNotMatch(await note.innerText(), /No matching record/, locale);
+      assert.match(await note.innerText(), /OT-2026-0007/, locale);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { selectContext, sentList, needles, CALL_CHARS } from "../src/shared/contextSelection.js";
-import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject, agentObservations } from "../src/services/company/agentLoop.js";
+import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject, agentObservations, AGENT_PROTOCOL } from "../src/services/company/agentLoop.js";
 import { callParts } from "../src/services/company/callParts.js";
 import { runFixture } from "./helpers/company-fixture.mjs";
 import { company, blocks, legacyContext, ownerOf, TASKS, REVIEW_TASKS } from "./fixtures/team-task-corpus.mjs";
@@ -365,4 +365,68 @@ test("a long note on the owner's list ends at a word, with an ellipsis", () => {
   const zh = sentList({ sent: [{ n: 1, kind: "notes", detail: "杜邦在两份更换报价之间犹豫".repeat(30) }], chars: 1, offered: 1, dropped: { count: 0 } }).items[0].detail;
   assert.ok(zh.length === 240 && zh.endsWith("…") && "杜邦在两份更换报价之间犹豫".repeat(30).startsWith(zh.slice(0, -1)), zh.slice(-6));
   assert.equal(sentList({ sent: [{ n: 1, kind: "notes", detail: "Rappeler lundi." }], chars: 1, offered: 1, dropped: { count: 0 } }).items[0].detail, "Rappeler lundi.");
+});
+
+// Review 34, MEDIUM 1. A reference no record held was taken for "nothing named": "Envoyer le rapport de OT-2026-0007
+// au client" (one zero short) was given the 20 latest interventions of 6 customers, and the model could take any of
+// them for the one meant. Whatever a task writes as a reference or a name now names it: held by no record, nothing is
+// sent in its place, the call says so, and the owner reads it under the answer. The latest records go only to a task
+// that names nothing at all.
+test("a reference or a name no record holds is said, and no record is sent in its place", async () => {
+  const sources = company({ crowded: true });
+  const flat = (v) => String(v).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const held = new Set([...sources.interventions.flatMap((w) => [w.workOrderNumber, w.clientOiNumber]), ...sources.register.flatMap((f) => f.values)].filter(Boolean).map(flat));
+  const names = new Set(sources.register.map((f) => flat(f.subject.replace(/\s*\([^()]*\)$/, ""))));
+  // The typo shapes review 34 found sent every recent record, over every reference and name of the company.
+  const codes = [...sources.interventions.flatMap((w) => [w.workOrderNumber, w.clientOiNumber]).filter(Boolean),
+    ...sources.register.filter((f) => f.fact === "market_number").flatMap((f) => f.values)];
+  const typos = [
+    ...codes.flatMap((ref) => [ref.replace(/0(?=\d+$)/, ""), `${ref}1`, ref.slice(0, -1), ref.replace(/\d$/, (d) => String((+d + 5) % 10)), ref.replace(/-(\d+)$/, (m, d) => `-${d}0`)])
+      .map((x) => [x, `Envoyer le rapport de ${x} au client`]),
+    ...sources.register.filter((f) => f.fact === "phone").flatMap((f) => [f.values[0].replace(/\s*\d+$/, ""), f.values[0].replace(/\d$/, (d) => String((+d + 5) % 10))])
+      .filter((x) => /^[+0]/.test(x)).map((x) => [x, `Rappeler le ${x} au sujet du devis`]),
+    ...sources.register.filter((f) => f.fact === "email").flatMap((f) => { const [local, domain] = f.values[0].split("@"); return [`x.${local}@${domain}`, `@${domain}`, `${local}@${domain.replace(".", "s.")}`]; })
+      .map((x) => [x, `Écrire à ${x} pour confirmer le passage`]),
+    ...[...new Set(sources.register.filter((f) => ["customer", "supplier"].includes(f.kind)).map((f) => f.subject))]
+      .map((name) => name.normalize("NFD").replace(/\p{M}/gu, "")).map((name) => (/s$/.test(name) ? name.slice(0, -1) : `${name}s`))
+      .map((x) => [x, `Relancer ${x} sur l'offre`]),
+    ["Mme Laurent", "Appeler Mme Laurent demain"],
+    ["https://portal.example/clients/dupont", "Ouvrir https://portal.example/clients/dupont pour vérifier"],
+  ].filter(([x]) => !held.has(flat(x)) && !names.has(flat(x)));
+  assert.ok(typos.length > 120, `${typos.length} shapes`);
+  for (const [token, text] of typos) {
+    const r = await call(sources, text);
+    assert.deepEqual(r.sent.filter((s) => s.why === "recent").map((s) => s.id), [], `${text}: no latest records in its place`);
+    const records = r.sent.filter((s) => ["register", "maintenance"].includes(s.kind) && !/approves|deputy_for/.test(s.fact || ""));
+    assert.deepEqual(records.map((s) => s.id), [], `${text}: no customer's or supplier's record`);
+    // Said as written; a name by its words, without a number written after it ("Galerie 46s" is said "Galerie").
+    const said = r.unsent.unmatched.find((u) => u === token || (/[a-z]/i.test(u) && token.startsWith(u) && /^\s+\d/.test(token.slice(u.length))));
+    assert.ok(said, `${text}: said (${JSON.stringify(r.unsent.unmatched)})`);
+    assert.ok(r.text.includes(`- ${said}: no matching record`), `${text}: the call says it`);
+  }
+
+  // Written another way, a reference still names its record: in small letters, with spaces, exactly as held.
+  for (const w of sources.interventions) for (const form of [w.workOrderNumber.toLowerCase(), w.workOrderNumber.replace(/-/g, " ")]) {
+    const r = await call(sources, `Envoyer le rapport de ${form} au client`);
+    assert.ok(r.sent.some((s) => s.id === w.id), `${form} names ${w.workOrderNumber}`);
+    assert.deepEqual(r.unsent.unmatched, [], `${form} is held`);
+  }
+  // An address names a record only whole: one word of it names no one.
+  const bernard = await call(sources, "Écrire à x.bernard@orange.fr pour confirmer");
+  assert.ok(!bernard.sent.some((s) => /Bernard/.test(s.id)), "x.bernard@orange.fr is not Bernard's");
+  assert.ok((await call(sources, "Écrire à j.bernard@orange.fr pour confirmer")).sent.some((s) => s.id === "register:Bernard|email"), "j.bernard@orange.fr is");
+
+  // A task that names nothing still gets the latest records; a date is not a phone, a weekday not a name.
+  for (const text of ["Préparer le planning de la semaine prochaine", "Planifier les visites du 01/12/2026", "Plan Monday's visits"]) {
+    const r = await call(sources, text);
+    assert.ok(r.sent.some((s) => s.why === "recent"), `${text}: the latest records`);
+    assert.deepEqual(r.unsent.unmatched, [], text);
+  }
+  // A team's name is not a record's, and is no typo.
+  assert.deepEqual((await call(sources, "Ask the Facturation team where the invoice for Garage May stands")).unsent.unmatched, []);
+
+  // The owner's list keeps what was not found, and the protocol tells the model to ask rather than pick a record.
+  const list = sentList(await call(sources, "Envoyer le rapport de OT-2026-0007 au client"));
+  assert.deepEqual(list.unsent.unmatched, ["OT-2026-0007"]);
+  assert.match(AGENT_PROTOCOL, /no matching record[^.]*never take another record for it; ask the owner/);
 });

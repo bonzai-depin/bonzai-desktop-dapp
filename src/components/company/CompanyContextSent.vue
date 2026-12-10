@@ -5,6 +5,11 @@
       <span class="material-symbols-outlined" aria-hidden="true">dataset</span>
       <span class="context-sent__said">{{ line }} · <button type="button" class="context-sent__see" v-tip="t('companyScreen.sentTip')" @click="open = true">{{ t("companyScreen.sentSee") }}</button></span>
     </p>
+    <!-- Review 34: what the task wrote that no record holds, said where the owner reads the answer, to be corrected. -->
+    <p v-if="unmatched.length" class="context-sent__unmatched" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">search_off</span>
+      <span>{{ t("companyScreen.sentUnmatched", { names: listed(unmatched) }) }}</span>
+    </p>
     <GmaoDialog v-if="open" :title="t('companyScreen.sentOpen')" @close="open = false">
       <div class="context-sent__body">
         <dl class="context-sent__figures">
@@ -74,6 +79,7 @@ const STEP = { completed: "companyScreen.partStepDone", failed: "companyScreen.p
 const chosen = computed(() => props.sent.items || []);
 const parts = computed(() => (Array.isArray(props.sent.parts) ? props.sent.parts : null));
 const older = computed(() => !parts.value);
+const unmatched = computed(() => props.sent.unsent?.unmatched || []);
 const total = computed(() => chosen.value.length + (props.sent.more || 0));
 const part = (kind) => parts.value?.find((p) => p.kind === kind) || null;
 const listed = (values) => new Intl.ListFormat(i18n.state.locale, { type: "conjunction" }).format(values);
@@ -121,9 +127,11 @@ const groups = computed(() => {
     })) });
   const app = part("app");
   if (app?.chars) out.push({ key: "app", label: t("companyScreen.partApp"), chars: app.chars, note: t("companyScreen.partAppNote"), items: [] });
-  // What the call could not send: names more than one record holds, and those left out for lack of room.
+  // What the call could not send: references and names no record holds, names more than one record holds, and those
+  // left out for lack of room.
   const unsent = props.sent.unsent;
   const notSent = [
+    ...(unsent?.unmatched || []).map((name) => ({ title: t("companyScreen.notSentUnmatched", { name }) })),
     ...(unsent?.ambiguous || []).map((a) => ({ title: t("companyScreen.notSentAmbiguous", { name: a.name, count: number(a.count) }) })),
     ...(unsent?.more?.names?.length ? [{ title: t("companyScreen.notSentMore", { names: listed(unsent.more.names) }) }] : []),
   ];
@@ -144,6 +152,8 @@ async function go(target) {
 /* One sentence beside its icon, the link at its end: it wraps as text does at any width. */
 .context-sent__line { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--bz-space-2); align-items: start; margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .context-sent__line > .material-symbols-outlined { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.context-sent__unmatched { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--bz-space-2); align-items: start; margin: var(--bz-space-1) 0 0; color: var(--bz-warning); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.context-sent__unmatched > .material-symbols-outlined { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .context-sent__said { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .context-sent__see { display: inline; padding: 0; border: 0; background: none; color: var(--bz-accent); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: var(--bz-space-1); }
 .context-sent__see:hover { text-decoration-color: currentColor; }
