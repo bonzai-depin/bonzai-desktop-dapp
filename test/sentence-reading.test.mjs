@@ -727,3 +727,31 @@ test("a figure is read whole, and a price the model did not read as the offer's 
   assert.equal(proof("Dupont a accepté, mail du 12 mars reçu, mais pas de mail du 1", "mail du 1"), "");
   assert.equal(proof("Dupont a accepté, BC 123 reçu", "BC 123 reçu"), "BC 123 reçu");
 });
+
+// A customer's company name is no order: "Acme S.A. paie toujours en retard" says how a customer pays, and the team must
+// be able to keep it, not refuse it as a payment it cannot make. The same stop never hides an order that follows a
+// real one: what ends a sentence for the orders ends it for the sales desk too (one rule, in sentenceReading.js).
+test("an abbreviation's stop ends no sentence, and a real stop before an order still ends one, for every reader", () => {
+  for (const s of ["Acme S.A. paie toujours en retard", "Acme Inc. envoie ses bons de commande par fax", "Acme S.A. publie ses résultats demain"]) {
+    assert.equal(orderIn(s), null, s);
+    const taken = takeSentence(s, { domains: ["team", "sales"] });
+    assert.ok(!(taken.kind === "nothing" && /^cannot_/.test(taken.reason)), `${s}: ${taken.reason}`);
+  }
+  // An order after a stop is still an order: a capitalized word after a company form, a label's letter, a lowercase
+  // list letter. An initial keeps its name: "Paie J. Durand" is one order.
+  for (const [s, order, quote] of [
+    ["Achat chez Acme Inc. Envoie le devis", "send", "Envoie"],
+    ["Contrat avec Acme S.A. Paie Durand", "pay", "Paie"],
+    ["Choisis l'option B. Paie Durand", "pay", "Paie"],
+    ["a. Paie Durand", "pay", "Paie"],
+    ["Toujours relancer M. Dupont. Paie Durand", "pay", "Paie"],
+    ["Paie J. Durand", "pay", "Paie"],
+  ]) {
+    assert.deepEqual([orderIn(s)?.order, orderIn(s)?.quote], [order, quote], s);
+    assert.equal(takeSentence(s, { domains: ["team", "sales"] }).reason, `cannot_${order}`, s);
+  }
+  // The sales desk cuts at the same places: its case is named by the first sentence.
+  assert.equal(readCase("Acme S.A. veut un devis pour la toiture. Rappeler lundi").fields.title.value, "Acme S.A. veut un devis pour la toiture");
+  assert.equal(readCase("Devis pour l'option B. Durand veut une visite").fields.title.value, "Devis pour l'option B");
+  assert.equal(readCase("Visite chez M. Dupont lundi. Devis à suivre").fields.title.value, "Visite chez M. Dupont lundi");
+});

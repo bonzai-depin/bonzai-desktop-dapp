@@ -5,7 +5,7 @@
  * from, so the owner sees where it came from before confirming it.
  */
 import { delayAfter, amountCovered } from "./ruleDelays.js";
-import { ABBREVIATED, splitsNumber } from "./sentenceReading.js";
+import { abbreviationStop, splitsNumber } from "./sentenceReading.js";
 const DAY = 86400000;
 // The owner's typographic apostrophe is the same apostrophe: "500 € d’acompte" is a deposit.
 const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘`´]/g, "'");
@@ -405,9 +405,9 @@ function folded(text) {
   return { t, span: (start, end) => src.slice(at[start], at[end]).trim(), char: (i) => src.slice(at[i], at[i + 1]) };
 }
 // The stop of an abbreviation ends no sentence and no clause: initials and company forms ("M. Dupont",
-// "Acme S.A.", "Acme Inc.", "Durand & Cie."), and titles.
+// "Acme S.A.", "Acme Inc.", "Durand & Cie."), and titles. The rule is the one the team's orders are cut by.
 /** Whether the "." at `index` of `t` is an abbreviation's own stop. */
-const abbreviated = (t, index) => t[index] === "." && ABBREVIATED.test(t.slice(Math.max(0, index - 6), index));
+const abbreviated = (t, index) => abbreviationStop(t, index);
 /** Where the sentence holding `index` ends: its first stop, "!", "?" or line break that is not an abbreviation's. */
 function sentenceEnd(t, index) {
   const stop = /[.!?\n]/g;

@@ -92,6 +92,43 @@ function folded(text) {
  * or a title. Read in the owner's words or folded.
  */
 export const ABBREVIATED = /(?:^|[^\p{L}\p{N}])(?:\p{L}|inc|ltd|llc|plc|cie|co|corp|ets|ste|sté|bros|gmbh|mr|mrs|ms|dr|me|mme|mlle|st)$/iu;
+// Where a stop ends nothing, the one rule every reader of the owner's sentences cuts by (the sales desk's and the orders').
+// A company form and a dotted acronym keep their stop unless a capitalized word follows it ("Acme S.A. paie toujours en
+// retard" is one sentence; "… chez Acme Inc. Envoie le devis" is two). A title keeps it ("Dr. Martin"). A lone letter
+// keeps it only when a name follows it: the next word has the letter's case ("J. Durand", or "m. dupont" once folded),
+// and the letter is no label's ("option B. Durand a signé" is two sentences, and so is "a. Paie Durand").
+const FORMS = /(?:^|[^\p{L}\p{N}])(?:inc|ltd|llc|plc|cie|co|corp|ets|ste|sté|bros|gmbh)$/iu;
+const TITLES = /(?:^|[^\p{L}\p{N}])(?:mr|mrs|ms|dr|me|mme|mlle|st)$/iu;
+const DOTTED = /(?:^|[^\p{L}\p{N}])\p{L}\.\p{L}$/u;
+const LONE = /(?:^|[^\p{L}\p{N}])(\p{L})$/u;
+const LABEL = /(?:^|[^\p{L}])(?:options?|plans?|lots?|variantes?|versions?|b[aâ]timents?|buildings?|blocs?|blocks?|zones?|types?|classes?|cat[eé]gories?|categor(?:y|ies)|niveaux?|levels?|phases?|[eé]tapes?|steps?|annexes?|appendix|sections?|salles?|rooms?|portes?|doors?|tranches?|sc[eé]narios?|offres?|offers?|formules?|mod[eè]les?|models?|parties?|parts?|groupes?|groups?|colonnes?|columns?|lignes?|rows?|articles?|grades?|cas|cases?)\s+$/iu;
+const CAPITAL = /\p{Lu}/u;
+/** Whether the "." at `index` of `text` is an abbreviation's own stop, read in the owner's words (or, folded, without case). */
+export function abbreviationStop(text, index) {
+  const t = String(text ?? "");
+  if (t[index] !== ".") return false;
+  const before = t.slice(Math.max(0, index - 8), index), after = t.slice(index + 1);
+  if (/^\p{L}/u.test(after) && LONE.test(before)) return true; // inside a dotted acronym: "S.A", "U.S"
+  const next = after.match(/^\s+(\p{L})/u)?.[1] || "";
+  if (TITLES.test(before)) return true;
+  if (FORMS.test(before) || DOTTED.test(t.slice(Math.max(0, index - 4), index))) return !CAPITAL.test(next);
+  const letter = before.match(LONE)?.[1];
+  if (!letter || !next || LABEL.test(t.slice(Math.max(0, index - 24), index - 1))) return false;
+  return CAPITAL.test(letter) === CAPITAL.test(next);
+}
+/** The mark a masked stop becomes: no reader takes it for a stop, a space, a letter or a figure. */
+export const NOT_A_STOP = "\uE000";
+/**
+ * `folded` (the owner's words folded, the same length) with each abbreviation's stop masked, so a search for the end of a
+ * sentence or a clause passes it. The stops are judged in the owner's own words, where the capitals are; when folding
+ * changed the length, in the folded words.
+ */
+export function maskAbbreviations(own, folded = own) {
+  const o = String(own ?? ""), f = String(folded ?? ""), judged = o.length === f.length ? o : f;
+  let out = "";
+  for (let i = 0; i < f.length; i++) out += f[i] === "." && abbreviationStop(judged, i) ? NOT_A_STOP : f[i];
+  return out;
+}
 // One number as written: thousands grouped by a space, a stop or an apostrophe ("1 200", "1.200", "1'200"), or a
 // decimal ("12,50"). A day before an amount ("le 12/01 950 €") groups nothing.
 const NUMBER = /(?<![\p{N}/])\p{N}{1,3}(?:[\s.'\u2019]\p{N}{3})+(?:,\p{N}+)?(?!\p{N})|\p{N}+[.,]\p{N}+/gu;

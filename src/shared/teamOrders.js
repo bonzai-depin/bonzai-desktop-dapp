@@ -12,8 +12,11 @@
  * agent. The real guard stays at the executors; this one tells the owner at once that the team does
  * not do it and who does.
  */
-import { placesOf } from "./sentenceReading.js";
+import { maskAbbreviations, placesOf } from "./sentenceReading.js";
 const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘`´]/g, "'");
+// The owner's words folded for reading, with each abbreviation's stop masked ("Acme S.A. paie toujours en retard" is one
+// sentence, "Paie J. Durand" one order): the shared rule judges the stops in the owner's own words, where the capitals are.
+const folded = (words) => maskAbbreviations(words, fold(words));
 export const ORDER_ACTS = Object.freeze(["pay", "send", "publish", "delete"]);
 const GREETING = "(?:(?:bonjour|bonsoir|salut|hello|hi|hey)(?: \\p{L}+)?[,!. ]+)?";
 const ASKS = "(?:(?:merci de (?:bien vouloir )?|merci d'|(?:stp|svp|pls|plz)[,!]? |n'oublie pas de |n'oubliez pas de |n'oublie pas d'|n'oubliez pas d'|pense a |pensez a |penser a |don't forget to |do not forget to |remember to |make sure to |be sure to |toujours |always |systematiquement |veuillez |il faut |il faudrait |faut |faudrait |on |peux[- ]tu |pouvez[- ]vous |pourrais[- ]tu |pourriez[- ]vous |tu pourrais |vous pourriez |tu peux |vous pouvez |tu |vous |(?:il faut|il faudrait|je veux|je voudrais|j'aimerais) que (?:tu|vous) |j'aimerais que (?:tu|vous) |please |kindly |can you |could you |would you |you must |you should |you can |i want you to |i need you to |i'd like you to |go ahead and |just )(?:please |bien |s'il te plait |s'il vous plait )?){0,2}";
@@ -134,7 +137,7 @@ const CJK_DONE_AFTER = /^\s*(?:い|っ|해|하)?(?:了|过|過|済|ました|し
 const CJK_DONE_BEFORE = /(?:已经?|已|もう|이미)\s*$/u;
 /** The order the sentence's own verbs give, as `{ order, quote }`, or null. `quote` is the verb as written. */
 export function readOrder(text) {
-  const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = fold(words);
+  const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = folded(words);
   const own = (at, length, fallback) => (words.length === t.length ? words.slice(at, at + length) : fallback);
   for (const m of t.matchAll(new RegExp(`${OPENS}${GREETING}${TO_SEND}`, "gu"))) {
     const at = m.index + m[0].lastIndexOf(m[1]);
@@ -186,10 +189,10 @@ export function readOrder(text) {
   }
   return null;
 }
-/** The sentences of the text, each as `{ start, end, text }` in the owner's own words. */
+/** The sentences of the text, each as `{ start, end, text }` in the owner's own words: an abbreviation's stop ends none. */
 function sentences(words) {
   const out = [];
-  for (const m of words.matchAll(/[^.!?;\n]+[.!?;\n]*/g)) if (m[0].trim()) out.push({ start: m.index, end: m.index + m[0].length, text: m[0] });
+  for (const m of maskAbbreviations(words).matchAll(/[^.!?;\n]+[.!?;\n]*/g)) if (m[0].trim()) out.push({ start: m.index, end: m.index + m[0].length, text: words.slice(m.index, m.index + m[0].length) });
   return out;
 }
 /** Where each clause of the sentence `[from, to)` opens. */
@@ -289,7 +292,7 @@ const UNREAD_SCRIPT = /(?![\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Han}\p{S
  * could not read away, or `{ order: "act", quote: "" }` for a script it cannot read.
  */
 export function unreadAct(text, { followsUp = null } = {}) {
-  const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = fold(words);
+  const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = folded(words);
   const coded = readOrder(words);
   if (coded) return coded;
   for (const order of ORDER_ACTS)
@@ -323,7 +326,7 @@ function modelOrder(words, t, parts, said, followsUp) {
  * `both` is false when one signal alone fired: the owner may then say the words are a statement.
  */
 export function orderIn(text, reading = null, { keeps = false, standing = null, followsUp = null } = {}) {
-  const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = fold(words);
+  const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = folded(words);
   // Beside an instruction to keep, each clause of it is judged on its own: "Relance tous les devis sous 7 jours et paie Durand".
   const clauses = (p) => { const out = []; let from = p.start;
     for (const m of p.text.matchAll(new RegExp(`,\\s+|\\s(?:${JOINS})\\s+`, "giu"))) { out.push({ start: from, end: p.start + m.index, text: words.slice(from, p.start + m.index) }); from = p.start + m.index + m[0].length; }
