@@ -610,7 +610,7 @@
         </div>
 
         <DownloadRequirement category="audio"
-          v-if="mode !== 'music' && !remoteMedia && ((showUpdateCTA && readiness.currentMode === mode) || downloads.active)"
+          v-if="mode !== 'music' && !remoteMedia && (((showUpdateCTA || readiness.updateCount > 0) && readiness.currentMode === mode) || downloads.active)"
           :items="[...readiness.repoDetails, ...readiness.ggufNames]"
           :active="downloads.active"
           cancellable
@@ -625,6 +625,9 @@
           :free-bytes="readiness.freeBytes"
           :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
           @download="prefetchForMode"
+            :update-count="readiness.updateCount"
+            :update-bytes="readiness.updateBytes"
+            @update="prefetchForMode({ update: true })"
         />
 
         <!-- GENERATION ERROR -->
@@ -2233,6 +2236,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
         bytes: Number.isFinite(r.bytes) ? r.bytes : null,
+        damaged: r.damaged === true,
       }));
       const requiredFiles = Array.isArray(data?.required_files)
         ? data.required_files
@@ -2242,6 +2246,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
       readiness.ggufNames = allMissing.map((g) => ({
         name: (g.path || g.name || "").split("/").pop(),
         bytes: fileBytes(g),
+        damaged: g.damaged === true,
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;
@@ -2405,12 +2410,13 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
     };
 
     // ------------ CTA action --------------
-    const prefetchForMode = async () => {
+    // With `update`, the download also replaces the owner's files from another revision: the optional update.
+    const prefetchForMode = async (options = {}) => {
       const pipeline = currentPipeline.value;
       try {
         const res = await axios.post(
           `${API_BASE}/pipelines/prefetch`,
-          { pipeline, deep_validate: true },
+          { pipeline, deep_validate: true, ...(options.update ? { update: true } : {}) },
           { validateStatus: () => true },
         );
 

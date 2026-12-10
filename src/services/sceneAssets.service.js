@@ -77,10 +77,11 @@ export async function paintingModelStatus({ serverUrl, http = axios }) {
  * it comes (`onProgress({ tasks, progress })`) and resolves when the media
  * service has finished: { ok, cancelled }. `cancelled()` stops it. A download
  * that does not fit in the free space is refused before it starts: then
- * `noSpace` is the service's answer, with what it takes and what is free.
+ * `noSpace` is the service's answer, with what it takes and what is free. With `update`, the files the owner holds
+ * from another revision are replaced by the published ones: the optional update its plan offers.
  */
-export async function fetchPaintingModel({ serverUrl, onProgress = () => {}, cancelled = () => false, http = axios, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-  const started = await http.post(`${serverUrl}/pipelines/prefetch`, { pipeline: PAINT_PIPELINE, deep_validate: true }, { validateStatus: () => true });
+export async function fetchPaintingModel({ serverUrl, onProgress = () => {}, cancelled = () => false, update = false, http = axios, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  const started = await http.post(`${serverUrl}/pipelines/prefetch`, { pipeline: PAINT_PIPELINE, deep_validate: true, ...(update ? { update: true } : {}) }, { validateStatus: () => true });
   if (started.status !== 202) {
     if (started.status >= 200 && started.status < 300) return { ok: true, cancelled: false };
     if (started.status === 507) return { ok: false, cancelled: false, noSpace: started.data ?? {} };

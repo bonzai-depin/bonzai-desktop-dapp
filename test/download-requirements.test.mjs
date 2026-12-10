@@ -152,14 +152,14 @@ test('a download shows what it takes before it starts, counting a shared reposit
   const kokoro = { repo: 'hexgrad/Kokoro-82M', ok: false, bytes: 400e6 };
   const voice = { ok: false, repos: [kokoro], required_files: [{ name: 'wheel.whl', ok: false, expected_size: 12e6 }], free_bytes: 80e9 };
   const persona = { ok: false, repos: [kokoro, { repo: 'ResembleAI/chatterbox', ok: false, bytes: 3e9 }], required_files: [], free_bytes: 80e9 };
-  assert.deepEqual(presentation.downloadNeed(voice, persona), { needBytes: 3.412e9, needKnown: true, freeBytes: 80e9 });
+  assert.deepEqual(presentation.downloadNeed(voice, persona), { needBytes: 3.412e9, needKnown: true, freeBytes: 80e9, updateCount: 0, updateBytes: 0 });
   // A file without a pinned size makes the total a lower bound, shown as "at least".
   const unpinned = { ok: false, repos: [], required_files: [{ name: 'q.gguf', ok: false, expected_size: 0 }], free_bytes: 80e9 };
   assert.equal(presentation.downloadNeed(voice, unpinned).needKnown, false);
   // A plan that is ready adds nothing; a refusal carries only its totals.
-  assert.deepEqual(presentation.downloadNeed({ ok: true, free_bytes: 1 }), { needBytes: 0, needKnown: true, freeBytes: null });
+  assert.deepEqual(presentation.downloadNeed({ ok: true, free_bytes: 1 }), { needBytes: 0, needKnown: true, freeBytes: null, updateCount: 0, updateBytes: 0 });
   assert.deepEqual(presentation.downloadNeed({ ok: false, error: 'insufficient_space', download_bytes: 68e9, download_bytes_known: true, free_bytes: 40e9 }),
-    { needBytes: 68e9, needKnown: true, freeBytes: 40e9 });
+    { needBytes: 68e9, needKnown: true, freeBytes: 40e9, updateCount: 0, updateBytes: 0 });
   const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
   assert.equal(presentation.downloadSize(67_913_297_628, english), '67.9 GB');
   assert.equal(presentation.downloadSize(2_504_012, english), '2.5 MB');
@@ -170,20 +170,52 @@ test('a download shows what it takes before it starts, counting a shared reposit
   }
 });
 
+test('a damaged file says so on its row, and an update is offered without being needed', () => {
+  // At its pinned size, other bytes than the pin's are damage: the file is missing, and its row says why it is
+  // downloaded again. A file from another revision is the owner's and usable: an optional update, never in the total.
+  const plan = { ok: false, free_bytes: 80e9,
+    repos: [{ repo: 'test/damaged', ok: false, missing: ['unet/model.safetensors (damaged)'], bytes: 5e9, damaged: true },
+            { repo: 'test/whole', ok: true, missing: [], bytes: 0, updates: [{ name: 'vae/model.safetensors', bytes: 300e6 }] }],
+    required_files: [{ name: 'projector.gguf', ok: false, expected_size: 1e9, remaining_bytes: 1e9, damaged: true }],
+    updates: [{ repo: 'test/whole', name: 'vae/model.safetensors', bytes: 300e6, reason: 'other_revision' }] };
+  const rows = presentation.planRows(plan, 'image');
+  assert.deepEqual(rows.map(row => row.damaged), [true, true]);
+  assert.equal(presentation.downloadItems([...rows, { name: 'other.gguf', bytes: 1 }], 'image').some(row => row.damaged), true);
+  assert.deepEqual(presentation.downloadNeed(plan), { needBytes: 6e9, needKnown: true, freeBytes: 80e9, updateCount: 1, updateBytes: 300e6 });
+  // A ready plan still offers its update, and two plans offering the same file count it once.
+  const ready = { ok: true, updates: plan.updates };
+  assert.deepEqual(presentation.downloadNeed(ready, ready), { needBytes: 0, needKnown: true, freeBytes: null, updateCount: 1, updateBytes: 300e6 });
+  // Its free space is read for that update, never for a ready plan that offers none.
+  assert.equal(presentation.downloadNeed({ ...ready, free_bytes: 1e9 }).freeBytes, 1e9);
+  assert.equal(presentation.downloadNeed({ ok: true, free_bytes: 1e9 }).freeBytes, null);
+  // An update of unknown size is still offered, without a figure.
+  assert.deepEqual(presentation.downloadNeed({ ok: true, updates: [{ name: 'a.gguf', bytes: null }] }),
+    { needBytes: 0, needKnown: true, freeBytes: null, updateCount: 1, updateBytes: 0 });
+});
+
+test('a check of a model\'s files ends in one line: damage first, then what could not be read, then updates', () => {
+  const file = status => ({ name: status, status });
+  assert.deepEqual(presentation.checkSummary([file('verified'), file('damaged'), file('damaged'), file('unreadable')]), { kind: 'damaged', count: 2 });
+  assert.deepEqual(presentation.checkSummary([file('verified'), file('unreadable')]), { kind: 'unreadable', count: 1 });
+  assert.deepEqual(presentation.checkSummary([file('verified'), file('other_revision')]), { kind: 'otherRevision', count: 1 });
+  assert.deepEqual(presentation.checkSummary([file('verified'), file('verified')]), { kind: 'verified', count: 2 });
+  assert.deepEqual(presentation.checkSummary([]), { kind: 'none', count: 0 });
+});
+
 test('a missing repository is never counted as nothing to download', () => {
   // A folder holding every pinned file but lacking its tokenizer is missing: the server counts the tokenizer's bytes,
   // or sends no figure when it cannot. A 0 from an older answer is read the same way, never as a known nothing.
   const tokenizer = { ok: false, free_bytes: 80e9, required_files: [],
     repos: [{ repo: 'test/tokenizer-less', ok: false, missing: ['tokenizer (tokenizer files)'], bytes: 35 }] };
-  assert.deepEqual(presentation.downloadNeed(tokenizer), { needBytes: 35, needKnown: true, freeBytes: 80e9 });
+  assert.deepEqual(presentation.downloadNeed(tokenizer), { needBytes: 35, needKnown: true, freeBytes: 80e9, updateCount: 0, updateBytes: 0 });
   assert.equal(presentation.planRows(tokenizer, 'image')[0].bytes, 35);
   for (const bytes of [0, null, undefined]) {
     const unsized = { ...tokenizer, repos: [{ ...tokenizer.repos[0], bytes }] };
-    assert.deepEqual(presentation.downloadNeed(unsized), { needBytes: 0, needKnown: false, freeBytes: 80e9 }, String(bytes));
+    assert.deepEqual(presentation.downloadNeed(unsized), { needBytes: 0, needKnown: false, freeBytes: 80e9, updateCount: 0, updateBytes: 0 }, String(bytes));
     assert.equal(presentation.planRows(unsized, 'image')[0].bytes, null, String(bytes));
   }
   // A ready repository needs nothing, whatever it carries.
-  assert.deepEqual(presentation.downloadNeed({ ...tokenizer, ok: true }), { needBytes: 0, needKnown: true, freeBytes: null });
+  assert.deepEqual(presentation.downloadNeed({ ...tokenizer, ok: true }), { needBytes: 0, needKnown: true, freeBytes: null, updateCount: 0, updateBytes: 0 });
 });
 
 // The total is what its rows add up to, so a person can check it. One row without a pinned size makes it a lower
@@ -226,12 +258,12 @@ test("a missing model's rows carry their pinned sizes, and a pipeline without a 
   const plan = { ok: false, repos: [{ repo: 'ACE-Step/Ace-Step1.5', ok: false, bytes: 8e9 }], required_files: [], free_bytes: 80e9 };
   const detail = { repos: [{ repo: 'ACE-Step/Ace-Step1.5', bytes: 8e9 }], files: [{ name: 'x.safetensors', bytes: null }], plan };
   assert.deepEqual(presentation.requirementRows(music, detail).map(row => [row.bytes, row.category]), [[8e9, 'audio'], [null, 'audio']]);
-  assert.deepEqual(presentation.requirementNeed([music], { music: detail }), { needBytes: 8e9, needKnown: true, freeBytes: 80e9 });
+  assert.deepEqual(presentation.requirementNeed([music], { music: detail }), { needBytes: 8e9, needKnown: true, freeBytes: 80e9, updateCount: 0, updateBytes: 0 });
   // A language model is one file: its published size is its row's, and the total's.
   const lyrics = getSkillModelRequirements('music-video-forge-v1.0.0').find(model => model.parentKey === 'music_fast');
   assert.equal(lyrics.type, 'llm');
   assert.deepEqual(presentation.requirementRows(lyrics, {}).map(row => row.bytes), [lyrics.filesizeBytes]);
-  assert.deepEqual(presentation.requirementNeed([lyrics, music], { music: detail }), { needBytes: 8e9 + lyrics.filesizeBytes, needKnown: true, freeBytes: 80e9 });
+  assert.deepEqual(presentation.requirementNeed([lyrics, music], { music: detail }), { needBytes: 8e9 + lyrics.filesizeBytes, needKnown: true, freeBytes: 80e9, updateCount: 0, updateBytes: 0 });
   // Several files under one published figure: no row claims the whole of it.
   assert.deepEqual(presentation.requirementRows({ type: 'llm', filename: ['a.gguf', 'b.gguf'], filesizeBytes: 9e9 }, {}).map(row => row.bytes), [null, null]);
 });

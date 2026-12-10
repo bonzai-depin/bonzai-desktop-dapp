@@ -4,14 +4,16 @@ import test from 'node:test';
 import * as vue from 'vue';
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc';
 import { rcLicenseMessages } from '../src/i18n/rc-licenses.js';
+import * as presentation from '../src/utils/downloadPresentation.js';
 
 const source = fs.readFileSync(new URL('../src/components/ModelLicenses.vue', import.meta.url), 'utf8');
 const { descriptor } = parse(source);
 const compiled = compileScript(descriptor, { id: 'license-test' }).content;
-const runSetup = new Function('vue', 'models', 'requirements', 'translate', compiled
+const runSetup = new Function('vue', 'models', 'requirements', 'translate', 'presentation', compiled
   .replace(/import \{ computed, onMounted, onUnmounted, ref, watch \} from 'vue';/, 'const { computed, ref, watch } = vue; const onMounted = () => {}; const onUnmounted = () => {};')
   .replace(/import \{ listAllLLMs, MODEL_REQUIREMENTS \} from '[^']+';/, 'const listAllLLMs = () => models; const MODEL_REQUIREMENTS = requirements;')
-  .replace(/import \{ useI18n \} from '[^']+';/, 'const useI18n = () => ({ t: translate });')
+  .replace(/import \{ useI18n \} from '[^']+';/, 'const useI18n = () => ({ t: translate, number: String });')
+  .replace(/import \{ checkSummary, downloadPercent \} from '[^']+';/, 'const { checkSummary, downloadPercent } = presentation;')
   .replace('export default', 'return'));
 const translate = key => key.split('.').reduce((value, field) => value?.[field], rcLicenseMessages.en) || key;
 const llms = [
@@ -26,7 +28,7 @@ const requirements = {
   ocr: { name: 'OCR', type: 'ocr', pipeline: 'ocr', repo: 'org/vision', license: 'Apache-2.0' },
   auto: { name: 'Auto download', type: 'audio', pipeline: 'auto', repo: 'org/auto', license: 'MIT' },
 };
-const setup = () => runSetup(vue, llms, requirements, translate).setup({}, { expose() {} });
+const setup = () => runSetup(vue, llms, requirements, translate, presentation).setup({}, { expose() {} });
 
 test('license view template compiles', () => {
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'ModelLicenses.vue', id: 'license-test' }).errors, []);

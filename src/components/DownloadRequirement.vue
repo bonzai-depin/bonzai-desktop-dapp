@@ -1,7 +1,7 @@
 <template>
   <section class="bz-download-requirement" :class="{ 'is-error': !!error, 'is-blocked': noSpace && !error }" :aria-busy="active" :aria-label="heading">
     <div class="bz-download-requirement__head">
-      <span class="material-symbols-outlined bz-download-requirement__icon" aria-hidden="true">{{ error ? 'error_outline' : noSpace ? 'hard_drive' : 'download' }}</span>
+      <span class="material-symbols-outlined bz-download-requirement__icon" aria-hidden="true">{{ error ? 'error_outline' : noSpace ? 'hard_drive' : updateOnly ? 'update' : 'download' }}</span>
       <div class="bz-download-requirement__heading">
         <p class="bz-download-requirement__title fira-sans-condensed-black-italic">{{ heading }}</p>
         <p v-if="totalText && !active" class="bz-download-requirement__total bz-metric fira-sans-condensed-black-italic">{{ totalText }}</p>
@@ -10,8 +10,8 @@
         <span v-if="active" class="bz-download-requirement__percent bz-metric fira-sans-condensed-black-italic" role="status">{{ percent }}%</span>
         <button v-if="active && cancellable" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="cancelling" v-tip="t(cancelling ? 'genScreen.downloadCancelling' : 'genScreen.downloadCancelTip')" @click="$emit('cancel')">{{ $t('common.cancel') }}</button>
         <!-- Off but focusable: the keyboard reaches why, in the tooltip and the description. -->
-        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :aria-disabled="blocked ? 'true' : null" v-tip="disabled ? disabledReason : noSpace ? spaceText : t('genScreen.downloadTip')" @click="blocked || $emit('download')">
-          {{ actionLabel || $t('common.download') }}
+        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :aria-disabled="blocked ? 'true' : null" v-tip="disabled ? disabledReason : noSpace ? spaceText : updateOnly ? t('rcDownloads.updateTip') : t('genScreen.downloadTip')" @click="blocked || $emit(updateOnly ? 'update' : 'download')">
+          {{ updateOnly ? t('rcDownloads.update') : actionLabel || $t('common.download') }}
         </button>
       </div>
     </div>
@@ -20,8 +20,15 @@
         <span class="material-symbols-outlined bz-download-requirement__crate" aria-hidden="true">inventory_2</span>
         <span class="bz-download-requirement__name">{{ rowLabel(entry) }}</span>
         <span class="bz-metric bz-download-requirement__meta">{{ entry.bytes ? figures.rows[index] : t('rcDownloads.sizeUnknown') }}</span>
+        <span v-if="entry.damaged" class="bz-download-requirement__status bz-download-requirement__damaged"><span class="material-symbols-outlined" aria-hidden="true">error</span>{{ t('rcDownloads.damaged') }}</span>
       </li>
     </ul>
+    <!-- The optional update: the owner's copy works as it is, so it is never in the total, the space check or the way. -->
+    <div v-if="updateCount > 0 && !updateOnly && !active" class="bz-download-requirement__update">
+      <span class="material-symbols-outlined bz-download-requirement__crate" aria-hidden="true">update</span>
+      <span class="bz-download-requirement__name">{{ updateBytes > 0 ? t('rcDownloads.updateRow', { size: downloadSize(updateBytes, number) }) : t('rcDownloads.updateAvailable') }}</span>
+      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-disabled="disabled ? 'true' : null" v-tip="disabled ? disabledReason : t('rcDownloads.updateTip')" @click="disabled || $emit('update')">{{ t('rcDownloads.update') }}</button>
+    </div>
     <p v-if="noSpace" class="bz-download-requirement__space" role="status">{{ spaceText }}</p>
     <progress v-if="active" class="bz-download-requirement__progress" :value="percent" max="100" :aria-label="heading" />
     <p v-if="active && currentText" class="bz-download-requirement__current">{{ currentText }}</p>
@@ -64,10 +71,16 @@ const props = defineProps({
   freeBytes: { type: Number, default: null },
   // The part being fetched now, named beneath the one figure for the whole download: { name, category, part }.
   current: { type: Object, default: null },
+  // The optional update the plan offers (downloadNeed's updateCount and updateBytes): files the owner holds from
+  // another revision. Usable as they are, so never needed: one row of its own, with its own Update action.
+  updateCount: { type: Number, default: 0 },
+  updateBytes: { type: Number, default: 0 },
 });
-defineEmits(['download', 'cancel']);
+defineEmits(['download', 'cancel', 'update']);
 const { t, number } = useI18n();
-const heading = computed(() => props.title || t(props.active ? 'create.downloading' : 'create.downloadRequired'));
+// Nothing to download, only the update to offer: the card is about the update, and its one action is Update.
+const updateOnly = computed(() => !props.active && props.updateCount > 0 && !props.items.length && !(props.needBytes > 0));
+const heading = computed(() => props.title || t(props.active ? 'create.downloading' : updateOnly.value ? 'rcDownloads.updateAvailable' : 'create.downloadRequired'));
 // A row its caller left unsized takes what the published total says is left of it.
 const entries = computed(() => sizedRows(downloadItems(props.items, props.category), props.needBytes, props.needKnown));
 const taskEntries = computed(() => downloadTasks(props.tasks, props.items, props.category));
@@ -82,15 +95,15 @@ const percent = computed(() => downloadPercent(props.progress));
 // pinned size makes it a lower bound; a card without rows (a refusal carries only totals) shows the plan's.
 const rowBytes = computed(() => entries.value.reduce((sum, row) => sum + (row.bytes || 0), 0));
 const rowsKnown = computed(() => entries.value.every(row => row.bytes));
-const totalBytes = computed(() => entries.value.length ? (rowsKnown.value ? rowBytes.value : Math.max(rowBytes.value, props.needBytes)) : props.needBytes);
-const totalKnown = computed(() => entries.value.length ? rowsKnown.value : props.needKnown);
+const totalBytes = computed(() => updateOnly.value ? props.updateBytes : entries.value.length ? (rowsKnown.value ? rowBytes.value : Math.max(rowBytes.value, props.needBytes)) : props.needBytes);
+const totalKnown = computed(() => updateOnly.value || (entries.value.length ? rowsKnown.value : props.needKnown));
 // The rows are read to the total's last decimal and add up to it exactly; a total above the rows' sum (a lower bound
 // whose missing row the plan could not size) is read on its own.
 const figures = computed(() => rowSizes(entries.value.map(row => row.bytes), number));
 const needSize = computed(() => totalBytes.value <= 0 ? '' : totalBytes.value === rowBytes.value && entries.value.length ? figures.value.total : downloadSize(totalBytes.value, number));
 const totalText = computed(() => needSize.value && (totalKnown.value ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
 // The figure the free space is held against, and whether it is a lower bound: the total's own when it is the larger.
-const spaceBytes = computed(() => Math.max(totalBytes.value, props.needBytes));
+const spaceBytes = computed(() => updateOnly.value ? totalBytes.value : Math.max(totalBytes.value, props.needBytes));
 const spaceKnown = computed(() => spaceBytes.value === totalBytes.value ? totalKnown.value : props.needKnown);
 const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && spaceBytes.value > props.freeBytes);
 const blocked = computed(() => props.disabled || noSpace.value);
@@ -163,7 +176,11 @@ const currentText = computed(() => {
 .bz-download-requirement__meta { color: var(--bz-fg-mid); text-align: end; }
 .bz-download-requirement__list .bz-download-requirement__meta,
 .bz-download-requirement__list .bz-download-requirement__percent { grid-column: 3; grid-row: 1; }
-.bz-download-requirement__tasks .bz-download-requirement__status { grid-column: 2; grid-row: 2; text-align: start; }
+.bz-download-requirement__list .bz-download-requirement__status { grid-column: 2; grid-row: 2; text-align: start; }
+/* A damaged file is downloaded again: said in the text colour, readable on every theme; its icon carries the hue. */
+.bz-download-requirement__damaged { display: inline-flex; align-items: center; gap: var(--bz-space-1); color: var(--bz-fg); }
+.bz-download-requirement__damaged .material-symbols-outlined { font-size: var(--bz-type-16); color: var(--bz-danger); }
+.bz-download-requirement__update { display: grid; grid-template-columns: var(--download-icon) minmax(0, 1fr) auto; column-gap: var(--bz-space-3); align-items: center; margin-top: var(--bz-space-4); padding-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
 .bz-download-requirement__tasks { max-height: calc(var(--bz-space-8) * 3 - var(--bz-space-3)); overflow: auto; }
 .bz-download-requirement__progress { display: block; width: 100%; height: calc(var(--bz-space-1) * 1.5); margin-top: var(--bz-space-4); border: 0; accent-color: var(--download-accent); border-radius: var(--bz-radius-pill); overflow: hidden; }
 .bz-download-requirement__current { margin: var(--bz-space-3) 0 0; max-width: var(--bz-measure); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }

@@ -63,7 +63,7 @@
 
           <ExampleLibrary v-if="showExamples && workspaceTab === 'generate'" :initial-kind="creationMode" @select="useExample" />
           <DownloadRequirement category="3d"
-            v-if="workspaceTab === 'generate' && (needsDownload || downloads.active)"
+            v-if="workspaceTab === 'generate' && (needsDownload || paintUpdate.updateCount > 0 || downloads.active)"
             class="three-download"
             :items="missingRequiredModels"
             :active="downloads.active"
@@ -74,9 +74,12 @@
             :tasks="downloadTaskList"
             :need-bytes="downloadRequirementNeed.needBytes"
             :need-known="downloadRequirementNeed.needKnown"
-            :free-bytes="downloadRequirementNeed.freeBytes"
+            :free-bytes="downloadRequirementNeed.freeBytes ?? paintUpdate.freeBytes"
             :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
             @download="downloadAllModels"
+            :update-count="paintUpdate.updateCount"
+            :update-bytes="paintUpdate.updateBytes"
+            @update="downloadAllModels({ update: true })"
           />
           <div class="three-controls-layout" v-if="workspaceTab === 'generate'">
           <!-- GENERATION: what is made, and with what -->
@@ -460,12 +463,13 @@
             </template>
           </LevelEditor>
           </div>
-          <DownloadRequirement v-if="workspaceTab==='build' && buildEditorReady && !isPlaytesting && (needsDownload || downloads.active)"
+          <DownloadRequirement v-if="workspaceTab==='build' && buildEditorReady && !isPlaytesting && (needsDownload || paintUpdate.updateCount > 0 || downloads.active)"
             category="3d" :items="missingRequiredModels" :active="downloads.active" cancellable
             :cancelling="isCancellingDownloads" @cancel="cancelActiveDownloads"
             :progress="downloads.total_progress || downloads.progress || 0" :tasks="downloadTaskList"
-            :need-bytes="downloadRequirementNeed.needBytes" :need-known="downloadRequirementNeed.needKnown" :free-bytes="downloadRequirementNeed.freeBytes"
-            :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''" @download="downloadAllModels" />
+            :need-bytes="downloadRequirementNeed.needBytes" :need-known="downloadRequirementNeed.needKnown" :free-bytes="downloadRequirementNeed.freeBytes ?? paintUpdate.freeBytes"
+            :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''" @download="downloadAllModels"
+            :update-count="paintUpdate.updateCount" :update-bytes="paintUpdate.updateBytes" @update="downloadAllModels({ update: true })" />
 
 
           <!-- GENERATION HISTORY HEADER -->
@@ -2229,7 +2233,8 @@ export default {
       finally { isCancellingDownloads.value = false; }
     };
     // Download required models (LLM)
-    const downloadAllModels = async () => {
+    // With `update`, the painting model's files from another revision are replaced too: the optional update.
+    const downloadAllModels = async (options = {}) => {
       if (downloads.active || isCancellingDownloads.value) return;
       const run = ++downloadRun;
 
@@ -2279,8 +2284,8 @@ export default {
         }
 
         // The Turbo image model, its GGUF included, is fetched by the media service that runs it.
-        if (production.paint && paintModel.missing.length) {
-          const fetched = await fetchPaintingModel({ serverUrl: SERVER_URL, cancelled: () => run !== downloadRun,
+        if (production.paint && (paintModel.missing.length || options.update)) {
+          const fetched = await fetchPaintingModel({ serverUrl: SERVER_URL, cancelled: () => run !== downloadRun, update: options.update === true,
             onProgress: ({ tasks }) => {
               if (run !== downloadRun) return;
               for (const task of tasks) downloads.pipeline.tasks[`image-${task.task_id ?? task.filename}`] = { ...task, task_id: `image-${task.task_id ?? task.filename}`, progress: Math.round(task.progress || 0) };
@@ -2603,6 +2608,8 @@ export default {
       return need;
     });
     const isModel = computed(() => missingRequiredModels.value.length === 0);
+    // The painting model's optional update: its files from another revision, usable as they are.
+    const paintUpdate = computed(() => downloadNeed(production.paint ? paintModel.plan : null));
 
     // ═══════════════════════════════════════════════════════════════════════
     // PROMPT BUILDERS
@@ -6186,6 +6193,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       currentModel,
       missingRequiredModels,
       downloadRequirementNeed,
+      paintUpdate,
       downloadProgress,
       isModel,
       isModelAvailable,

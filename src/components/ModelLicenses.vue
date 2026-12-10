@@ -76,12 +76,23 @@
           <div class="bz-license__license">
             <span class="bz-license__badge">{{ licenseLabel(row.licenseType) }}</span>
           </div>
-          <span class="bz-license__type">{{ installationLabel(row.installed) }}</span>
+          <div class="bz-license__install">
+            <span class="bz-license__type">{{ installationLabel(row.installed) }}</span>
+            <!-- Reads the files this computer holds against their published checksums; nothing is downloaded. -->
+            <button v-if="row.installed === true && rowPipelines(row).length && !busy(row)" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" v-tip="$t('rcLicenses.checkFilesTip')" @click="checkFiles(row)">{{ $t('rcLicenses.checkFiles') }}</button>
+          </div>
           <button class="bz-license__view" type="button" :aria-expanded="expandedId === row.id" :aria-controls="detailId(row)" :aria-label="$t('rcLicenses.detailsFor', { name: row.name })" @click="expandedId = expandedId === row.id ? '' : row.id">
             {{ expandedId === row.id ? $t('common.close') : $t('rcLicenses.view') }}
             <span class="material-symbols-outlined" aria-hidden="true">{{ expandedId === row.id ? 'expand_less' : 'expand_more' }}</span>
           </button>
         </article>
+        <div v-if="checks[row.id]" class="bz-license__check" :class="'is-' + checkTone(checks[row.id])" role="status" :aria-busy="busy(row)">
+          <progress v-if="busy(row)" class="bz-license__progress" :value="checks[row.id].percent" max="100" :aria-label="checkText(checks[row.id])" />
+          <span v-if="checkTone(checks[row.id]) !== 'neutral'" class="material-symbols-outlined bz-license__check-icon" aria-hidden="true">{{ checkTone(checks[row.id]) === 'ok' ? 'check_circle' : 'error' }}</span>
+          <span class="bz-license__check-text">{{ checkText(checks[row.id]) }}</span>
+          <button v-if="checks[row.id].state === 'done' && checks[row.id].summary.kind === 'damaged'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="downloadRow(row)">{{ $t('common.download') }}</button>
+          <button v-else-if="checks[row.id].state === 'done' && checks[row.id].summary.kind === 'otherRevision'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcDownloads.updateTip')" @click="downloadRow(row, { update: true })">{{ $t('rcDownloads.update') }}</button>
+        </div>
         <section v-if="expandedId === row.id" :id="detailId(row)" class="bz-license__detail" :aria-label="$t('rcLicenses.detailsFor', { name: row.name })">
           <div>
             <p class="bz-license__detail-title">{{ $t('rcLicenses.declaredTerms') }}</p>
@@ -113,8 +124,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { listAllLLMs, MODEL_REQUIREMENTS } from '../skills/flagship.js';
 import { useI18n } from '../i18n/index.js';
+import { checkSummary, downloadPercent } from '../utils/downloadPresentation.js';
 
-const { t } = useI18n();
+const { t, number } = useI18n();
 const search = ref('');
 const activeLicense = ref('all');
 const activeModality = ref('all');
@@ -287,6 +299,76 @@ async function refreshMetadata() {
     if (!disposed) metadataResult.value = failures;
   } finally { if (!disposed) refreshingMetadata.value = false; }
 }
+// Check files: each pipeline's Verify job, read until it is done, and the one line it ends in. A damaged result offers
+// the download in place, and another revision's files the update; both go through the pipeline's own download.
+const checks = ref({});
+const serverBase = () => 'http://127.0.0.1:' + (Number(window.BONZAI_SERVER_PORT) || 65000);
+const rowPipelines = row => [...new Set(row.models.filter(model => model.type !== 'llm' && model.pipeline).map(model => model.pipeline))];
+const busy = row => ['checking', 'downloading'].includes(checks.value[row.id]?.state);
+const setCheck = (row, value) => { if (!disposed) checks.value = { ...checks.value, [row.id]: value }; };
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const percentText = value => number(downloadPercent(value));
+function checkText(check) {
+  if (check.state === 'checking') return t('rcLicenses.checkingFiles', { percent: percentText(check.percent) });
+  if (check.state === 'downloading') return t('rcLicenses.downloadingFiles', { percent: percentText(check.percent) });
+  if (check.state === 'failed') return t('rcLicenses.checkFailed');
+  if (check.state === 'noSpace') return t('rcLicenses.downloadNoSpace');
+  if (check.state === 'stopped') return t('rcLicenses.downloadStopped');
+  if (check.state === 'downloaded') return t('rcLicenses.downloadVerified');
+  const { kind, count } = check.summary;
+  if (kind === 'damaged') return count === 1 ? t('rcLicenses.checkDamagedOne') : t('rcLicenses.checkDamaged', { count: number(count) });
+  return t({ unreadable: 'rcLicenses.checkUnreadable', otherRevision: 'rcLicenses.checkOtherRevision', verified: 'rcLicenses.checkVerified', none: 'rcLicenses.checkNone' }[kind]);
+}
+function checkTone(check) {
+  if (['failed', 'noSpace', 'stopped'].includes(check.state) || (check.state === 'done' && ['damaged', 'unreadable'].includes(check.summary.kind))) return 'danger';
+  return check.state === 'downloaded' || (check.state === 'done' && check.summary.kind === 'verified') ? 'ok' : 'neutral';
+}
+async function checkFiles(row) {
+  if (busy(row)) return;
+  const pipelines = rowPipelines(row);
+  setCheck(row, { state: 'checking', percent: 0 });
+  try {
+    for (const pipeline of pipelines) await fetchJson(serverBase() + '/pipelines/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline }) });
+    for (;;) {
+      const jobs = await Promise.all(pipelines.map(pipeline => fetchJson(serverBase() + '/pipelines/verify/' + encodeURIComponent(pipeline))));
+      if (disposed) return;
+      const total = jobs.reduce((sum, job) => sum + (Number(job.bytes_total) || 0), 0);
+      const done = jobs.reduce((sum, job) => sum + (Number(job.bytes_done) || 0), 0);
+      if (jobs.every(job => job.status === 'done')) {
+        // Two pipelines of one model share files: each is counted once.
+        const files = [...new Map(jobs.flatMap(job => job.files || []).map(file => [file.name, file])).values()];
+        return setCheck(row, { state: 'done', summary: checkSummary(files) });
+      }
+      setCheck(row, { state: 'checking', percent: total > 0 ? done / total * 100 : 0 });
+      await pause(500);
+    }
+  } catch { setCheck(row, { state: 'failed' }); }
+}
+async function downloadRow(row, options = {}) {
+  if (busy(row)) return;
+  const pipelines = rowPipelines(row);
+  setCheck(row, { state: 'downloading', percent: 0 });
+  try {
+    const ids = [];
+    for (const pipeline of pipelines) {
+      const response = await fetch(serverBase() + '/pipelines/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline, ...(options.update ? { update: true } : {}) }) });
+      if (response.status === 507) return setCheck(row, { state: 'noSpace' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error('The download could not start');
+      ids.push(...(Array.isArray(data.pipelines_started) && data.pipelines_started.length ? data.pipelines_started : [data.pipeline_id].filter(Boolean)));
+    }
+    while (ids.length) {
+      const states = await Promise.all(ids.map(id => fetchJson(serverBase() + '/downloads/status/' + encodeURIComponent(id))));
+      if (disposed) return;
+      if (states.some(state => ['failed', 'cancelled'].includes(state.status))) return setCheck(row, { state: 'stopped' });
+      if (states.every(state => state.status === 'completed')) break;
+      setCheck(row, { state: 'downloading', percent: states.reduce((sum, state) => sum + (Number(state.total_progress) || 0), 0) / states.length });
+      await pause(1000);
+    }
+    setCheck(row, { state: 'downloaded' });
+    await checkInstalled();
+  } catch { setCheck(row, { state: 'stopped' }); }
+}
 onMounted(checkInstalled);
 onUnmounted(() => { disposed = true; for (const controller of controllers) controller.abort(); });
 </script>
@@ -315,6 +397,13 @@ onUnmounted(() => { disposed = true; for (const controller of controllers) contr
 .bz-license__badge { display: inline-flex; align-items: center; min-height: 28px; padding: var(--bz-space-1) var(--bz-space-2); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-panel); color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-size-meta); line-height: var(--bz-line-tight); }
 .bz-license__view { display: inline-flex; min-height: 36px; align-items: center; justify-content: flex-end; gap: var(--bz-space-1); padding: var(--bz-space-1); border: 0; background: transparent; color: var(--bz-fg-mid); font: inherit; font-size: var(--bz-size-meta); cursor: pointer; }
 .bz-license__view:hover { color: var(--bz-fg); }
+.bz-license__install { display: grid; justify-items: start; gap: var(--bz-space-1); }
+/* A check's progress and its one-line result, under the row it belongs to. */
+.bz-license__check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3); padding: var(--bz-space-2) var(--bz-space-4); border-top: 1px solid var(--bz-border); background: var(--bz-raised); color: var(--bz-fg); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
+/* The result is read in the text colour; its icon carries the hue, a glyph rather than text. */
+.bz-license__check-icon { font-size: var(--bz-type-16); color: var(--bz-success); }
+.bz-license__check.is-danger .bz-license__check-icon { color: var(--bz-danger); }
+.bz-license__progress { flex: 0 1 calc(var(--bz-space-8) * 4); height: calc(var(--bz-space-1) * 1.5); border: 0; border-radius: var(--bz-radius-pill); accent-color: var(--bz-accent); }
 .bz-license__view .material-symbols-outlined { font-size: 18px; }
 .bz-license__detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--bz-space-5); padding: var(--bz-space-5); border-top: 1px solid var(--bz-border); background: var(--bz-canvas); font-size: var(--bz-size-meta); }
 .bz-license__detail p { margin: 0 0 var(--bz-space-2); color: var(--bz-fg-mid); }

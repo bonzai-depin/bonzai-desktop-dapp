@@ -9,7 +9,7 @@
 
       <!-- One card for everything the workflow still needs, and one Download that fetches it all. -->
       <DownloadRequirement
-        v-if="missingModels.length"
+        v-if="missingModels.length || modelUpdates.updateCount > 0"
         :items="downloadRows"
         :active="!!downloadingModel"
         :progress="downloadProgress"
@@ -20,6 +20,9 @@
         :cancellable="skill.execution?.managesGeneration"
         @cancel="cancelDownload"
         @download="downloadAll"
+        :update-count="modelUpdates.updateCount"
+        :update-bytes="modelUpdates.updateBytes"
+        @update="updateAll"
       />
 
       <p v-if="skill.execution?.managesGeneration && !missingModels.length" class="production-download-ready"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>{{ $t('agentScreen.downloadsReady') }}</p>
@@ -290,6 +293,11 @@ export default {
       const language = publishedNeed(missingModels.value.filter((model) => model.type === 'llm'));
       return { needBytes: media.needBytes + language.needBytes, needKnown: media.needKnown && language.needKnown, freeBytes: media.freeBytes };
     });
+    // The optional update the media plans offer, ready models' included: files the owner holds from another revision.
+    // Only a workflow that fetches its own models replaces them; the others are fetched by their own screens.
+    const updatableModels = computed(() => props.skill.execution?.managesGeneration
+      ? modelRequirements.value.filter((model) => model.type !== 'llm' && checkedPlans[model.key]?.updates?.length) : []);
+    const modelUpdates = computed(() => downloadNeed(...updatableModels.value.map((model) => checkedPlans[model.key])));
 
     const hasInputs = computed(() => {
       return props.skill?.inputs && Object.keys(props.skill.inputs).length > 0;
@@ -425,7 +433,8 @@ export default {
       }
       checking = false;
     }
-    const downloadModel = async (model) => {
+    // With `update`, a pipeline's files from another revision are replaced too: the optional update.
+    const downloadModel = async (model, options = {}) => {
       if (props.skill.execution?.managesGeneration) {
         if (downloadingModel.value) return;
         const epoch = ++downloadEpoch;
@@ -439,7 +448,7 @@ export default {
             });
             if (!await window.electronAPI?.downloadModel?.(model.url, model.filename)) throw new Error('The download did not finish. Retry when ready.');
           } else {
-            const response = await fetch(`${base()}/pipelines/prefetch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline: model.pipeline || model.key }), signal: AbortSignal.timeout(15000) });
+            const response = await fetch(`${base()}/pipelines/prefetch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline: model.pipeline || model.key, ...(options.update ? { update: true } : {}) }), signal: AbortSignal.timeout(15000) });
             // It does not fit: the card says how much it takes and how much is free, and nothing starts.
             if (response.status === 507) { checkedPlans[model.key] = refusedPlan(checkedPlans[model.key], await response.json().catch(() => ({}))); return false; }
             if (!response.ok) throw new Error('The download could not start. Check the local server.');
@@ -485,6 +494,17 @@ export default {
           currentModel.value = model;
           if (!(await downloadModel(model))) break;
           done += weights[index];
+        }
+      } finally { batch = null; currentModel.value = null; }
+    };
+    // The card's Update: each model offering one in turn, stopping at the first that does not finish or fit.
+    const updateAll = async () => {
+      const queue = [...updatableModels.value];
+      try {
+        for (const [index, model] of queue.entries()) {
+          batch = { done: index, weight: 1, total: queue.length };
+          currentModel.value = model;
+          if (!(await downloadModel(model, { update: true }))) break;
         }
       } finally { batch = null; currentModel.value = null; }
     };
@@ -617,6 +637,8 @@ Return ONLY the JSON, no explanation.`;
       getImagePreview,
       downloadModel,
       downloadAll,
+      updateAll,
+      modelUpdates,
       downloadRows,
       downloadTotal,
       currentPart,

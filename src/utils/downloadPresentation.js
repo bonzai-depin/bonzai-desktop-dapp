@@ -33,7 +33,8 @@ function publishedSize(name) {
  * The rows of a Download Required card. Each row is a part (downloadParts.js) with the bytes the plan pinned for it;
  * rows that are the same part of the same kind become one row with their bytes added. A language model is a model of
  * its own: it keeps its own row, at its published size when its caller gave none. Any other row without a pinned
- * size keeps `bytes` null: the card says the size is not known rather than guessing it.
+ * size keeps `bytes` null: the card says the size is not known rather than guessing it. A row is `damaged` when one of
+ * its files is the owner's and unusable for its bytes: the card says it is downloaded again.
  */
 export function downloadItems(items = [], fallback = 'resources') {
   const files = new Set();
@@ -52,9 +53,11 @@ export function downloadItems(items = [], fallback = 'resources') {
     const bytes = pinnedBytes(value) ?? (language ? publishedSize(name) : null);
     const id = value.label ? `label:${value.label}` : language ? `model:language:${name}` : `${part}:${part === 'model' ? category : ''}`;
     const row = rows.get(id);
-    if (!row) rows.set(id, { category, part, label: value.label || '', names: name ? [name] : [], count: 1, bytes });
+    const damaged = value.damaged === true;
+    if (!row) rows.set(id, { category, part, label: value.label || '', names: name ? [name] : [], count: 1, bytes, damaged });
     else {
       row.count += 1;
+      row.damaged ||= damaged;
       if (name) row.names.push(name);
       row.bytes = row.bytes === null || bytes === null ? null : row.bytes + bytes;
     }
@@ -82,9 +85,9 @@ export function planRows(plan, category) {
   if (!plan) return [];
   const missing = value => Array.isArray(value) ? value.length : Number(value) || 0;
   const repos = (Array.isArray(plan.repos) ? plan.repos : []).filter(repo => repo && (repo.ok === false || missing(repo.missing) > 0))
-    .map(repo => ({ repo: String(repo.repo ?? repo.repo_id ?? ''), category, bytes: missingRepoBytes(repo) }));
+    .map(repo => ({ repo: String(repo.repo ?? repo.repo_id ?? ''), category, bytes: missingRepoBytes(repo), damaged: repo.damaged === true }));
   const files = (Array.isArray(plan.required_files) ? plan.required_files : []).filter(file => file && file.ok !== true)
-    .map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category, bytes: fileBytes(file) }));
+    .map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category, bytes: fileBytes(file), damaged: file.damaged === true }));
   return [...repos, ...files].filter(row => row.repo || row.name);
 }
 
@@ -219,13 +222,24 @@ export function spaceSizes(needBytes, freeBytes, number = formatNumber) {
  * What one or more /pipelines/plan answers still have to download, and the free space it must fit in.
  * A repository or file two plans share is counted once. `needKnown` is false when something missing
  * has no pinned size: the total is then a lower bound.
+ *
+ * `updateCount` and `updateBytes` are the optional updates the plans offer: files the owner holds from another
+ * revision, usable as they are. Ready plans offer them too. They are never part of what is needed.
  */
 export function downloadNeed(...plans) {
   const counted = new Map();
+  const updates = new Map();
   let loose = 0;
   let needKnown = true;
   let freeBytes = null;
   for (const plan of plans) {
+    for (const update of Array.isArray(plan?.updates) ? plan.updates : []) {
+      if (!update?.name) continue;
+      const bytes = Number(update.bytes);
+      updates.set(`${update.repo || ''}/${update.name}`, Number.isFinite(bytes) && bytes > 0 ? bytes : 0);
+    }
+    // A ready plan's free space matters only to the update it offers, which is held against it alone.
+    if (freeBytes === null && plan?.ok === true && plan.updates?.length && Number.isFinite(plan.free_bytes)) freeBytes = plan.free_bytes;
     if (!plan || plan.ok === true) continue;
     if (freeBytes === null && Number.isFinite(plan.free_bytes)) freeBytes = plan.free_bytes;
     const repos = Array.isArray(plan.repos) ? plan.repos : null;
@@ -249,7 +263,21 @@ export function downloadNeed(...plans) {
     }
   }
   const needBytes = loose + [...counted.values()].reduce((sum, bytes) => sum + bytes, 0);
-  return { needBytes, needKnown, freeBytes };
+  const updateBytes = [...updates.values()].reduce((sum, bytes) => sum + bytes, 0);
+  return { needBytes, needKnown, freeBytes, updateCount: updates.size, updateBytes };
+}
+
+/**
+ * What a Check files run found, in one line's terms: damaged files first (they are downloaded again), then files
+ * that could not be read, then files from another revision (an optional update), else every file verified. `none`
+ * when the model holds no file to check: Download Required lists what it lacks.
+ */
+export function checkSummary(files = []) {
+  const count = status => files.filter(file => file?.status === status).length;
+  for (const [status, kind] of [['damaged', 'damaged'], ['unreadable', 'unreadable'], ['other_revision', 'otherRevision']]) {
+    if (count(status)) return { kind, count: count(status) };
+  }
+  return files.length ? { kind: 'verified', count: files.length } : { kind: 'none', count: 0 };
 }
 
 /**

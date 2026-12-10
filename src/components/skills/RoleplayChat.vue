@@ -1133,7 +1133,7 @@
                     <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? 'Recommended' : 'Optional' : settings[media.key] ? 'On' : 'Off' }}</span>
                   </button>
                   <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>download {{ media.category }}<span class="media-download-size">{{ getModelInfo(media.model).size }}</span></button>
-                  <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="mediaRows(media)" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" />
+                  <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="mediaRows(media)" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" :update-count="needFor(media.model).updateCount" :update-bytes="needFor(media.model).updateBytes" @update="downloadMedia(media, { update: true })" />
                 </div>
               </div>
             </div>
@@ -2858,10 +2858,11 @@ export default {
     const mediaDownloadError = ref('');
     const mediaDownloadKey = ref(null);
     const pendingMediaOption = ref(null);
-    const downloadMedia = async (media) => {
+    // With `update`, the model's files from another revision are replaced while what it lacks is fetched.
+    const downloadMedia = async (media, options = {}) => {
       if (isDownloadingPipeline.value) return;
       pendingMediaOption.value = media.key;
-      await downloadPipeline(media.model);
+      await downloadPipeline(media.model, options);
     };
     const cancelMediaDownload = async () => {
       try {
@@ -3027,7 +3028,7 @@ export default {
      * Download a pipeline model via /pipelines/prefetch
      * @param {string} modelKey - The model key (e.g., 'audio_quality', 'image_turbo')
      */
-    const downloadPipeline = async (modelKey) => {
+    const downloadPipeline = async (modelKey, options = {}) => {
       if (isDownloadingPipeline.value) return;
       mediaDownloadError.value = '';
       mediaDownloadKey.value = modelKey;
@@ -3053,7 +3054,7 @@ export default {
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ pipeline }),
+            body: JSON.stringify({ pipeline, ...(options.update ? { update: true } : {}) }),
           },
         );
 

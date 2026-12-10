@@ -45,13 +45,13 @@ const parts = {
   ru: { components: 'Вспомогательные файлы', textEncoder: 'Кодировщик текста', decoder: 'Декодер', adapter: 'Адаптер', refiner: 'Уточняющая модель', projector: 'Визуальный проектор', upscaler: 'Модель увеличения', tagger: 'Речевой разметчик', handTracker: 'Трекер рук', lyrics: 'Модель текстов песен' },
 };
 const rows = {
-  en: { sizeUnknown: 'Size not known', partFiles: '{name} · {count} files' },
-  zh: { sizeUnknown: '大小未知', partFiles: '{name} · {count} 个文件' },
-  ko: { sizeUnknown: '크기 알 수 없음', partFiles: '{name} · 파일 {count}개' },
-  ja: { sizeUnknown: 'サイズ不明', partFiles: '{name} · {count} ファイル' },
-  es: { sizeUnknown: 'Tamaño desconocido', partFiles: '{name} · {count} archivos' },
-  fr: { sizeUnknown: 'Taille inconnue', partFiles: '{name} · {count} fichiers' },
-  ru: { sizeUnknown: 'Размер неизвестен', partFiles: '{name} · файлов: {count}' },
+  en: { sizeUnknown: 'Size not known', partFiles: '{name} · {count} files', damaged: 'Damaged; download again', updateAvailable: 'Update available', updateRow: 'Update available, {size}', update: 'Update', updateTip: 'Your copy is from another revision and works as it is. Updating downloads the published one.' },
+  zh: { sizeUnknown: '大小未知', partFiles: '{name} · {count} 个文件', damaged: '已损坏，需重新下载', updateAvailable: '有可用更新', updateRow: '有可用更新，{size}', update: '更新', updateTip: '你的副本来自另一个版本，可照常使用。更新会下载已发布的版本。' },
+  ko: { sizeUnknown: '크기 알 수 없음', partFiles: '{name} · 파일 {count}개', damaged: '손상됨. 다시 내려받아야 합니다', updateAvailable: '업데이트 가능', updateRow: '업데이트 가능, {size}', update: '업데이트', updateTip: '사본이 다른 리비전이지만 그대로 사용할 수 있습니다. 업데이트하면 게시된 버전을 내려받습니다.' },
+  ja: { sizeUnknown: 'サイズ不明', partFiles: '{name} · {count} ファイル', damaged: '破損しています。再ダウンロードが必要です', updateAvailable: 'アップデートあり', updateRow: 'アップデートあり、{size}', update: 'アップデート', updateTip: 'お使いのコピーは別のリビジョンですが、そのまま使えます。アップデートすると公開版をダウンロードします。' },
+  es: { sizeUnknown: 'Tamaño desconocido', partFiles: '{name} · {count} archivos', damaged: 'Dañado; hay que descargarlo de nuevo', updateAvailable: 'Actualización disponible', updateRow: 'Actualización disponible, {size}', update: 'Actualizar', updateTip: 'Tu copia es de otra revisión y funciona tal cual. Actualizar descarga la versión publicada.' },
+  fr: { sizeUnknown: 'Taille inconnue', partFiles: '{name} · {count} fichiers', damaged: 'Endommagé ; à télécharger de nouveau', updateAvailable: 'Mise à jour disponible', updateRow: 'Mise à jour disponible, {size}', update: 'Mettre à jour', updateTip: 'Votre copie vient d’une autre révision et fonctionne telle quelle. La mise à jour télécharge la version publiée.' },
+  ru: { sizeUnknown: 'Размер неизвестен', partFiles: '{name} · файлов: {count}', damaged: 'Повреждён; нужно скачать заново', updateAvailable: 'Доступно обновление', updateRow: 'Доступно обновление, {size}', update: 'Обновить', updateTip: 'Ваша копия из другой ревизии и работает как есть. Обновление скачает опубликованную версию.' },
 };
 for (const [locale, values] of Object.entries(models)) {
   Object.assign(rcDownloadMessages[locale].rcDownloads, rows[locale], {

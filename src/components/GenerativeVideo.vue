@@ -81,7 +81,7 @@
         </div>
 
         <DownloadRequirement category="video"
-          v-if="!remoteMedia && (showUpdateCTA || downloads.active)"
+          v-if="!remoteMedia && (showUpdateCTA || readiness.updateCount > 0 || downloads.active)"
           :items="[...readiness.repoDetails, ...readiness.ggufNames]"
           :active="downloads.active"
           cancellable
@@ -96,6 +96,9 @@
           :free-bytes="readiness.freeBytes"
           :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
           @download="prefetchForMode"
+            :update-count="readiness.updateCount"
+            :update-bytes="readiness.updateBytes"
+            @update="prefetchForMode({ update: true })"
         />
 
         <!-- GENERATION ERROR -->
@@ -1213,6 +1216,7 @@ export default {
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
         bytes: Number.isFinite(r.bytes) ? r.bytes : null,
+        damaged: r.damaged === true,
       }));
       // Handle required_files from the plan response (single files like GGUF, FP8, etc.)
       const requiredFiles = Array.isArray(data?.required_files)
@@ -1225,6 +1229,7 @@ export default {
       readiness.ggufNames = missingFiles.map((f) => ({
         name: (f.name || f.path || "").split("/").pop(),
         bytes: fileBytes(f),
+        damaged: f.damaged === true,
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;
@@ -1385,12 +1390,13 @@ export default {
       }
     };
 
-    const prefetchForMode = async () => {
+    // With `update`, the download also replaces the owner's files from another revision: the optional update.
+    const prefetchForMode = async (options = {}) => {
       const pipeline = planForMode();
       try {
         const res = await axios.post(
           `${API_BASE}/pipelines/prefetch`,
-          { pipeline, deep_validate: true },
+          { pipeline, deep_validate: true, ...(options.update ? { update: true } : {}) },
           { validateStatus: () => true }
         );
         if (res.status === 202) {

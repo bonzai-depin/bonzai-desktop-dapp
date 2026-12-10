@@ -26,7 +26,7 @@
       <template #panel>
         <div class="bz-image-panel">
           <DownloadRequirement category="image"
-            v-if="!remoteMedia && ((showUpdateCTA && readiness.currentMode === mode) || downloads.active)"
+            v-if="!remoteMedia && (((showUpdateCTA || readiness.updateCount > 0) && readiness.currentMode === mode) || downloads.active)"
             :items="[...readiness.repoDetails, ...readiness.ggufNames]"
             :active="downloads.active"
                   cancellable
@@ -41,6 +41,9 @@
             :free-bytes="readiness.freeBytes"
             :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
             @download="prefetchForMode"
+            :update-count="readiness.updateCount"
+            :update-bytes="readiness.updateBytes"
+            @update="prefetchForMode({ update: true })"
           />
 
           <div v-else-if="generation.error" class="bz-img-notice bz-img-notice--danger" role="alert">
@@ -1078,6 +1081,7 @@ export default {
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
         bytes: Number.isFinite(r.bytes) ? r.bytes : null,
+        damaged: r.damaged === true,
       }));
       const requiredFiles = Array.isArray(data?.required_files)
         ? data.required_files
@@ -1087,6 +1091,7 @@ export default {
       readiness.ggufNames = allMissing.map((g) => ({
         name: (g.path || g.name || "").split("/").pop(),
         bytes: fileBytes(g),
+        damaged: g.damaged === true,
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;
@@ -1256,12 +1261,13 @@ export default {
     };
 
     // ------------ CTA action --------------
-    const prefetchForMode = async () => {
+    // With `update`, the download also replaces the owner's files from another revision: the optional update.
+    const prefetchForMode = async (options = {}) => {
       const pipeline = currentPipeline.value;
       try {
         const res = await axios.post(
           `${API_BASE}/pipelines/prefetch`,
-          { pipeline, deep_validate: true },
+          { pipeline, deep_validate: true, ...(options.update ? { update: true } : {}) },
           { validateStatus: () => true },
         );
 
