@@ -102,6 +102,7 @@
               :progress="modelDownloadProgress[currentModel.filename] || 0"
               :disabled="!desktopModelsAvailable || isLoading"
               :error="modelDownloadErrors[currentModel.filename] || ''"
+              :need-bytes="modelAvailabilityMap[currentModel.filename] ? 0 : Number(currentModel.filesizeBytes) || 0"
               :title="modelAvailabilityMap[currentModel.filename] ? $t('rcDownloads.modelRequired') : ''"
               :action-label="modelAvailabilityMap[currentModel.filename] ? $t(isLoading ? 'common.loading' : 'rcDownloads.loadModel') : ''"
               @download="handleRecommendedModel(currentModel)"

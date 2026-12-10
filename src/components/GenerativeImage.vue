@@ -36,6 +36,9 @@
             :tasks="downloadTaskList"
             :disabled="readiness.authRequired"
             :disabled-reason="$t('rcDownloads.authRequired')"
+            :need-bytes="readiness.needBytes"
+            :need-known="readiness.needKnown"
+            :free-bytes="readiness.freeBytes"
             :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
             @download="prefetchForMode"
           />
@@ -307,6 +310,7 @@ import { inspector } from "../services/generationInspector.service.js";
 import { generationElapsedMs } from "../shared/generationTiming.js";
 import { useModalAccessibility } from "../composables/useModalAccessibility.js";
 import { i18n } from "../i18n/index.js";
+import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
 
 const API_BASE =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
@@ -677,6 +681,10 @@ export default {
       authRequired: false,
       authRepos: [],
       currentMode: null,
+      // What the download takes and the free space it must fit in, from the plan.
+      needBytes: 0,
+      needKnown: true,
+      freeBytes: null,
     });
 
     const showUpdateCTA = computed(
@@ -1067,15 +1075,18 @@ export default {
         repo: r.repo,
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
+        size: downloadSize(r.bytes ?? NaN, i18n.number),
       }));
       const requiredFiles = Array.isArray(data?.required_files)
         ? data.required_files
         : [];
       const allMissing = requiredFiles.filter((f) => f && f.ok !== true);
       readiness.missingGguf = allMissing.length > 0;
-      readiness.ggufNames = allMissing.map((g) =>
-        (g.path || g.name || "").split("/").pop(),
-      );
+      readiness.ggufNames = allMissing.map((g) => ({
+        name: (g.path || g.name || "").split("/").pop(),
+        size: downloadSize(g.expected_size || NaN, i18n.number),
+      }));
+      Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;
       readiness.authRepos = Array.isArray(data?.auth_repos)
         ? data.auth_repos
@@ -1175,6 +1186,7 @@ export default {
 
     const probeCurrentMode = async () => {
       readiness.checking = true;
+      Object.assign(readiness, downloadNeed());
       readiness.missingRepos = [];
       readiness.repoDetails = [];
       readiness.missingGguf = false;
@@ -1274,6 +1286,8 @@ export default {
         }
 
         if (res.status === 403) return apply403ToReadiness(res);
+        // It does not fit: the card says how much it takes and how much is free.
+        if (res.status === 507) return Object.assign(readiness, downloadNeed(res.data));
         if (res.status === 409) {
           apply409ToReadiness(res);
           await probeCurrentMode();

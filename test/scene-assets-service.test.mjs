@@ -70,7 +70,8 @@ test('the model is a requirement only when the media service says it is missing'
   assert.equal(PAINT_PIPELINE, 'image_turbo');
 
   const here = await paintingModelStatus({ serverUrl, http: service({ 'POST /pipelines/plan': { status: 200, data: { ok: true, repos: [], required_files: [] } } }) });
-  assert.deepEqual(here, { known: true, ready: true, missing: [] });
+  assert.deepEqual(here, { known: true, ready: true, missing: [], plan: { ok: true, repos: [], required_files: [] } });
+  assert.equal(status.plan, NOTHING_HERE, 'the answer is kept for what the download takes');
   // A service that is starting, signed out or not running says nothing about the model: 3D generation is not held up by it.
   for (const answers of [{}, { 'POST /pipelines/plan': { status: 503, data: {} } }, { 'POST /pipelines/plan': { status: 403, data: { error: 'auth' } } }]) {
     assert.deepEqual(await paintingModelStatus({ serverUrl, http: service(answers) }), { known: false, ready: true, missing: [] });
@@ -111,6 +112,9 @@ test('a download the user stops is cancelled at the service, and one that fails 
   // Already on the device: nothing to wait for.
   assert.deepEqual(await fetchPaintingModel({ serverUrl, http: service({ 'POST /pipelines/prefetch': { status: 200, data: { ok: true } } }), wait: async () => {} }), { ok: true, cancelled: false });
   await assert.rejects(fetchPaintingModel({ serverUrl, http: service({ 'POST /pipelines/prefetch': { status: 403, data: { error: 'Sign in first' } } }), wait: async () => {} }), error => error.code === 'auth' && /Sign in first/.test(error.message));
+  // A download that cannot fit is refused before it starts: what it takes and what is free come back, not a failure.
+  const full = { ok: false, error: 'insufficient_space', download_bytes: 9e9, download_bytes_known: true, free_bytes: 2e9 };
+  assert.deepEqual(await fetchPaintingModel({ serverUrl, http: service({ 'POST /pipelines/prefetch': { status: 507, data: full } }), wait: async () => {} }), { ok: false, cancelled: false, noSpace: full });
   await assert.rejects(fetchPaintingModel({ serverUrl, http: service({ 'POST /pipelines/prefetch': { status: 202, data: {} } }), wait: async () => {} }), /started no download/);
 });
 

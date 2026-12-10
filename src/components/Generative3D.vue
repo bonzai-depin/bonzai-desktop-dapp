@@ -72,6 +72,9 @@
             @cancel="cancelActiveDownloads"
             :progress="downloads.total_progress || downloads.progress || 0"
             :tasks="downloadTaskList"
+            :need-bytes="downloadRequirementNeed.needBytes"
+            :need-known="downloadRequirementNeed.needKnown"
+            :free-bytes="downloadRequirementNeed.freeBytes"
             :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
             @download="downloadAllModels"
           />
@@ -455,6 +458,7 @@
             category="3d" :items="missingRequiredModels" :active="downloads.active" cancellable
             :cancelling="isCancellingDownloads" @cancel="cancelActiveDownloads"
             :progress="downloads.total_progress || downloads.progress || 0" :tasks="downloadTaskList"
+            :need-bytes="downloadRequirementNeed.needBytes" :need-known="downloadRequirementNeed.needKnown" :free-bytes="downloadRequirementNeed.freeBytes"
             :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''" @download="downloadAllModels" />
 
 
@@ -749,6 +753,7 @@ import { exportCodeGLB, GLB_MIME } from "./gen3d/glbExport.js";
 import BonzaiPulse from "./BonzaiPulse.vue";
 import { cancelLocalDownloads } from '../services/downloadCancellation.js';
 import DownloadRequirement from "./DownloadRequirement.vue";
+import { downloadNeed } from "../utils/downloadPresentation.js";
 import BzCloseButton from "./BzCloseButton.vue";
 import { userFacingError } from '../services/userFacingError.js';
 import { remoteInference, refreshRemoteInference, remoteMediaEnabled } from '../stores/remoteInference.js';
@@ -1859,11 +1864,13 @@ export default {
     const productionNote = ref('');
     // Painting is done by the Turbo image model. While painting is switched on, whatever of that model is not on this
     // device is part of what this view asks to download, next to its language model.
-    const paintModel = reactive({ ready: true, missing: [] });
+    // `plan` is the service's answer, `refused` its answer to a download that did not fit: both give the card its total.
+    const paintModel = reactive({ ready: true, missing: [], plan: null, refused: null });
     const refreshPaintModel = async () => {
-      if (!production.paint || remoteMediaEnabled('image')) { paintModel.ready = true; paintModel.missing = []; return true; }
+      if (!production.paint || remoteMediaEnabled('image')) { Object.assign(paintModel, { ready: true, missing: [], plan: null, refused: null }); return true; }
       const status = await paintingModelStatus({ serverUrl: SERVER_URL });
       paintModel.ready = status.ready; paintModel.missing = status.ready ? [] : status.missing;
+      paintModel.plan = status.plan || null; paintModel.refused = null;
       return status.known;
     };
     watch(() => production.paint, () => { refreshPaintModel(); });
@@ -2275,6 +2282,8 @@ export default {
             } });
           if (run !== downloadRun || fetched.cancelled) return;
           await refreshPaintModel();
+          // It did not fit: the card says how much it takes and how much is free, not that it failed.
+          if (fetched.noSpace) paintModel.refused = fetched.noSpace;
         }
 
         if (isModel.value) {
@@ -2282,7 +2291,7 @@ export default {
           downloads.progress = 100;
           downloads.total_progress = 100;
         } else {
-          downloads.status = "failed";
+          downloads.status = paintModel.refused ? "pending" : "failed";
         }
       } catch (e) {
         if (run !== downloadRun) return;
@@ -2567,6 +2576,16 @@ export default {
       ),
     );
     const missingRequiredModels = computed(() => [...missingLanguageModels.value, ...(production.paint ? paintModel.missing : [])]);
+    // The card's total: the painting model's plan, and the published size of each missing language model.
+    const downloadRequirementNeed = computed(() => {
+      const need = downloadNeed(production.paint && paintModel.missing.length ? paintModel.refused || paintModel.plan : null);
+      for (const model of missingLanguageModels.value) {
+        const bytes = Number(model.filesizeBytes);
+        if (bytes > 0) need.needBytes += bytes;
+        else need.needKnown = false;
+      }
+      return need;
+    });
     const isModel = computed(() => missingRequiredModels.value.length === 0);
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -6146,6 +6165,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       reasoningEnabled,
       currentModel,
       missingRequiredModels,
+      downloadRequirementNeed,
       downloadProgress,
       isModel,
       isModelAvailable,

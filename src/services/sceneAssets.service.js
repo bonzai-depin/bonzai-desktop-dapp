@@ -57,6 +57,8 @@ export function missingFromPlan(plan) {
 
 /**
  * Whether the turbo image model is on this device, and what of it is not.
+ * `plan` is the service's answer, for what the download takes and the free
+ * space it must fit in.
  * `known` is false when the media service could not be asked; nothing is
  * claimed missing then, so 3D generation is never held up by a service that
  * is not running.
@@ -65,19 +67,22 @@ export async function paintingModelStatus({ serverUrl, http = axios }) {
   try {
     const { data, status } = await http.post(`${serverUrl}/pipelines/plan`, { pipeline: PAINT_PIPELINE, deep_validate: true }, { timeout: 10000, validateStatus: () => true });
     if (status < 200 || status >= 300) return { known: false, ready: true, missing: [] };
-    return { known: true, ready: !!data?.ok, missing: missingFromPlan(data) };
+    return { known: true, ready: !!data?.ok, missing: missingFromPlan(data), plan: data };
   } catch { return { known: false, ready: true, missing: [] }; }
 }
 
 /**
  * Fetches the turbo image model, at the user's request. Reports each file as
  * it comes (`onProgress({ tasks, progress })`) and resolves when the media
- * service has finished: { ok, cancelled }. `cancelled()` stops it.
+ * service has finished: { ok, cancelled }. `cancelled()` stops it. A download
+ * that does not fit in the free space is refused before it starts: then
+ * `noSpace` is the service's answer, with what it takes and what is free.
  */
 export async function fetchPaintingModel({ serverUrl, onProgress = () => {}, cancelled = () => false, http = axios, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const started = await http.post(`${serverUrl}/pipelines/prefetch`, { pipeline: PAINT_PIPELINE, deep_validate: true }, { validateStatus: () => true });
   if (started.status !== 202) {
     if (started.status >= 200 && started.status < 300) return { ok: true, cancelled: false };
+    if (started.status === 507) return { ok: false, cancelled: false, noSpace: started.data ?? {} };
     throw coded(String(started.data?.error ?? `The media service answered ${started.status}`), started.status === 403 ? 'auth' : 'failed');
   }
   const listed = Array.isArray(started.data?.pipelines_started) ? started.data.pipelines_started : [], ids = listed.length ? listed : [started.data?.pipeline_id].filter(Boolean);

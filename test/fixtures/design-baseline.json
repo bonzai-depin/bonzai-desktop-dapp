@@ -13,14 +13,14 @@
       "radius": 18
     },
     "foundation": {
-      "fontSize": 11,
+      "fontSize": 10,
       "spacing": 12,
       "radius": 1
     },
     "app": {
-      "fontSize": 1088,
-      "spacing": 1770,
-      "radius": 324
+      "fontSize": 1083,
+      "spacing": 1757,
+      "radius": 323
     }
   },
   "clean": [

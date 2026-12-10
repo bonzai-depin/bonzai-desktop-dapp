@@ -682,6 +682,9 @@
                   :tasks="downloadTaskList"
                   :disabled="readiness.authRequired"
                   :disabled-reason="$t('rcDownloads.authRequired')"
+                  :need-bytes="readiness.needBytes"
+                  :need-known="readiness.needKnown"
+                  :free-bytes="readiness.freeBytes"
                   :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
                   @download="prefetchForMode"
                 />
@@ -957,6 +960,7 @@ import { addAudioInference } from "../stores/inferenceStore.js";
 import { inspector } from "../services/generationInspector.service.js";
 import { generationElapsedMs } from "../shared/generationTiming.js";
 import { useI18n } from "../i18n/index.js";
+import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
 
 const API_BASE =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
@@ -981,7 +985,7 @@ export default {
     const { inferenceRequest } = useInferenceRouter();
     refreshRemoteInference().catch(() => {});
     const remoteMedia = computed(() => remoteMediaEnabled('speech') && mode.value !== 'music');
-    const { t, locale } = useI18n();
+    const { t, locale, number } = useI18n();
     const audioModeItems = computed(() => [
       { value: "tts", label: t("audioScreen.modeTts"), icon: "record_voice_over", title: t("audioScreen.modeTtsTip") },
       { value: "clone", label: t("audioScreen.modeClone"), icon: "genetics", title: t("audioScreen.modeCloneTip") },
@@ -1496,6 +1500,10 @@ export default {
       authRequired: false,
       authRepos: [],
       currentMode: null,
+      // What the download takes and the free space it must fit in, from the plan.
+      needBytes: 0,
+      needKnown: true,
+      freeBytes: null,
     });
 
     const showUpdateCTA = computed(
@@ -2288,15 +2296,18 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         repo: r.repo,
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
+        size: downloadSize(r.bytes ?? NaN, number),
       }));
       const requiredFiles = Array.isArray(data?.required_files)
         ? data.required_files
         : [];
       const allMissing = requiredFiles.filter((f) => f && !f.ok && !f.exists);
       readiness.missingGguf = allMissing.length > 0;
-      readiness.ggufNames = allMissing.map((g) =>
-        (g.path || g.name || "").split("/").pop(),
-      );
+      readiness.ggufNames = allMissing.map((g) => ({
+        name: (g.path || g.name || "").split("/").pop(),
+        size: downloadSize(g.expected_size || NaN, number),
+      }));
+      Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;
       readiness.authRepos = Array.isArray(data?.auth_repos)
         ? data.auth_repos
@@ -2393,6 +2404,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
 
     const probeCurrentMode = async () => {
       readiness.checking = true;
+      Object.assign(readiness, downloadNeed());
       readiness.missingRepos = [];
       readiness.repoDetails = [];
       readiness.missingGguf = false;
@@ -2489,6 +2501,8 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         }
 
         if (res.status === 403) return apply403ToReadiness(res);
+        // It does not fit: the card says how much it takes and how much is free.
+        if (res.status === 507) return Object.assign(readiness, downloadNeed(res.data));
         if (res.status === 409) {
           apply409ToReadiness(res);
           await probeCurrentMode();
