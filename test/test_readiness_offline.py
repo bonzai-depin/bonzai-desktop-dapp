@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "server"))
 TREE = ast.parse((ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8"))
 READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_wheel_entry", "_ltx2_i2v_lora_entry",
-             "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness",
+             "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "_pinned_repo_file_state",
              "_has_any_weights", "_tokenizer_ok", "_nonzero", "_is_valid_safetensors", "_is_valid_gguf",
              "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
              "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_hub_cache_copy", "_hub_cache_marker",
@@ -785,6 +785,29 @@ class VerifyTest(OfflineScope):
         self.assertTrue(plan["single_files"])
         self.assertTrue(all(entry.get("strict") for entry in plan["single_files"]))
         self.assertTrue(self.scope["_spacy_wheel_entry"]()["strict"])
+        self.assertOffline()
+
+    def test_verify_reads_each_file_as_readiness_does(self):
+        # The upscaler and the tagger run their pinned bytes only: readiness counts a strict file at another size as
+        # missing, so Verify must say "damaged — download again", never "an update is available".
+        strict = dict(self.entry, strict=True)
+        plan = {"repos_to_fetch": ["test/verify"], "single_files": [strict]}
+        (self.models / "model.gguf").write_bytes(self.single + b"!")
+        self.assertFalse(self.scope["_single_file_status"](strict)["ok"], "readiness counts it missing")
+        # A non-weights file smaller than its only known size is cut short: missing, never another revision.
+        (self.root / "a.bin").write_bytes(self.repo_file[:-4])
+        self.assertEqual(self.scope["_repo_completeness"]("test/verify")["missing"], ["a.bin (incomplete)"])
+        items = self.scope["_verify_items"](plan)
+        self.assertEqual([(item["name"], item.get("status")) for item in items],
+                         [("model.gguf", "damaged"), ("test/verify/a.bin", "damaged")])
+        # The same files at another size the owner may keep: another revision on both sides.
+        (self.models / "model.gguf").write_bytes(self.single + b"!")
+        (self.root / "a.bin").write_bytes(self.repo_file + b"!")
+        plan["single_files"] = [self.entry]
+        self.assertTrue(self.scope["_single_file_status"](self.entry)["other_revision"])
+        self.assertEqual(self.scope["_repo_completeness"]("test/verify")["updates"][0]["name"], "a.bin")
+        self.assertEqual([item.get("status") for item in self.scope["_verify_items"](plan)], ["other_revision"] * 2)
+        self.assertEqual(self.hashed, [], "none of these is read")
         self.assertOffline()
 
     def test_the_gguf_digests_are_pinned_for_the_video_and_image_models(self):

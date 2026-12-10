@@ -554,7 +554,7 @@ class PinnedReadiness:
         self.addCleanup(folder.cleanup)
         self.models = Path(folder.name)
         self.scope = module_scope()
-        names = ("repo_local_dir", "_repo_completeness", "_has_any_weights", "_tokenizer_ok", "_nonzero",
+        names = ("repo_local_dir", "_repo_completeness", "_pinned_repo_file_state", "_has_any_weights", "_tokenizer_ok", "_nonzero",
                  "_is_valid_safetensors", "_is_valid_gguf", "_weights_header_ok", "_verified_marker", "_verified_marker_path",
                  "_listed_bytes")
         body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names]

@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "src" / "server"))
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
 GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_expected_size", "_single_file_status",
-         "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
+         "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "_pinned_repo_file_state", "repo_local_dir", "normalize_model_filename",
          "_json_sanitize", "_nonzero", "_has_any_weights", "_tokenizer_ok", "_training_record_path", "_listed_bytes")
 LOADERS = {"from_pretrained", "from_single_file", "load_config"}
 

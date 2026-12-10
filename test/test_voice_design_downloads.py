@@ -30,7 +30,7 @@ import kokoro_assets  # noqa: E402
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
 GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_expected_size", "_single_file_status",
-         "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
+         "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "_pinned_repo_file_state", "repo_local_dir", "normalize_model_filename",
          "_json_sanitize", "_nonzero", "_chatterbox_language_code", "_listed_bytes")
 ROUTES = {
     "/audio/quality/design": ("audio_quality_design", {"text": "Hello there", "instruct": "Female, warm and calm"}),

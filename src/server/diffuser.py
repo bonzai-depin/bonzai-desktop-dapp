@@ -2290,6 +2290,23 @@ def _weights_header_ok(p: Path) -> bool:
     return True
 
 
+def _pinned_repo_file_state(path: Path, size: int) -> str:
+    """How a repository file pinned at `size` reads, for readiness and for Verify alike, so the two never disagree:
+    "missing"; "incomplete", cut short and downloaded again whole; "damaged", weights whose header does not read;
+    "other_revision", the owner's copy from another revision, usable as it is and offered as an update; or "pinned",
+    at its pinned size, whose bytes only Verify checks against the pin."""
+    if not path.is_file():
+        return "missing"
+    held = path.stat().st_size
+    if not _weights_header_ok(path):
+        return "incomplete" if held < size else "damaged"
+    if held != size:
+        # A safetensors file says itself whether it is whole, in its header. Any other file smaller than its only
+        # known size is cut short.
+        return "other_revision" if path.suffix == ".safetensors" or held > size else "incomplete"
+    return "pinned"
+
+
 def _nonzero(p: Path) -> bool:
     try:
         return p.exists() and p.stat().st_size > 0
@@ -2424,26 +2441,22 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         held = part.stat().st_size if part.is_file() else 0
         # A .part larger than its file is deleted by the download, which starts it again: none of it counts.
         rest = size - held if held <= size else size
-        if not path.is_file():
+        state = _pinned_repo_file_state(path, size)
+        if state == "missing":
             report["missing"].append(name)
             report["bytes"] += rest
-        elif not _weights_header_ok(path) and path.stat().st_size < size:
-            # Cut short: a header naming more bytes than the file holds. The whole file is downloaded again.
+        elif state == "incomplete":
+            # Cut short: the whole file is downloaded again.
             report["missing"].append(f"{name} (incomplete)")
             report["bytes"] += size
-        elif not _weights_header_ok(path):
+        elif state == "damaged":
             # Weights whose header does not read are damaged, at any other size: downloaded again.
             report["missing"].append(f"{name} (damaged)")
             report["bytes"] += rest
-        elif path.stat().st_size != size:
-            if not (path.suffix == ".safetensors" or path.stat().st_size > size):
-                # Cut short: smaller than its only known size. The whole file is downloaded again.
-                report["missing"].append(f"{name} (incomplete)")
-                report["bytes"] += size
-            else:
-                # Only a different size is the owner's copy from another revision: usable as it is, offered as an
-                # optional update.
-                report["updates"].append({"name": name, "bytes": size, "reason": "other_revision"})
+        elif state == "other_revision":
+            # Only a different size is the owner's copy from another revision: usable as it is, offered as an
+            # optional update.
+            report["updates"].append({"name": name, "bytes": size, "reason": "other_revision"})
         else:
             marker = _verified_marker(path, root)
             if marker and marker.get("sha256") != PINNED_REPO_FILES.get(repo_id, {}).get(name, (0, marker.get("sha256")))[1]:
@@ -3823,8 +3836,9 @@ _VERIFY_LOCK = threading.Lock()
 
 def _verify_items(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     """What Verify reads for a plan, in its order: each pinned file the owner holds, with the digest it is checked
-    against. A file at another size than its pin is another revision and is not read; one already damaged for its
-    header or size is reported so without reading it; a missing one is left to Download Required."""
+    against. Each is classed as readiness classes it: another revision is not read; one readiness counts missing for
+    its size or header (cut short, unreadable, or a strict file at another size) is reported damaged without reading
+    it; a missing one is left to Download Required."""
     items = []
     for entry in plan.get("single_files", []):
         if not entry.get("sha256"):
@@ -3832,9 +3846,11 @@ def _verify_items(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         status = _single_file_status(entry)
         if not status["exists"]:
             continue
-        if status["other_revision"] or (status["reason"] or "").startswith("size_mismatch"):
+        if status["other_revision"]:
             items.append({"name": status["name"], "status": "other_revision"})
-        elif status["damaged"] and status["reason"] != "digest_mismatch":
+        elif not status["ok"] and status["reason"] != "digest_mismatch":
+            # A strict file at another size included: its consumer refuses all but the pinned bytes, so readiness
+            # counts it missing, and the card downloads it again.
             items.append({"name": status["name"], "status": "damaged"})
         else:
             items.append({"name": status["name"], "path": Path(status["path"]), "root": MODEL_DIR, "sha256": entry["sha256"],
@@ -3844,12 +3860,13 @@ def _verify_items(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         root = repo_local_dir(repo_id)
         for rel, (size, sha256) in PINNED_REPO_FILES.get(repo_id, {}).items():
             path = root / rel
-            if not path.is_file():
+            state = _pinned_repo_file_state(path, size)
+            if state == "missing":
                 continue
             name = f"{repo_id}/{rel}"
-            if path.stat().st_size != size:
+            if state == "other_revision":
                 items.append({"name": name, "status": "other_revision", "repo": repo_id})
-            elif not _weights_header_ok(path):
+            elif state != "pinned":
                 items.append({"name": name, "status": "damaged", "repo": repo_id})
             else:
                 items.append({"name": name, "path": path, "root": root, "sha256": sha256, "repo": repo_id,
