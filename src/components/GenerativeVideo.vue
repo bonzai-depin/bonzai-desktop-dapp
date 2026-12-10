@@ -105,7 +105,7 @@
         >
           <div class="video-notice__body">
             <strong class="video-notice__title fira-sans-condensed-black-italic">Generation failed</strong>
-            <span tabindex="0" v-tip="generation.error">{{ $t('videoScreen.failedText') }}</span>
+            <span tabindex="0" v-tip="generation.error">{{ $t(failureCode === 'adapter_failed' ? 'videoScreen.adapterFailed' : 'videoScreen.failedText') }}</span>
           </div>
         </div>
         <!-- IMAGE PICKER (only for I2V mode) -->
@@ -625,6 +625,8 @@ export default {
         : videoModel.value === "quality" ? qualityQualityItems : fastQualityItems,
     );
     const isLoading = ref(false);
+    // The service's code for the last failure: an adapter it could not load is said as such, its words in the tip.
+    const failureCode = ref('');
     const isEnhancingPrompt = ref(false);
     const form = reactive({ prompt: "" });
     const pendingDelete = ref(null);
@@ -1478,6 +1480,7 @@ export default {
           await probeCurrentMode();
           return;
         }
+        failureCode.value = res?.data?.code || '';
         setError("video", res?.data?.error, res.status);
       } catch (err) {
         setError("video", err?.message || "Network error");
@@ -1777,6 +1780,7 @@ export default {
 
       // The device coordinator releases idle models only after this request owns the device.
       ensureGenerationSocket();
+      failureCode.value = '';
       startGeneration("video"); // Initialize generation state
       const _genStart = performance.now();
 
@@ -2274,6 +2278,7 @@ export default {
     generationDraft.capture = () => ({ ...captureVideoDraft(), uploadedImageBase64: effectiveImage.value, useExistingImage: false });
 
     return {
+      failureCode,
       unfinishedTasks, retryTask, dismissTask,
       generationDraft,
       remoteMedia, remoteInference, remoteVideoOptions, remoteRatio, remoteResolution,

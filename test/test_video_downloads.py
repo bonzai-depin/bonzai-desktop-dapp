@@ -126,6 +126,109 @@ class LocalFoldersTest(unittest.TestCase):
         self.assertNotIn("offline_mode_if_complete", DIFFUSER)
 
 
+def closure(*roots, stop=()):
+    """Every function and class of the service that `roots` reach by name, so a harness runs the real checks. Names in
+    `stop` are the harness's own and are not followed."""
+    defined = {node.name: node for node in TREE.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+    seen, queue = {}, list(roots)
+    while queue:
+        name = queue.pop()
+        if name in seen or name not in defined or name in stop:
+            continue
+        seen[name] = defined[name]
+        queue.extend(node.id for node in ast.walk(defined[name]) if isinstance(node, ast.Name))
+    return [node for node in TREE.body if node in seen.values()]
+
+
+class ImageToVideoAdapterTest(unittest.TestCase):
+    """Image-to-video applies a checked adapter. One the pipeline cannot load stops the run: going on without it would
+    make a clip that ignores the owner's image."""
+
+    def setUp(self):
+        import base64
+        import hashlib
+        import io
+        import struct
+        from flask import Flask, jsonify, request
+        from PIL import Image
+        from safetensors import safe_open
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        # Pinned, and readable as safetensors, but not an adapter: it passes every check made before it is read.
+        header = b'{"not_an_adapter":{"dtype":"F32","shape":[2],"data_offsets":[0,8]}}'
+        stub = struct.pack("<Q", len(header)) + header + bytes(8)
+        def literal(node):
+            try:
+                ast.literal_eval(node)
+                return True
+            except ValueError:
+                return False
+        # Every plain constant of the service, as the checks read them.
+        constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
+                     and isinstance(node.targets[0], ast.Name) and literal(node.value)]
+        self.app = Flask(__name__)
+        self.genbus = mock.Mock(**{"new.return_value": "generation"})
+        self.loaded = []
+        self.pipe = mock.MagicMock()
+        self.pipe.load_lora_weights.side_effect = self.load_adapter
+        self.pipelines = {name: mock.Mock(**{"from_pretrained.return_value": self.pipe}) for name in ("LTX2Pipeline", "LTX2ImageToVideoPipeline")}
+        scope = dict(
+            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, math=math, re=re, time=time,
+            hashlib=hashlib, io=io, Image=Image, os=__import__("os"), threading=__import__("threading"), json=__import__("json"),
+            datetime=datetime, date=date, Decimal=Decimal,
+            Any=Any, Dict=Dict, List=List, Optional=Optional, Tuple=Tuple, base64=base64, logger=mock.Mock(),
+            _safetensors_open=safe_open, _readiness_cache={}, _READINESS_TTL=30, genbus=self.genbus, gc=mock.Mock(),
+            torch=mock.MagicMock(), _mps_clear_memory=lambda: None, load_image=mock.Mock(side_effect=AssertionError("no URL here")),
+            DeviceManager=mock.Mock(**{"get_device.return_value": mock.Mock(type="cpu")}),
+            GGUFQuantizationConfig=mock.Mock(), LTX2VideoTransformer3DModel=mock.Mock(), **self.pipelines,
+        )
+        body = constants + closure("ltx2_gguf_video", "_ltx2_i2v_lora_path", "AdapterLoadFailed", "_decode_image_base64",
+                                   stop={"_ensure_files_present_or_start", "_mps_clear_memory", "DeviceManager", "_encode_audio_to_latents"})
+        exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), scope)
+        # The adapter on this device is the stub, pinned at its own size and digest.
+        (self.root / scope["LTX2_I2V_LORA_NAME"]).write_bytes(stub)
+        scope.update(LTX2_I2V_LORA_SIZE=len(stub), LTX2_I2V_LORA_SHA256=hashlib.sha256(stub).hexdigest(),
+                     _ensure_files_present_or_start=lambda *_args, **_kwargs: None, _encode_audio_to_latents=mock.Mock())
+        self.scope = scope
+        patcher = mock.patch("huggingface_hub.try_to_load_from_cache", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        picture = io.BytesIO()
+        Image.new("RGB", (64, 48), "white").save(picture, format="PNG")
+        self.picture = base64.b64encode(picture.getvalue()).decode()
+        self.client = self.app.test_client()
+
+    def load_adapter(self, folder, weight_name=None, **_kwargs):
+        # As diffusers answers a file whose keys are no adapter's.
+        from safetensors import safe_open
+        with safe_open(str(Path(folder) / weight_name), framework="pt") as handle:
+            keys = list(handle.keys())
+        self.loaded.append(keys)
+        if not any("lora" in key for key in keys):
+            raise ValueError("Invalid LoRA checkpoint.")
+
+    def test_the_stub_passes_every_check_made_before_it_is_read(self):
+        self.assertEqual(self.scope["_ltx2_i2v_lora_path"](), self.root / self.scope["LTX2_I2V_LORA_NAME"])
+
+    def test_an_adapter_that_cannot_be_loaded_stops_the_run_and_nothing_is_generated(self):
+        response = self.client.post("/video", json={"prompt": "A harbour at dawn", "mode": "i2v", "image_base64": self.picture})
+        self.assertEqual(response.status_code, 500, response.json)
+        self.assertEqual(response.json["code"], "adapter_failed")
+        self.assertIn("Invalid LoRA checkpoint", response.json["error"], "the loader's words, for Details")
+        self.assertEqual(self.loaded, [["not_an_adapter"]], "the adapter on this device was not the one read")
+        self.pipe.assert_not_called()
+        self.genbus.error.assert_called_once()
+        self.genbus.finish.assert_not_called()
+
+    def test_text_to_video_loads_no_adapter_and_is_unchanged(self):
+        self.client.post("/video", json={"prompt": "A harbour at dawn", "mode": "t2v"})
+        self.pipelines["LTX2Pipeline"].from_pretrained.assert_called_once()
+        self.pipelines["LTX2ImageToVideoPipeline"].from_pretrained.assert_not_called()
+        self.pipe.load_lora_weights.assert_not_called()
+        self.assertEqual(self.loaded, [])
+
+
 class VideoTestRouteTest(unittest.TestCase):
     """The A/B route for Wan has no download of its own: it reads what is cached, or refuses."""
 

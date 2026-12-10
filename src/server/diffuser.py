@@ -2503,6 +2503,11 @@ def _ltx2_i2v_lora_entry():
             "hub_cache": [LTX2_I2V_LORA_REPO, LTX2_I2V_LORA_FILENAME]}
 
 
+class AdapterLoadFailed(RuntimeError):
+    """A checked adapter the run applies that the pipeline could not load. The run stops: going on without it would
+    make a clip that ignores the owner's image."""
+
+
 def _ltx2_i2v_lora_path() -> Optional[Path]:
     """Where the checked adapter is: the model directory's copy, or a verified one in the Hugging Face cache."""
     status = _single_file_status(_ltx2_i2v_lora_entry())
@@ -5870,7 +5875,7 @@ def ltx2_gguf_video():
                 )
                 logger.info("[LTX-2 GGUF] I2V Adapter LoRA loaded successfully")
             except Exception as e:
-                logger.warning(f"[LTX-2 GGUF] Failed to load I2V LoRA (continuing without it): {e}")
+                raise AdapterLoadFailed(f"{LTX2_I2V_LORA_NAME} could not be loaded: {e}") from e
 
         # Enable memory optimizations
         # Newer diffusers loads sub-models (VAE) on meta device via low_cpu_mem_usage;
@@ -6054,6 +6059,12 @@ def ltx2_gguf_video():
             "audio_conditioned": audio_latents is not None,
             "custom_audio_used": bool(audio_b64),  # True if companion's TTS voice is in the video
         })
+
+    except AdapterLoadFailed as e:
+        # Nothing was generated: the screen says the adapter could not be loaded, and the loader's words go behind Details.
+        logger.error("[LTX-2 GGUF] %s", e)
+        genbus.error(gen_id, str(e))
+        return jsonify({"error": str(e), "code": "adapter_failed", "generation_id": gen_id}), 500
 
     except Exception as e:
         logger.exception("[LTX-2 GGUF] Generation failed")
