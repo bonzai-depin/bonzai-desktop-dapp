@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {servedDepsVersion} from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 
 // Over OpenRouter, Image says what leaves this device. Editing sends the reference image as well as the prompt
@@ -13,7 +13,7 @@ test('the remote note names the reference image when editing',{skip:!url,timeout
  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.fulfill({json:{}}));
  await page.goto(url+'/src/assets/tokens.css');
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/page-layout.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}#app{height:100vh}</style><div id="app"></div>');
- const hash=JSON.parse(fs.readFileSync('node_modules/.vite/deps/_metadata.json','utf8')).browserHash;
+ const hash=await servedDepsVersion(url);
  await page.evaluate(async hash=>{
  window.electronAPI={store:{get:async(_k,d)=>d,set:async()=>true},getSettings:async()=>({})};
  const {createApp}=await import('/node_modules/.vite/deps/vue.js?v='+hash);

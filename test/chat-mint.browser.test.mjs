@@ -2,6 +2,7 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {servedDepsVersion} from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 // An answer becomes a token once. After that its Tokenized mark says so and opens nothing: a second mint
 // form would ask the person to sign and pay for a token they already own.
@@ -11,7 +12,7 @@ test('an answer that is already a token cannot open the mint form again',{skip:!
  const page=await browser.newPage({viewport:{width:1440,height:600}});
  await page.goto(url+'/src/assets/tokens.css');
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/guide.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}</style><div id="app"></div>');
- const hash=JSON.parse(fs.readFileSync('node_modules/.vite/deps/_metadata.json','utf8')).browserHash;
+ const hash=await servedDepsVersion(url);
  await page.evaluate(async hash=>{
  window.mints=[];
  const {createApp,h,ref}=await import('/node_modules/.vite/deps/vue.js?v='+hash);

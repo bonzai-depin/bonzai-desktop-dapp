@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {servedDepsVersion} from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 
 // When an image is not made, the notice says what to do in the person's language: a missing file is a download,
@@ -24,7 +24,7 @@ test('a failed image is worded by its cause, and the service text reaches only t
  });
  await page.goto(url+'/src/assets/tokens.css');
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/page-layout.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}#app{height:100vh}</style><div id="app"></div>');
- const hash=JSON.parse(fs.readFileSync('node_modules/.vite/deps/_metadata.json','utf8')).browserHash;
+ const hash=await servedDepsVersion(url);
  await page.evaluate(async hash=>{
  window.electronAPI={store:{get:async(_k,d)=>d,set:async()=>true},getSettings:async()=>({})};
  const {createApp}=await import('/node_modules/.vite/deps/vue.js?v='+hash);

@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {servedDepsVersion} from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('personal content becomes a persistent local dataset and enters training without starting a job',{skip:!url,timeout:60000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -12,7 +12,7 @@ test('personal content becomes a persistent local dataset and enters training wi
  await page.route('**/training/models',r=>r.fulfill({json:{models:[]}}));
  await page.goto(url+'/src/assets/tokens.css');
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/page-layout.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}#app{height:100vh}</style><div id="app"></div>');
- const hash=JSON.parse(fs.readFileSync('node_modules/.vite/deps/_metadata.json','utf8')).browserHash;
+ const hash=await servedDepsVersion(url);
  await page.evaluate(async hash=>{
  window.saved={};window.electronAPI={store:{get:async(k,d)=>window.saved[k]??d,set:async(k,v)=>{window.saved[k]=v}},getSettings:async()=>({})};
  const {createApp}=await import('/node_modules/.vite/deps/vue.js?v='+hash);

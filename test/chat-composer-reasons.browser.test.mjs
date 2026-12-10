@@ -2,8 +2,9 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {servedDepsVersion} from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
-const hash=()=>JSON.parse(fs.readFileSync('node_modules/.vite/deps/_metadata.json','utf8')).browserHash;
+const hash=()=>servedDepsVersion(url);
 
 async function composer(browser,{disabled,remote=false}){
  const page=await browser.newPage({viewport:{width:1440,height:400}});
@@ -17,7 +18,7 @@ async function composer(browser,{disabled,remote=false}){
  const {vTip}=await import('/src/services/guide/tooltip.js');
  const {default:ChatInput}=await import('/src/components/chat/ChatInput.vue');
  createApp({render:()=>h(ChatInput,{modelValue:'Hello',...props})}).use(createI18nPlugin()).directive('tip',vTip).mount('#app');
- },[hash(),{disabled,remote}]);
+ },[await hash(),{disabled,remote}]);
  return page;
 }
 const tipOf=async(page,locator)=>{await locator.hover({force:true});const tip=page.locator('#bz-tip');await tip.waitFor({state:'visible'});return (await tip.innerText()).replace(/\s+/g,' ').trim();};

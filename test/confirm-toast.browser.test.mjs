@@ -2,6 +2,7 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {servedDepsVersion} from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 
 // Deleting from a generation view asks first. The question must reach a screen reader at once, must not delete on a
@@ -12,7 +13,7 @@ test('the delete confirmation is an alert dialog that waits for an answer while 
  const page=await browser.newPage({viewport:{width:1440,height:500}});
  await page.goto(url+'/src/assets/tokens.css');
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}</style><div id="app"></div>');
- const hash=JSON.parse(fs.readFileSync('node_modules/.vite/deps/_metadata.json','utf8')).browserHash;
+ const hash=await servedDepsVersion(url);
  await page.evaluate(async hash=>{
  const {createApp,h,ref}=await import('/node_modules/.vite/deps/vue.js?v='+hash);
  const {vTip}=await import('/src/services/guide/tooltip.js');

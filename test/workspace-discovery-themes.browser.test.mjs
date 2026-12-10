@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {servedDepsVersion} from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('theme gallery and workflow discovery work at desktop and narrow widths',{skip:!url,timeout:90000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -9,7 +9,7 @@ test('theme gallery and workflow discovery work at desktop and narrow widths',{s
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  await page.goto(url+'/src/assets/tokens.css');
  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/page-layout.css"><style>*{box-sizing:border-box}body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}</style><div id="app"></div>');
- const hash=JSON.parse(fs.readFileSync('node_modules/.vite/deps/_metadata.json')).browserHash;
+ const hash=await servedDepsVersion(url);
  await page.evaluate(async hash=>{
  window.electronAPI={workspace:{status:async()=>({unlocked:true,bypassed:true})},store:{get:async(k,d)=>d},getSettings:async()=>({})};
  const {createApp}=await import('/node_modules/.vite/deps/vue.js?v='+hash);
