@@ -1,6 +1,9 @@
 {
  "listed": "2026-12-10",
  "source": "https://huggingface.co/api/models/<repo>/tree/main?recursive=true",
+ "sources": {
+  "Lightricks/LTX-2": "https://huggingface.co/api/models/Lightricks/LTX-2?blobs=true, at commit 64f65d09e0b76c96202b5bc09997673184cf9b5d (its listing, the same paths, sizes and SHA-256 as the tree)"
+ },
  "repos": {
   "stabilityai/stable-diffusion-xl-base-1.0": {
    ".gitattributes": [
@@ -668,6 +671,280 @@
    "vae/diffusion_pytorch_model.safetensors": [
     507591892,
     "d6e524b3fffede1787a74e81b30976dce5400c4439ba64222168e607ed19e793"
+   ]
+  },
+  "Lightricks/LTX-2": {
+   ".gitattributes": [
+    1622,
+    null
+   ],
+   "README.md": [
+    9602,
+    null
+   ],
+   "audio_vae/config.json": [
+    505,
+    null
+   ],
+   "audio_vae/diffusion_pytorch_model.safetensors": [
+    106507972,
+    "b36ce4066065ce0aa5ff4d7cf96a3e3bc0859c6fefcf864663e3fe686c5c181c"
+   ],
+   "connectors/config.json": [
+    649,
+    null
+   ],
+   "connectors/diffusion_pytorch_model.safetensors": [
+    2862957976,
+    "c7c0ad36c2d0706fb229193d5c698f0ef50c9b33678140b4ee84723a047b4032"
+   ],
+   "latent_upsampler/config.json": [
+    266,
+    null
+   ],
+   "latent_upsampler/diffusion_pytorch_model.safetensors": [
+    995743482,
+    "c56276acbffb30f97824b4c2fd6770e8157d65e5be7a93e2307393c1ebbb1f12"
+   ],
+   "ltx-2-19b-dev-fp4.safetensors": [
+    19988416674,
+    "08a28245d8412962a8f6a1437c7db4b07bd5c2acdb2b84f96793a9b7c8550751"
+   ],
+   "ltx-2-19b-dev-fp8.safetensors": [
+    27078716018,
+    "8a67e709b6d1adc061cb19921887a5c15754178199e45801a04310e9b522760d"
+   ],
+   "ltx-2-19b-dev.safetensors": [
+    43285058242,
+    "4a51e70aad660e55648d6f0b8af15c8acaaffc06e2a4ae7c7cb01ede701981a8"
+   ],
+   "ltx-2-19b-distilled-fp8.safetensors": [
+    27078716346,
+    "8ae14327130c6ffdc87705b02c8e7654aa5c6d9a7f28a52d0acc1c30cb0d2932"
+   ],
+   "ltx-2-19b-distilled-lora-384.safetensors": [
+    7674558424,
+    "2718f89582003cbb5b616635f18c091641917a3f3e5a2f2ad0fb3d5fdd153534"
+   ],
+   "ltx-2-19b-distilled.safetensors": [
+    43285058186,
+    "c4006d689061cde0967b9d96eaf44253ff08f5de0c78e5fa1331a763cd03ee28"
+   ],
+   "ltx-2-running-local.mp4": [
+    15736325,
+    "8c0bde52079dd8cc7bdad1d1594d0db80a530d08d854c4f9fa423bef262da965"
+   ],
+   "ltx-2-spatial-upscaler-x2-1.0.safetensors": [
+    995765578,
+    "3160fabf8edf0bc4dd8de40353a180813b111ce586b655ad54af9a7b8c6736de"
+   ],
+   "ltx-2-temporal-upscaler-x2-1.0.safetensors": [
+    261965800,
+    "9a35c2eb92f6ed39369fcb83045daa070bc7c2a97fc7267abd6291203fd05b88"
+   ],
+   "model_index.json": [
+    616,
+    null
+   ],
+   "scheduler/scheduler_config.json": [
+    487,
+    null
+   ],
+   "text_encoder/config.json": [
+    2960,
+    null
+   ],
+   "text_encoder/diffusion_pytorch_model-00001-of-00012.safetensors": [
+    1685231024,
+    "06ffef2cbc9908f6db15a735a12c412c106ff7f112b3d4da72bc98c00bc2c034"
+   ],
+   "text_encoder/diffusion_pytorch_model-00002-of-00012.safetensors": [
+    4987027560,
+    "308270af3b7caa5d2cd0076dff5a2dd9f0020d6628fe2d2ee04fa597cb066fbb"
+   ],
+   "text_encoder/diffusion_pytorch_model-00003-of-00012.safetensors": [
+    4844750680,
+    "523d1b6d3ba4b9ede7a5e6f7df7599bdb12eeab23099694293ab2bbbfa62cc6f"
+   ],
+   "text_encoder/diffusion_pytorch_model-00004-of-00012.safetensors": [
+    4954910584,
+    "cf426cf00fe66fa5fd48d2acae77082f7f423c71c55d9c7a8da26232e852b7a0"
+   ],
+   "text_encoder/diffusion_pytorch_model-00005-of-00012.safetensors": [
+    4907665448,
+    "01c8cec1fc6d7024b8fcf4517b79ca0df34279e4d6767423a2229772c1a9d5e3"
+   ],
+   "text_encoder/diffusion_pytorch_model-00006-of-00012.safetensors": [
+    4954910640,
+    "f1a5ec996bdd602cfebba1fa7f06f6942643032b353b13a0fd1a8c00382efb24"
+   ],
+   "text_encoder/diffusion_pytorch_model-00007-of-00012.safetensors": [
+    4907665448,
+    "5594441c5b83d7404a16ebf5ec51e0947b9639b62561e2442170c0b6e0069502"
+   ],
+   "text_encoder/diffusion_pytorch_model-00008-of-00012.safetensors": [
+    4954910640,
+    "b333d3bb47641e91e6fa2cff9580b25463a5d76a1b1a272b77d3d6c0fe78a556"
+   ],
+   "text_encoder/diffusion_pytorch_model-00009-of-00012.safetensors": [
+    4907665448,
+    "34db39ec863ee8c357f4247455bca8eabba9f3ccb9f838daf795db04b1919250"
+   ],
+   "text_encoder/diffusion_pytorch_model-00010-of-00012.safetensors": [
+    4954910640,
+    "0e72953188ecbdf2a526371b46f66bfd27c58d5ad622bf5c4147aeab7ddb83cb"
+   ],
+   "text_encoder/diffusion_pytorch_model-00011-of-00012.safetensors": [
+    4962817760,
+    "29993bd9711eba9336246990ffa2cb6ae584816cad0249b6a0bc3729d95bb869"
+   ],
+   "text_encoder/diffusion_pytorch_model-00012-of-00012.safetensors": [
+    589949224,
+    "19a8f0f23c87c36285a10632fabfb2c091f211244d124b9c63074debba6e6b21"
+   ],
+   "text_encoder/diffusion_pytorch_model.safetensors.index.json": [
+    149968,
+    null
+   ],
+   "text_encoder/generation_config.json": [
+    168,
+    null
+   ],
+   "text_encoder/model-00001-of-00011.safetensors": [
+    1685223128,
+    "cbc6e8132e4998652d4c8c219f0ca8da10a143606c806c8728a7513d49bbcdb3"
+   ],
+   "text_encoder/model-00002-of-00011.safetensors": [
+    4987027384,
+    "b95e7ab472b88860e53c71ef078fe8ba4c85e3727b8f0a0bcc130c1f4a2b9ab9"
+   ],
+   "text_encoder/model-00003-of-00011.safetensors": [
+    4844749824,
+    "3731e7c18280d0e9dcbcfadaecaeb8b81fa7f7f15e702ea3d1b4f8eb1b5919f7"
+   ],
+   "text_encoder/model-00004-of-00011.safetensors": [
+    4954909736,
+    "e9d1ce8b472f2cc6d70c7885388f50fb3a5f233cf1d4784f6a4be1732547a74c"
+   ],
+   "text_encoder/model-00005-of-00011.safetensors": [
+    4907664584,
+    "cb478659a67b2e34a920f237387a1d7a8208325aa2fc285198a97603f15af1e6"
+   ],
+   "text_encoder/model-00006-of-00011.safetensors": [
+    4954909792,
+    "a190581d871980f9309f40d5c2b4db99d76737d7ed743d531bac95443f6b7145"
+   ],
+   "text_encoder/model-00007-of-00011.safetensors": [
+    4907664584,
+    "c347de789ff34be642e4fe7ab8e142ca5e3d833d70cb9ec5127a86af0e2ecfed"
+   ],
+   "text_encoder/model-00008-of-00011.safetensors": [
+    4954909792,
+    "2ec7525b89b083d774f4abbdd1f2d7ee190f0475658875cf700530a2faa84a4f"
+   ],
+   "text_encoder/model-00009-of-00011.safetensors": [
+    4907664584,
+    "2b0117ecf1d83691bb875c66a9f2b47e450a87fdfe90915bc7b9e9946c37a650"
+   ],
+   "text_encoder/model-00010-of-00011.safetensors": [
+    4954909792,
+    "d9f665a743589231adb812c61c9d8e295c9a68c31d3e87976ae032f1de4e46b6"
+   ],
+   "text_encoder/model-00011-of-00011.safetensors": [
+    2689808472,
+    "999bf4706d4f616e558eec486667fc2b66f8d0f9c106e1d1f802458fb349b0db"
+   ],
+   "text_encoder/model.safetensors.index.json": [
+    108642,
+    null
+   ],
+   "tokenizer/added_tokens.json": [
+    35,
+    null
+   ],
+   "tokenizer/chat_template.jinja": [
+    1532,
+    null
+   ],
+   "tokenizer/preprocessor_config.json": [
+    570,
+    null
+   ],
+   "tokenizer/processor_config.json": [
+    70,
+    null
+   ],
+   "tokenizer/special_tokens_map.json": [
+    662,
+    null
+   ],
+   "tokenizer/tokenizer.json": [
+    33384568,
+    "4667f2089529e8e7657cfb6d1c19910ae71ff5f28aa7ab2ff2763330affad795"
+   ],
+   "tokenizer/tokenizer.model": [
+    4689074,
+    "1299c11d7cf632ef3b4e11937501358ada021bbdf7c47638d13c0ee982f2e79c"
+   ],
+   "tokenizer/tokenizer_config.json": [
+    1155387,
+    null
+   ],
+   "transformer/config.json": [
+    1149,
+    null
+   ],
+   "transformer/diffusion_pytorch_model-00001-of-00008.safetensors": [
+    4985794256,
+    "c4cebec5231d80a692887f97f55f8da2577b302a7a6d4e4cd8a2551f5595ccdf"
+   ],
+   "transformer/diffusion_pytorch_model-00002-of-00008.safetensors": [
+    4969652656,
+    "fbbcbd973b513a3e9f39e893b04572166dd6d529a985e4a837ea2ce9a7cf0e45"
+   ],
+   "transformer/diffusion_pytorch_model-00003-of-00008.safetensors": [
+    4994621704,
+    "2767c94f485ee8c9a0220e666688f3a38e3f7e93bd72c3b1119015597b2b3003"
+   ],
+   "transformer/diffusion_pytorch_model-00004-of-00008.safetensors": [
+    4977771856,
+    "54598964c1338061be7e9d889a9bc413a4ec2c1cc19357d546060d692e4b46b6"
+   ],
+   "transformer/diffusion_pytorch_model-00005-of-00008.safetensors": [
+    4969712888,
+    "2eb2b5aa625a4dbf8557cef24940dfca67e1aab3e747106e8c2630e119e0d7be"
+   ],
+   "transformer/diffusion_pytorch_model-00006-of-00008.safetensors": [
+    4935871736,
+    "068c360cde8b297bb7bf87805e7ef7162f816e088ebee721591577b2aa9a89e8"
+   ],
+   "transformer/diffusion_pytorch_model-00007-of-00008.safetensors": [
+    4994840928,
+    "a55908e7fde1ced5cb55e0e47a124635018358e045ab3da3345162d769ab8fec"
+   ],
+   "transformer/diffusion_pytorch_model-00008-of-00008.safetensors": [
+    2931020072,
+    "8a7e2d0941dc53938ab3f8849c4a7e1c3b2026579171e7098f500aa582564242"
+   ],
+   "transformer/diffusion_pytorch_model.safetensors.index.json": [
+    377744,
+    null
+   ],
+   "vae/config.json": [
+    1324,
+    null
+   ],
+   "vae/diffusion_pytorch_model.safetensors": [
+    2444982370,
+    "107cc359e3c4bce18c53d98686f4b3fe10c4207b6665d89b38b0741270514bfb"
+   ],
+   "vocoder/config.json": [
+    544,
+    null
+   ],
+   "vocoder/diffusion_pytorch_model.safetensors": [
+    111204124,
+    "15855fc59233b9cac50bdd1f0d2ccea4a5eaedbd7fd7549b16d5ebd6cc47d92a"
    ]
   }
  }

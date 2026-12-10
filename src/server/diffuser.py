@@ -306,7 +306,8 @@ LTX2_REPO = "Lightricks/LTX-2"
 LTX2_QUANTO_CACHE_DIR = MODEL_DIR / "ltx2_quanto_cache"
 # The files of Lightricks/LTX-2 that /video reads. The transformer comes from the GGUF, so only its config is
 # read here; transformers reads the Gemma text encoder from model-*.safetensors, so the diffusers copy of the
-# same weights in that folder is not downloaded. Sizes and SHA-256 as the Hub listed them on 2026-12-07:
+# same weights in that folder is not downloaded. Sizes and SHA-256 as the Hub listed them on 2026-12-07, and the
+# tokenizer's own files from its listing at the pinned commit on 2026-12-10:
 # https://huggingface.co/api/models/Lightricks/LTX-2/tree/main?recursive=true
 LTX2_CONFIG_FILES = [
     "model_index.json",
@@ -319,6 +320,12 @@ LTX2_CONFIG_FILES = [
     "vae/config.json",
     "audio_vae/config.json",
     "vocoder/config.json",
+    "tokenizer/added_tokens.json",
+    "tokenizer/chat_template.jinja",
+    "tokenizer/preprocessor_config.json",
+    "tokenizer/processor_config.json",
+    "tokenizer/special_tokens_map.json",
+    "tokenizer/tokenizer_config.json",
 ]
 LTX2_PINNED_FILES = {
     "text_encoder/model-00001-of-00011.safetensors": (1_685_223_128, "cbc6e8132e4998652d4c8c219f0ca8da10a143606c806c8728a7513d49bbcdb3"),
@@ -1811,7 +1818,7 @@ def allow_patterns_for_repo(repo_id: str) -> Optional[List[str]]:
         return [*Z_CONFIG_FILES, *Z_PINNED_FILES]
     if repo_id == LTX2_REPO:
         # Only what /video reads: neither the root checkpoints nor the transformer weights the GGUF replaces.
-        return [*LTX2_CONFIG_FILES, "tokenizer/**", *LTX2_PINNED_FILES]
+        return [*LTX2_CONFIG_FILES, *LTX2_PINNED_FILES]
     if repo_id == WAN_REPO:
         # Only what /video/quality reads: not the bf16 experts the GGUFs replace.
         return [*WAN_CONFIG_FILES, *WAN_PINNED_FILES]
@@ -3691,8 +3698,11 @@ def image_standard_sdxl():
             try:
                 ckpt_path = (MODEL_DIR / ckpt_filename).resolve()
                 if ckpt_path.exists() and ckpt_path.stat().st_size > 0 and ckpt_path.suffix.lower() == ".safetensors":
+                    # The pipeline's configs and tokenizers from the downloaded folder: with no config, diffusers
+                    # looks for the base repository in the Hugging Face cache instead.
                     base = StableDiffusionXLPipeline.from_single_file(
                         str(ckpt_path),
+                        config=str(repo_local_dir(SDXL_BASE_REPO)),
                         torch_dtype=dtype,
                         use_safetensors=True,
                         local_files_only=True,
@@ -3713,7 +3723,8 @@ def image_standard_sdxl():
 
         def _apply_lora(pipe, lora_path: Path, strength: float, tag: str):
             try:
-                pipe.load_lora_weights(str(lora_path))
+                # A file on this device: never resolved as a repository id.
+                pipe.load_lora_weights(str(lora_path), local_files_only=True)
                 try:
                     pipe.set_adapters(["default"], adapter_weights=[strength])
                 except Exception:
@@ -4159,7 +4170,7 @@ def image_qwen_21(edit=False, turbo=False):
             from safetensors.torch import load_file
             from qwen_image_lora import convert_qwen_image_lora
             weights = convert_qwen_image_lora(load_file(str(lora_path)))
-            pipe.load_lora_weights(weights, adapter_name="qwen_image_21")
+            pipe.load_lora_weights(weights, adapter_name="qwen_image_21", local_files_only=True)
             pipe.set_adapters(["qwen_image_21"], adapter_weights=[1.0])
             applied_loras.append(lora_path.name)
         from qwen_image_scheduler import qwen_scheduler

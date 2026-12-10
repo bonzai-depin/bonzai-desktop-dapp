@@ -139,6 +139,7 @@ def _ensure_z_image_loaded():
             config=str(tr_cfg),
             quantization_config=GGUFQuantizationConfig(compute_dtype=compute_dtype),
             dtype=compute_dtype,
+            local_files_only=True,
         ).to(device)
         transformer.eval()
         _Z_TRANSFORMER = transformer
@@ -286,10 +287,14 @@ def _ltx2_loader():
     gguf_path = df.MODEL_DIR / df.LTX2_GGUF_NAME
     if not gguf_path.exists():
         raise RuntimeError(f"LTX-2 GGUF not found at {gguf_path}")
+    # Its configuration from the downloaded folder: with no config, diffusers fetches one from the Hub.
     return LTX2VideoTransformer3DModel.from_single_file(
         str(gguf_path),
+        config=str(df.repo_local_dir(df.LTX2_REPO)),
+        subfolder="transformer",
         quantization_config=GGUFQuantizationConfig(compute_dtype=dtype),
         dtype=dtype,
+        local_files_only=True,
     ).to(device)
 
 
@@ -304,9 +309,11 @@ def _wan22_loader_high():
     return WanTransformer3DModel.from_single_file(
         str(gguf_path),
         quantization_config=GGUFQuantizationConfig(compute_dtype=dtype),
-        config=df.WAN_REPO,
+        # The downloaded folder: a repository id reads the Hub, or its cache.
+        config=str(df.repo_local_dir(df.WAN_REPO)),
         subfolder="transformer",
         dtype=dtype,
+        local_files_only=True,
     ).to(device)
 
 
@@ -321,9 +328,11 @@ def _wan22_loader_low():
     return WanTransformer3DModel.from_single_file(
         str(gguf_path),
         quantization_config=GGUFQuantizationConfig(compute_dtype=dtype),
-        config=df.WAN_REPO,
+        # The downloaded folder: a repository id reads the Hub, or its cache.
+        config=str(df.repo_local_dir(df.WAN_REPO)),
         subfolder="transformer_2",
         dtype=dtype,
+        local_files_only=True,
     ).to(device)
 
 

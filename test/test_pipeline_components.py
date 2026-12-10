@@ -3,26 +3,32 @@
 The generation routes load their models from the folders the downloader fills, with local_files_only. A
 component the download leaves out, or that readiness does not check, passes Download Required and then
 fails the generation: LTX-2 once read a text encoder it never downloaded. This reads every load in
-diffuser.py and holds each one to its repository's download patterns and readiness spec. The LTX-2, Wan,
-SDXL and Z-Image files are pinned to their Hub sizes, so a shard cut short by an interrupted download is
-reported as missing, and those repositories download exactly the files their loads read: a folder that keeps
-only those files is ready, and one emptied of them is downloaded again with nothing more.
+diffuser.py and in sharded_pipeline.py, which loads the same models for private inference, and holds each one
+to its repository's download patterns and readiness spec. The LTX-2, Wan, SDXL and Z-Image files are pinned to
+their Hub sizes, so a shard cut short by an interrupted download is reported as missing. The files each load
+reads (configs, weight indexes, every shard, tokenizer files) are worked out from the Hub's listing and the
+naming rules diffusers and transformers follow, never from the download patterns or pins they are checked
+against: each must be downloaded and pinned, and nothing else is.
 """
 import ast
 import builtins
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "server"))
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
+# The modules whose loads read the downloaded folders: the generation routes, and the privacy-sharding loaders.
+SOURCES = {"diffuser.py": TREE,
+           "sharded_pipeline.py": ast.parse((ROOT / "src" / "server" / "sharded_pipeline.py").read_text(encoding="utf-8"))}
 LOADERS = {"from_pretrained", "from_single_file", "load_config"}
 # Modules diffuser.py imports names from that load nothing heavy, so the specs can use the real names.
 LIGHT_MODULES = {"kokoro_assets"}
@@ -39,6 +45,22 @@ REQUIRED_COMPONENTS = {
     "QwenImage21Pipeline": {"processor", "scheduler", "text_encoder", "transformer", "vae"},
     "AceStepPipeline": {"condition_encoder", "scheduler", "text_encoder", "tokenizer", "transformer", "vae"},
 }
+# The rest of each class's signature: components loaded when the repository has them (its model_index.json names
+# them), and settings no folder holds. The same diffusers check keeps this table honest.
+OPTIONAL_COMPONENTS = {
+    "LTX2Pipeline": {"duration_head", "processor", "prompt_enhancer"},
+    "LTX2ImageToVideoPipeline": {"duration_head", "processor", "prompt_enhancer"},
+    "StableDiffusionXLPipeline": {"add_watermarker", "feature_extractor", "force_zeros_for_empty_prompt", "image_encoder",
+                                  "text_encoder", "text_encoder_2", "tokenizer", "tokenizer_2"},
+    "StableDiffusionXLImg2ImgPipeline": {"add_watermarker", "feature_extractor", "force_zeros_for_empty_prompt",
+                                         "image_encoder", "requires_aesthetics_score", "text_encoder", "text_encoder_2",
+                                         "tokenizer", "tokenizer_2"},
+    "ZImagePipeline": set(),
+    "WanImageToVideoPipeline": {"boundary_ratio", "expand_timesteps", "image_encoder", "image_processor", "transformer",
+                                "transformer_2"},
+    "QwenImage21Pipeline": {"sample_sigmas"},
+    "AceStepPipeline": {"audio_token_detokenizer", "audio_tokenizer"},
+}
 # A fine-tune picks its pipeline from the base model's own index, which this file cannot see.
 UNCHECKED_CLASSES = {"AutoPipelineForText2Image"}
 NOT_WEIGHTS = {"scheduler", "tokenizer", "tokenizer_2", "processor", "feature_extractor", "image_processor"}
@@ -48,11 +70,20 @@ CACHE_ROUTES = {"wan_i2v_video_test"}
 # The Hub's file listings of the pinned repositories (path: [size, sha256 or None]), as listed on 2026-12-10.
 HUB_TREES = json.loads((ROOT / "test" / "fixtures" / "hub-model-trees.json").read_text(encoding="utf-8"))["repos"]
 PINNED_REPOS = {
+    "Lightricks/LTX-2": "LTX2",
     "stabilityai/stable-diffusion-xl-base-1.0": "SDXL_BASE",
     "stabilityai/stable-diffusion-xl-refiner-1.0": "SDXL_REFINER",
     "Tongyi-MAI/Z-Image-Turbo": "Z",
     "Wan-AI/Wan2.2-I2V-A14B-Diffusers": "WAN",
 }
+# transformers names a model's weights model*.safetensors; diffusers names them diffusion_pytorch_model*.safetensors.
+TRANSFORMERS_COMPONENTS = {"text_encoder", "text_encoder_2", "image_encoder"}
+# A tokenizer or processor reads its whole folder: vocabularies, merges, special tokens, its config and templates.
+TOKENIZERS = {"tokenizer", "tokenizer_2", "processor"}
+SHARD = re.compile(r"(?P<stem>[^/]+)-(?P<part>\d{5})-of-(?P<count>\d{5})(?P<variant>\.\w+)?\.safetensors")
+# Only these functions reach the Hub: they list a repository and download its files. Everything else reads this device.
+DOWNLOADER = {"_list_required_remote_files", "_download_repo_files", "_stream_download"}
+HUB_CALLS = {"HfApi", "hf_hub_url", "snapshot_download", "list_repo_tree", "list_repo_files"}
 # Pipelines whose repositories are downloaded as fp16 files only.
 FP16_PIPELINES = {"StableDiffusionXLPipeline", "StableDiffusionXLImg2ImgPipeline", "AutoPipelineForText2Image"}
 
@@ -81,9 +112,55 @@ def module_scope() -> Dict[str, Any]:
     return scope
 
 
+class Read(NamedTuple):
+    """One component folder a load reads."""
+    where: Any  # diffuser.py's line, or "<module>:<line>"
+    repo: str
+    owner: str
+    component: str
+    kind: str  # "weights", or "config" for a config, scheduler or tokenizer
+    variant: Optional[str]
+    optional: bool  # an optional component the repository holds, which the pipeline therefore loads
+
+
+def plain(expr):
+    """`df.NAME`, as sharded_pipeline.py names diffuser.py's constants and helpers, read as `NAME`."""
+    if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id == "df":
+        return ast.Name(id=expr.attr, ctx=ast.Load())
+    return expr
+
+
+def functions_of(tree):
+    """A module's functions and its classes' methods; a nested function is read inside its parent."""
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            yield node
+        elif isinstance(node, ast.ClassDef):
+            yield from (method for method in node.body if isinstance(method, ast.FunctionDef))
+
+
+def path_of(expr, assigned: Dict[str, Any]):
+    """A path built as `folder / "sub" / "config.json"`, followed through str() and locals: (folder, parts)."""
+    for _ in range(10):
+        expr = plain(expr)
+        if isinstance(expr, ast.Call) and isinstance(plain(expr.func), ast.Name) and plain(expr.func).id == "str" and expr.args:
+            expr = expr.args[0]
+        elif isinstance(expr, ast.Name) and expr.id in assigned:
+            expr = assigned[expr.id]
+        else:
+            break
+    parts: List[str] = []
+    while isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div) and isinstance(expr.right, ast.Constant):
+        parts.insert(0, expr.right.value)
+        expr = expr.left
+    return expr, parts
+
+
 def repos_of(expr, local: Dict[str, List[str]], scope: Dict[str, Any]) -> List[str]:
     """The repository ids an expression names: a constant, `repo_local_dir(...)`, `str(...)` or a local."""
-    if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id in ("str", "repo_local_dir") and expr.args:
+    expr = plain(expr)
+    if isinstance(expr, ast.Call) and isinstance(plain(expr.func), ast.Name) \
+            and plain(expr.func).id in ("str", "repo_local_dir") and expr.args:
         return repos_of(expr.args[0], local, scope)
     if isinstance(expr, ast.IfExp):
         return repos_of(expr.body, local, scope) + repos_of(expr.orelse, local, scope)
@@ -111,53 +188,117 @@ def subfolders_of(call, function) -> List[str]:
     return []
 
 
-def loads(scope: Dict[str, Any], only=None):
-    """Every (line, repo, what, component, kind) a loader in diffuser.py reads from a repository folder.
+def reads(scope: Dict[str, Any], only=None) -> List[Read]:
+    """Every component folder a loader in diffuser.py or sharded_pipeline.py reads from a repository folder.
 
     `only` scans those functions instead: the cache routes, which the folder checks leave out.
     """
-    found = []
-    for function in TREE.body:
-        if not isinstance(function, ast.FunctionDef):
-            continue
-        if (function.name not in only) if only else (function.name in CACHE_ROUTES):
-            continue
-        local: Dict[str, List[str]] = {}
-        for node in ast.walk(function):
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                named = repos_of(node.value, local, scope)
-                if named:
-                    local[node.targets[0].id] = named
-        for call in ast.walk(function):
-            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in LOADERS):
+    found: List[Read] = []
+    for module, tree in SOURCES.items():
+        for function in functions_of(tree):
+            if (function.name not in only) if only else (function.name in CACHE_ROUTES):
                 continue
-            source = next((k.value for k in call.keywords if k.arg == "config"), call.args[0] if call.args else None)
-            if call.func.attr == "from_single_file":
-                source = next((k.value for k in call.keywords if k.arg == "config"), None)
-            if source is None:
-                continue
-            owner = ast.unparse(call.func.value)
-            for repo in repos_of(source, local, scope):
-                subfolders = subfolders_of(call, function)
-                if subfolders:
-                    # A config read, or a single component's weights.
-                    found += [(call.lineno, repo, owner, sub,
-                               "weights" if call.func.attr == "from_pretrained" and sub not in NOT_WEIGHTS else "config")
-                              for sub in subfolders]
+            local: Dict[str, List[str]] = {}
+            assigned: Dict[str, Any] = {}
+            for node in ast.walk(function):
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                    assigned[node.targets[0].id] = node.value
+                    named = repos_of(node.value, local, scope)
+                    if named:
+                        local[node.targets[0].id] = named
+            for call in ast.walk(function):
+                if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in LOADERS):
                     continue
-                if owner in UNCHECKED_CLASSES:
+                single = call.func.attr == "from_single_file"
+                config = next((k.value for k in call.keywords if k.arg == "config"), None)
+                source = config if single or config is not None else (call.args[0] if call.args else None)
+                if source is None:
                     continue
-                assert owner in REQUIRED_COMPONENTS, f"line {call.lineno}: add {owner} to REQUIRED_COMPONENTS"
-                given = {k.arg for k in call.keywords}
-                for component in sorted(REQUIRED_COMPONENTS[owner] - given):
-                    found.append((call.lineno, repo, owner, component, "config" if component in NOT_WEIGHTS else "weights"))
+                where = call.lineno if module == "diffuser.py" else f"{module}:{call.lineno}"
+                owner = ast.unparse(call.func.value)
+                variant = next((k.value.value for k in call.keywords if k.arg == "variant" and isinstance(k.value, ast.Constant)), None)
+                folder, parts = path_of(source, assigned)
+                if parts:
+                    # One file of a component, named by its path: its config.
+                    assert len(parts) == 2 and parts[1] == "config.json", f"{where}: a path this test cannot read"
+                    found += [Read(where, repo, owner, parts[0], "config", variant, False)
+                              for repo in repos_of(folder, local, scope)]
+                    continue
+                for repo in repos_of(source, local, scope):
+                    subfolders = subfolders_of(call, function)
+                    if subfolders:
+                        # A config read, or a single component's weights.
+                        found += [Read(where, repo, owner, sub,
+                                       "weights" if call.func.attr == "from_pretrained" and sub not in NOT_WEIGHTS else "config",
+                                       variant, False)
+                                  for sub in subfolders]
+                        continue
+                    if owner in UNCHECKED_CLASSES:
+                        continue
+                    assert owner in REQUIRED_COMPONENTS, f"line {where}: add {owner} to REQUIRED_COMPONENTS"
+                    given = {k.arg for k in call.keywords}
+                    # From a single file the weights are the checkpoint's: the folder gives the configs.
+                    kind = lambda component: "config" if single or component in NOT_WEIGHTS else "weights"
+                    found += [Read(where, repo, owner, component, kind(component), variant, False)
+                              for component in sorted(REQUIRED_COMPONENTS[owner] - given)]
+                    listing = HUB_TREES.get(repo, {})
+                    found += [Read(where, repo, owner, component, kind(component), variant, True)
+                              for component in sorted(OPTIONAL_COMPONENTS[owner] - given)
+                              if any(name.startswith(f"{component}/") for name in listing)]
     return found
+
+
+def loads(scope: Dict[str, Any], only=None):
+    """Every (line, repo, what, component, kind) a loader reads, less the optional components."""
+    return [read[:5] for read in reads(scope, only) if not read.optional]
+
+
+def files_read(listing: Dict[str, Any], read: Read) -> set:
+    """The files one load reads from a component folder, worked out from the Hub's listing of the repository and
+    the names diffusers and transformers give their files: never from the download patterns or the pins."""
+    folder = read.component
+    files = {"model_index.json"} if read.owner in REQUIRED_COMPONENTS else set()
+    if folder == "scheduler":
+        return files | {"scheduler/scheduler_config.json"}
+    if folder in TOKENIZERS:
+        return files | {name for name in listing if name.startswith(f"{folder}/")}
+    files.add(f"{folder}/config.json")
+    if read.kind == "config":
+        return files
+    stem = "model" if folder in TRANSFORMERS_COMPONENTS else "diffusion_pytorch_model"
+    if stem == "model" and f"{folder}/generation_config.json" in listing:
+        files.add(f"{folder}/generation_config.json")
+    variant = f".{read.variant}" if read.variant else ""
+    index = f"{folder}/{stem}.safetensors.index{variant}.json"
+    if index not in listing:
+        return files | {f"{folder}/{stem}{variant}.safetensors"}
+    # Every shard the index names: as many as its parts say, whichever of them a download left out.
+    counts = {int(match["count"]) for name in listing if name.startswith(f"{folder}/")
+              for match in [SHARD.fullmatch(name.split("/", 1)[1])]
+              if match and match["stem"] == stem and (match["variant"] or "") == variant}
+    assert len(counts) == 1, f"{index}: shards in {sorted(counts)} parts"
+    count = counts.pop()
+    return files | {index, *(f"{folder}/{stem}-{part:05d}-of-{count:05d}{variant}.safetensors" for part in range(1, count + 1))}
+
+
+def local_only(call, assigned: Dict[str, Any]) -> bool:
+    """The load passes local_files_only=True, itself or in the dict it spreads."""
+    for keyword in call.keywords:
+        if keyword.arg == "local_files_only":
+            return isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+        spread = assigned.get(keyword.value.id) if keyword.arg is None and isinstance(keyword.value, ast.Name) else None
+        if isinstance(spread, ast.Dict):
+            for key, value in zip(spread.keys, spread.values):
+                if isinstance(key, ast.Constant) and key.value == "local_files_only":
+                    return isinstance(value, ast.Constant) and value.value is True
+    return False
 
 
 class PipelineComponentsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scope = module_scope()
+        cls.reads = reads(cls.scope)
         cls.loads = loads(cls.scope)
 
     def test_the_scan_finds_the_video_and_image_loads(self):
@@ -213,10 +354,78 @@ class PipelineComponentsTest(unittest.TestCase):
                      "transformer_2/diffusion_pytorch_model-00012-of-00012.safetensors", "assets/moe_arch.png"):
             self.assertFalse(listed(name), name)
 
-    def test_each_pinned_repository_downloads_exactly_the_files_its_loads_read(self):
-        # Removing the repository folder costs nothing but a download of these files again, and a folder
-        # keeping only them is all a generation needs: no full-precision, Flax, ONNX or OpenVINO copy, no
-        # root checkpoint, no transformer shard a GGUF replaces.
+    def test_each_pinned_repository_downloads_and_pins_every_file_its_loads_read(self):
+        # Worked out from the loads and the Hub's listing: a file dropped from both the patterns and the pins still
+        # fails here, where comparing those two lists, built from the same constants, cannot see it.
+        for repo, prefix in PINNED_REPOS.items():
+            listing = HUB_TREES[repo]
+            pinned = {*self.scope[f"{prefix}_CONFIG_FILES"], *self.scope[f"{prefix}_PINNED_FILES"]}
+            listed = self.listed(repo)
+            needed: Dict[str, Any] = {}
+            for read in self.reads:
+                if read.repo == repo:
+                    for name in files_read(listing, read):
+                        needed.setdefault(name, read.where)
+            with self.subTest(repo=repo):
+                self.assertGreater(len(needed), 5)
+                # Nothing else: no full-precision, Flax, ONNX or OpenVINO copy, no root checkpoint, no
+                # transformer shard a GGUF replaces, no second copy of the text encoder.
+                self.assertEqual(sorted(pinned - set(needed)), [], f"{repo} downloads files no load reads")
+            for name, where in sorted(needed.items()):
+                with self.subTest(repo=repo, file=name, read_at=where):
+                    self.assertIn(name, listing, "the Hub does not list it")
+                    self.assertTrue(listed(name), f"{repo} never downloads {name}, which line {where} reads")
+                    self.assertIn(name, pinned, f"{repo} downloads {name} without pinning it")
+
+    def test_the_file_rules_find_each_shard_and_tokenizer_file(self):
+        # The rules themselves, on a listing written here: an index names its shards by their count.
+        listing = {"text_encoder/config.json": 0, "text_encoder/generation_config.json": 0,
+                   "text_encoder/model.safetensors.index.json": 0, "text_encoder/model-00002-of-00002.safetensors": 0,
+                   "text_encoder/diffusion_pytorch_model-00001-of-00004.safetensors": 0,
+                   "tokenizer/tokenizer.json": 0, "tokenizer/spiece.model": 0, "unet/config.json": 0}
+        self.assertEqual(files_read(listing, Read(1, "r", "T5EncoderModel", "text_encoder", "weights", None, False)),
+                         {"text_encoder/config.json", "text_encoder/generation_config.json",
+                          "text_encoder/model.safetensors.index.json", "text_encoder/model-00001-of-00002.safetensors",
+                          "text_encoder/model-00002-of-00002.safetensors"})
+        self.assertEqual(files_read(listing, Read(1, "r", "StableDiffusionXLPipeline", "tokenizer", "config", None, False)),
+                         {"model_index.json", "tokenizer/tokenizer.json", "tokenizer/spiece.model"})
+        self.assertEqual(files_read(listing, Read(1, "r", "UNet2DConditionModel", "unet", "weights", "fp16", False)),
+                         {"unet/config.json", "unet/diffusion_pytorch_model.fp16.safetensors"})
+
+    def test_no_load_reaches_the_hub(self):
+        # A load that can fetch reads the Hub in the middle of a generation, past a Download Required the owner never
+        # saw, or fails offline. Every load reads this device: a downloaded folder or file, with local_files_only. A
+        # single file is given its config from the folder, or diffusers fetches one.
+        checked = 0
+        for module, tree in SOURCES.items():
+            for function in functions_of(tree):
+                assigned = {node.targets[0].id: node.value for node in ast.walk(function) if isinstance(node, ast.Assign)
+                            and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)}
+                for call in ast.walk(function):
+                    if not isinstance(call, ast.Call):
+                        continue
+                    name = ast.unparse(call.func)
+                    last = name.rsplit(".", 1)[-1]
+                    where = f"{module}:{call.lineno}"
+                    if last in LOADERS | {"load_lora_weights", "hf_hub_download"}:
+                        checked += 1
+                        with self.subTest(at=where, call=name):
+                            self.assertTrue(local_only(call, assigned), f"{where} {name} may fetch from the Hub")
+                            if last == "from_single_file":
+                                self.assertTrue(any(k.arg == "config" for k in call.keywords),
+                                                f"{where} gives no config, so diffusers fetches one")
+                            # The cache route reads the Hugging Face cache by repository id, after checking its own list.
+                            for arg in [] if function.name in CACHE_ROUTES else \
+                                    [*call.args[:1], *(k.value for k in call.keywords if k.arg == "config")]:
+                                arg = plain(arg)
+                                self.assertFalse(isinstance(arg, ast.Name) and arg.id.endswith("_REPO"),
+                                                 f"{where} loads by repository id, from the Hub or its cache")
+                    elif last in HUB_CALLS or name.startswith("torch.hub"):
+                        with self.subTest(at=where, call=name):
+                            self.assertIn(function.name, DOWNLOADER, f"{where} reaches the Hub outside the downloader")
+        self.assertGreater(checked, 30)
+
+    def test_each_pinned_repository_downloads_only_its_pinned_files_at_their_listed_sizes(self):
         for repo, prefix in PINNED_REPOS.items():
             tree = HUB_TREES[repo]
             config, pinned = self.scope[f"{prefix}_CONFIG_FILES"], self.scope[f"{prefix}_PINNED_FILES"]
@@ -326,9 +535,10 @@ class PipelineComponentsTest(unittest.TestCase):
             cls = getattr(diffusers, name, None)
             if cls is None:
                 continue
-            expected, _ = cls._get_signature_keys(cls)
+            expected, optional = cls._get_signature_keys(cls)
             with self.subTest(pipeline=name):
                 self.assertEqual(set(expected) - set(cls._optional_components), required)
+                self.assertEqual((set(expected) | set(optional)) - required, OPTIONAL_COMPONENTS[name])
 
 
 class PinnedReadiness:
