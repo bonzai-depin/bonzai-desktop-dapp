@@ -156,6 +156,7 @@
                     :style="imageAspectStyle(entry.inference)"
                   />
                 </button>
+                <div class="bz-image-card__footer">
                 <div
                   v-if="entry.inference.networkMode && entry.inference.networkMode !== 'local'"
                   class="bz-image-card__caption"
@@ -169,6 +170,7 @@
                   :actions="actionsFor(entry.inference)"
                   @action="(id) => handleAction(id, entry.inference)"
                 />
+                </div>
               </div>
             </li>
           </ol>
@@ -2024,7 +2026,7 @@ export default {
 }
 
 .bz-tab-shell {
-  --bz-image-grid-gap: 12px;
+  --bz-image-grid-gap: var(--bz-space-3);
 }
 
 .bz-tab-shell :deep(.bz-workspace__history) {
@@ -2053,8 +2055,7 @@ export default {
   gap: var(--bz-space-4);
 }
 
-.bz-img-notice,
-.bz-img-download {
+.bz-img-notice {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--bz-space-3);
@@ -2074,8 +2075,8 @@ export default {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--bz-space-6);
+  height: var(--bz-space-6);
   color: var(--bz-danger);
 }
 
@@ -2092,78 +2093,6 @@ export default {
   color: var(--bz-fg-mid);
   font-size: var(--bz-size-body);
   line-height: var(--bz-line-body);
-}
-
-.bz-img-notice__list,
-.bz-img-notice__notes,
-.bz-img-download__tasks {
-  padding: 0;
-  margin: var(--bz-space-4) 0 0;
-  list-style: none;
-}
-
-.bz-img-notice__list li,
-.bz-img-download__tasks li {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto auto;
-  gap: var(--bz-space-2);
-  align-items: center;
-  min-height: 28px;
-  color: var(--bz-fg-mid);
-}
-
-.bz-img-notice__list li {
-  grid-template-columns: 20px minmax(0, 1fr);
-}
-
-.bz-img-notice__list .material-symbols-outlined,
-.bz-img-download__tasks .material-symbols-outlined {
-  font-size: 16px !important;
-  color: var(--bz-fg-low);
-}
-
-.bz-img-notice__notes li {
-  color: var(--bz-fg-low);
-  font-size: var(--bz-size-meta);
-  line-height: var(--bz-line-body);
-}
-
-.bz-img-download {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.bz-img-download__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--bz-space-3);
-}
-
-.bz-img-download__title,
-.bz-img-download__percent {
-  color: var(--bz-fg);
-  letter-spacing: 0;
-  text-transform: uppercase;
-}
-
-.bz-img-download__title {
-  font-size: var(--bz-size-h3);
-}
-
-.bz-img-download__percent {
-  font-size: var(--bz-size-h2);
-  line-height: 1;
-}
-
-.bz-img-download__file {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bz-img-download__status {
-  color: var(--bz-fg);
-  text-transform: uppercase;
 }
 
 .bz-image-reference {
@@ -2211,7 +2140,7 @@ export default {
 
 .bz-image-reference__title {
   color: var(--bz-fg);
-  font-weight: 700;
+  font-weight: var(--bz-weight-strong);
 }
 
 .bz-image-reference__meta {
@@ -2293,8 +2222,8 @@ div.question::after {
     linear-gradient(
       180deg,
       transparent 0%,
-      rgba(0, 0, 0, 0.22) 36%,
-      rgba(0, 0, 0, 0.76) 100%
+      var(--bz-scrim-soft) 36%,
+      var(--bz-scrim-deep) 100%
     );
   pointer-events: none;
   z-index: 1;
@@ -2332,37 +2261,45 @@ div.question::after {
   cursor: zoom-in;
 }
 
-.bz-image-card__caption {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--bz-space-3);
-  margin: 0;
+/* The origin pill and the actions share one row over the picture's foot, so a long pill in any language
+   leaves the actions their room instead of a width reserved by hand. Clicks between them reach the picture. */
+.bz-image-card__footer {
   position: absolute;
   left: var(--bz-space-3);
-  bottom: var(--bz-space-3);
-  z-index: 2;
-}
-
-div.question > .bz-gen-actions {
-  position: absolute;
   right: var(--bz-space-3);
   bottom: var(--bz-space-3);
   z-index: 2;
-  max-width: calc(100% - var(--bz-space-6));
-  padding: 6px;
-  background: var(--bz-panel);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: var(--bz-r-sm);
-  backdrop-filter: blur(10px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--bz-space-2);
+  pointer-events: none;
 }
 
-.bz-image-card__caption + .bz-gen-actions {
-  max-width: calc(100% - 132px);
+.bz-image-card__footer > * {
+  pointer-events: auto;
+}
+
+.bz-image-card__caption {
+  display: flex;
+  align-items: center;
+  gap: var(--bz-space-3);
+  margin: 0 auto 0 0;
+}
+
+.bz-image-card__footer > .bz-gen-actions {
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--bz-space-1);
+  background: var(--bz-panel);
+  border: 1px solid var(--bz-border);
+  border-radius: var(--bz-r-sm);
+  backdrop-filter: blur(var(--bz-space-2));
 }
 
 .load-more-sentinel {
-  min-height: 48px;
+  min-height: var(--bz-space-7);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2381,7 +2318,7 @@ div.question > .bz-gen-actions {
   display: inline-flex;
   align-items: center;
   gap: var(--bz-space-2);
-  padding: 4px var(--bz-space-3);
+  padding: var(--bz-space-1) var(--bz-space-3);
   border-radius: var(--bz-r-pill);
   font-size: var(--bz-size-micro);
   letter-spacing: var(--bz-track-eyebrow);
@@ -2393,7 +2330,7 @@ div.question > .bz-gen-actions {
 }
 .bz-origin-pill:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 .bz-origin-pill__dot {
-  width: 6px; height: 6px;
+  width: var(--bz-space-2); height: var(--bz-space-2);
   border-radius: var(--bz-r-pill);
   background: var(--bz-fg-low);
 }

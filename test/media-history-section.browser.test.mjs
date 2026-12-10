@@ -55,7 +55,9 @@ for (const view of VIEWS) test(`${view.name} keeps its history as its own sectio
         // A frame is a box bordered on all four sides; controls, media and a toolbar floating over a picture are not
         // frames. A frame whose own frame is inside the same history entry is a frame inside a frame.
         const framed = (el) => { const s = getComputedStyle(el); return ['Top', 'Right', 'Bottom', 'Left'].every(side => parseFloat(s[`border${side}Width`]) > 0 && s[`border${side}Style`] !== 'none'); };
-        const frame = (el) => framed(el) && !['absolute', 'fixed'].includes(getComputedStyle(el).position) && !el.matches('button, [role="button"], input, select, textarea, video, audio, img, .skill-chip, .bz-chip');
+        // A toolbar floats over the picture on its own or inside a floating row; either way it is not a frame.
+        const floating = (el) => { for (let up = el; up && !up.matches('.history-item, .bz-image-card'); up = up.parentElement) if (['absolute', 'fixed'].includes(getComputedStyle(up).position)) return true; return false; };
+        const frame = (el) => framed(el) && !floating(el) && !el.matches('button, [role="button"], input, select, textarea, video, audio, img, .skill-chip, .bz-chip');
         const nested = [...section.querySelectorAll('.history-item, .bz-image-card')].flatMap(item => [...item.querySelectorAll('*')]
           .filter(el => frame(el) && (() => { for (let up = el.parentElement; up && up !== item.parentElement; up = up.parentElement) if (frame(up)) return true; return false; })())
           .map(el => el.className));

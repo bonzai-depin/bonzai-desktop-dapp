@@ -109,3 +109,55 @@ test('the Smart Agents menu lights a hovered and the current mode with the raise
     await page.close();
   } finally { await browser.close(); }
 });
+
+// An image made remotely or privately says so with a pill at the card's foot, beside the actions. The actions once
+// kept a width reserved by hand for the pill and covered it whenever they needed more; they now share one row,
+// and the pill moves above the actions when there is no room beside them, in any language.
+test('an image card shows its origin pill and its actions without one covering the other', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    for (const width of [1440, 720]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(15000);
+      await page.route('**/*', route => {
+        const address = new URL(route.request().url());
+        if (address.pathname === '/src/composables/useBonzaiWeb3.js') return route.fulfill({ contentType: 'application/javascript', body: 'export const useBonzaiWeb3=()=>({walletAddress:{value:null}});' });
+        if (address.origin === new URL(url).origin) return route.continue();
+        return route.fulfill({ json: { ok: true, pipelines: [], repos: [], required_files: [] } });
+      });
+      await page.goto(new URL('/src/assets/tokens.css', url).href);
+      await page.setContent(`${SHEETS}<div id="fixture"></div>`);
+      await page.evaluate(async () => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 768, height: 512 });
+        canvas.getContext('2d').fillRect(0, 0, 768, 512);
+        const image = canvas.toDataURL('image/png');
+        // Three cards, so that the history shows three columns at 1440 and each card is as narrow as in use.
+        const rows = [['A lighthouse at dusk', 'private'], ['A red bicycle', 'remote'], ['A quiet harbour', 'local']].map(([question, networkMode], i) => ({ id: `i${i}`, question, networkMode, answer: { data: { image } } }));
+        window.electronAPI = { store: { get: async (key, fallback) => (key === 'imageInferences' ? rows : fallback), set: async () => true }, checkModel: async () => true, listModels: async () => [], onDownloadProgress: () => () => {}, removeDownloadProgress: () => {} };
+        const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+        const store = await (await fetch('/src/stores/web3.store.js')).text();
+        const { createPinia } = await import(store.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
+        const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+        const { vTip } = await import('/src/services/guide/tooltip.js');
+        i18n.setLocale('fr');
+        const { default: View } = await import('/src/components/GenerativeImage.vue');
+        View.components = { ...View.components, AccessRequirements: { render: () => null } };
+        createApp({ render: () => h(View) }).use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#fixture');
+      });
+      await page.locator('.bz-origin-pill').nth(1).waitFor();
+      await page.waitForTimeout(400);
+      const cards = await page.evaluate(() => [...document.querySelectorAll('.history-item .question')].filter(card => card.querySelector('.bz-origin-pill')).map(card => {
+        const box = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+        const pill = card.querySelector('.bz-origin-pill'), actions = card.querySelector('.bz-gen-actions');
+        return { card: box(card), pill: box(pill), actions: box(actions) };
+      }));
+      assert.equal(cards.length, 2);
+      for (const { card, pill, actions } of cards) {
+        const overlap = pill.left < actions.right && pill.right > actions.left && pill.top < actions.bottom && pill.bottom > actions.top;
+        assert.equal(overlap, false, `${width}: the actions cover the origin pill`);
+        for (const [name, part] of [['pill', pill], ['actions', actions]]) assert.ok(part.left >= card.left && part.right <= card.right + 0.5 && part.bottom <= card.bottom, `${width}: the ${name} leaves the card`);
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
