@@ -68,11 +68,12 @@ export const APP_TOURS = Object.freeze({
       { target: "video-history", key: "history" },
     ],
   },
-  // SmartAgent.vue. The mine step shows on My Agents.
+  // SmartAgent.vue. The create step shows on Create Agent; My Agents shows its refresh and its agents.
   agent: {
     steps: [
       { target: "agent-modes", key: "modes" },
       { target: "agent-create", key: "create" },
+      { target: "agent-mine-refresh", key: "refresh" },
       { target: "agent-mine", key: "mine" },
     ],
   },

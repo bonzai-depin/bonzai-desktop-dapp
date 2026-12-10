@@ -136,7 +136,7 @@
             </RoleplayChat>
           </div>
 
-          <MyAgents v-if="activeTab === 'my-agents'" data-tour="agent-mine" :agents="personalAgents" @use="startAgentRoleplay" @staff="hireCompanion" @augment="augmentAgentId = $event.id; offeringService = true" @create="selectAgentMode('browseAgents')" @setup="setupOwnedAgent" />
+          <MyAgents v-if="activeTab === 'my-agents'" :agents="personalAgents" @use="startAgentRoleplay" @staff="hireCompanion" @augment="augmentAgentId = $event.id; offeringService = true" @create="selectAgentMode('browseAgents')" @setup="setupOwnedAgent" />
           <!-- MY SKILLS TAB -->
           <div v-if="activeTab === 'my-skills' && !companyWorkflowFinished" class="agent-runner-view">
             <!-- Always show skill UI - gating happens inside the skill component -->

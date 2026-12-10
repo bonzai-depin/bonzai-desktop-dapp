@@ -1,10 +1,10 @@
 <template>
   <section class="owned-agents" data-i18n-skip>
-    <header><button type="button" class="bz-btn bz-btn--ghost" :disabled="loading || !wallet || !configured" v-tip="$t(!configured ? 'agentScreen.refreshMineUnset' : !wallet ? 'agentScreen.refreshMineWhy' : loading ? 'agentScreen.refreshing' : 'agentScreen.refreshMineTip')" @click="refresh">{{ $t('agentScreen.refresh') }}</button></header>
+    <header><button type="button" class="bz-btn bz-btn--ghost" data-tour="agent-mine-refresh" :disabled="loading || !wallet || !configured" v-tip="$t(!configured ? 'agentScreen.refreshMineUnset' : !wallet ? 'agentScreen.refreshMineWhy' : loading ? 'agentScreen.refreshing' : 'agentScreen.refreshMineTip')" @click="refresh">{{ $t('agentScreen.refresh') }}</button></header>
     <p v-if="loading" role="status">{{ $t('agentScreen.mineLoading') }}</p>
     <p v-if="error" role="alert">{{ $t(error === 'connect' ? 'agentScreen.mineConnectFailed' : 'agentScreen.mineLoadFailed') }}</p>
-    <div v-if="!rows.length && !loading" class="owned-agents__empty"><span class="material-symbols-outlined">groups</span><h2 class="bz-h2">{{ $t('agentScreen.mineEmpty') }}</h2><button class="bz-btn bz-btn--primary" @click="$emit('create')">{{ $t('agentScreen.create') }}</button></div>
-    <div v-if="rows.length" class="owned-agents__collection">
+    <div v-if="!rows.length && !loading" class="owned-agents__empty" data-tour="agent-mine"><span class="material-symbols-outlined">groups</span><h2 class="bz-h2">{{ $t('agentScreen.mineEmpty') }}</h2><button class="bz-btn bz-btn--primary" @click="$emit('create')">{{ $t('agentScreen.create') }}</button></div>
+    <div v-if="rows.length" class="owned-agents__collection" data-tour="agent-mine">
       <div class="owned-agents__summary"><h2 class="bz-h2">{{ $t('agentScreen.mineCollection') }}</h2><span>{{ $tc('agentScreen.mineCount', rows.length) }}</span></div>
       <div class="owned-agents__list">
         <article v-for="agent in rows" :key="agent.key" :class="{'is-empty-slot': !agent.ready}">
