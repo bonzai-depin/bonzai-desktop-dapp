@@ -819,9 +819,8 @@ export default {
     // Computed: Model requirements for selected skill
     const skillModelRequirements = computed(() => {
       if (!selectedSkillId.value) return [];
-      // Image pipelines own their GGUF transformers. Other additional
-      // files can be independent LLMs (for example, music's lyrics model).
-      let requirements = getSkillModelRequirements(selectedSkillId.value).filter((model) => !['image_quality', 'image_turbo'].includes(model.parentKey));
+      // A pipeline's own files are listed by its plan; only a language model fetched on its own (music's lyrics model) has a row.
+      let requirements = getSkillModelRequirements(selectedSkillId.value);
       // Native meditation writes with the assigned worker's model, as company tasks do.
       if (selectedSkillId.value === 'meditation-forge-v1.0.0' && companyTaskContext?.llm && MODEL_REQUIREMENTS[companyTaskContext.llm]) {
         requirements = [...requirements.filter(model => model.type !== 'llm'), { key: companyTaskContext.llm, ...MODEL_REQUIREMENTS[companyTaskContext.llm] }];

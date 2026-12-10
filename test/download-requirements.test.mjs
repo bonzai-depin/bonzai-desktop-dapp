@@ -268,6 +268,27 @@ test("a missing model's rows carry their pinned sizes, and a pipeline without a 
   assert.deepEqual(presentation.requirementRows({ type: 'llm', filename: ['a.gguf', 'b.gguf'], filesizeBytes: 9e9 }, {}).map(row => row.bytes), [null, null]);
 });
 
+// A model with a plan is sized by the plan, which pins every file: a size written by hand beside it drifts (the Z-Image
+// GGUF read "~5 GB" after its 3.85 GB upload was pinned). A pipeline's own GGUF is a file of its plan, never a row of
+// its own: that row counted it twice, at no size, and fetched it outside the pipeline.
+test('a model with a plan carries no size written by hand, and only a language model it does not fetch has its own row', async () => {
+  const { MODEL_REQUIREMENTS, getSkillModelRequirements } = await import('../src/skills/flagship.js');
+  const planned = Object.entries(MODEL_REQUIREMENTS).filter(([, model]) => model.pipeline);
+  assert.ok(planned.length > 10);
+  for (const [key, model] of planned) {
+    assert.equal('size' in model, false, `${key} has a size the plan does not give`);
+    for (const file of model.additionalFiles || []) assert.equal('size' in file, false, `${key}: ${file.name}`);
+  }
+  for (const [skill, pipeline] of [['chefs-table-v1.0.0', 'image_quality'], ['story-studio-v1.0.0', 'image_turbo']]) {
+    const rows = getSkillModelRequirements(skill);
+    assert.ok(rows.some(row => row.key === pipeline), `${skill} needs ${pipeline}`);
+    assert.deepEqual(rows.filter(row => row.parentKey === pipeline).map(row => row.filename), [], `${skill}: ${pipeline}'s GGUF is a file of its plan`);
+  }
+  const lyrics = getSkillModelRequirements('music-video-forge-v1.0.0').filter(row => row.parentKey);
+  assert.deepEqual(lyrics.map(row => [row.filename, row.type, row.filesizeBytes]), [['qwen3.5-4b-ud-q4_k_xl.gguf', 'llm', 2.8e9]]);
+  assert.equal('size' in lyrics[0], false);
+});
+
 // The team cards name the language models a team lacks and pass their published total. They once read "Size not
 // known" beside "At least 9.1 GB" for sizes the catalog knows, and several models merged into one row.
 test("a team card's language models each have their own row at their published size", async () => {

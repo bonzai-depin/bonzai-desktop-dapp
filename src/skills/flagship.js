@@ -1846,7 +1846,8 @@ function _generateLLMRequirements() {
 
 /**
  * Model requirements for skills - used to show download requirements in UI
- * Each model has: name, type, endpoint/filename, size, and required flag
+ * Each model has: name, type, and its endpoint or filename. A language model carries its published size; a pipeline's
+ * sizes are the ones its /pipelines/plan pins, so it carries none.
  */
 export const MODEL_REQUIREMENTS = {
   // LLMs are generated from LLM_BASE_MODELS above.
@@ -1856,11 +1857,11 @@ export const MODEL_REQUIREMENTS = {
     name: "Qwen Image 2.1 Turbo Q4_K_M", type: "diffusion", pipeline: "image_turbo",
     endpoint: "/image/turbo", repo: "Qwen/Qwen-Image-2.1-Turbo",
     license: "qwen-research", licenseUrl: "https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/LICENSE",
-    size: "~22 GB", description: "Image generation and editing · 8 steps · CFG 1 · Official Turbo schedule",
+    description: "Image generation and editing · 8 steps · CFG 1 · Official Turbo schedule",
     additionalFiles: [{ name: "qwen-image-2.1-turbo-q4_k_m.gguf",
-      url: "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/main/qwen-image-2.1-turbo-Q4_K_M.gguf", size: "4.2 GB" },
+      url: "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/main/qwen-image-2.1-turbo-Q4_K_M.gguf" },
       { name: "qwen-image-2.1-lora.safetensors",
-        url: "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev/models/qwen-image-2.1-lora.safetensors", size: "80 MB" }],
+        url: "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev/models/qwen-image-2.1-lora.safetensors" }],
   },
   image_quality: {
     name: "Z-Image Turbo",
@@ -1870,14 +1871,12 @@ export const MODEL_REQUIREMENTS = {
     repo: "Tongyi-MAI/Z-Image-Turbo",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
-    size: "~13 GB",
     vram: "10 GB",
     description: "High-quality image generation (GGUF Q4)",
     additionalFiles: [
       {
         name: "z-image-turbo-q4_k_m.gguf",
         url: "https://huggingface.co/unsloth/Z-Image-Turbo-GGUF/resolve/main/z-image-turbo-Q4_K_M.gguf",
-        size: "~5 GB",
         description: "Z-Image Turbo Q4_K_M quantized transformer (GGUF)",
       },
     ],
@@ -1886,11 +1885,11 @@ export const MODEL_REQUIREMENTS = {
     name: "Qwen Image 2.1 Q4_K_M", type: "diffusion", pipeline: "image_standard",
     endpoint: "/image/standard", repo: "Qwen/Qwen-Image-2.1",
     license: "qwen-research", licenseUrl: "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE",
-    size: "~22 GB", description: "Image generation and editing · 25 steps · CFG 4 · ER_SDE / beta",
+    description: "Image generation and editing · 25 steps · CFG 4 · ER_SDE / beta",
     additionalFiles: [{ name: "qwen-image-2.1-q4_k_m.gguf",
-      url: "https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/main/qwen-image-2.1-Q4_K_M.gguf", size: "4.2 GB" },
+      url: "https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/main/qwen-image-2.1-Q4_K_M.gguf" },
       { name: "qwen-image-2.1-lora.safetensors",
-        url: "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev/models/qwen-image-2.1-lora.safetensors", size: "80 MB" }],
+        url: "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev/models/qwen-image-2.1-lora.safetensors" }],
   },
   // Audio Models
   audio_turbo: {
@@ -1901,7 +1900,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "hexgrad/Kokoro-82M",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/hexgrad/Kokoro-82M",
-    size: "~327 MB",
     vram: "1 GB",
     description: "Fast TTS with male/female voices",
   },
@@ -1913,7 +1911,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "ResembleAI/chatterbox",
     license: "MIT",
     licenseUrl: "https://huggingface.co/ResembleAI/chatterbox",
-    size: "~3.4 GB",
     vram: "6 GB",
     description: "Multilingual V3 TTS with zero-shot voice cloning and persona caching",
   },
@@ -1927,7 +1924,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "ACE-Step/acestep-v15-xl-turbo-diffusers",
     license: "MIT",
     licenseUrl: "https://huggingface.co/ACE-Step/acestep-v15-xl-turbo-diffusers",
-    size: "~11.1 GB",
     vram: "4 GB with offload / 12 GB resident",
     description: "Official Diffusers ACE-Step 1.5 XL Turbo music generation",
     // The lyrics generation step in GenerativeAudio uses Qwen3.5 4B MTP as an
@@ -1938,8 +1934,9 @@ export const MODEL_REQUIREMENTS = {
       {
         name: "qwen3.5-4b-ud-q4_k_xl.gguf",
         url: "https://huggingface.co/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-UD-Q4_K_XL.gguf",
-        size: "~2.8 GB",
         filesizeBytes: 2.8e9,
+        // Loaded by the language-model server and downloaded on its own, not by the music pipeline.
+        llm: true,
         description:
           "Qwen3.5 4B MTP — lyrics enhancer LLM (required for music mode)",
       },
@@ -1955,15 +1952,15 @@ export const MODEL_REQUIREMENTS = {
     repo: "ACE-Step/acestep-v15-xl-turbo-diffusers",
     license: "MIT",
     licenseUrl: "https://huggingface.co/ACE-Step/acestep-v15-xl-turbo-diffusers",
-    size: "~11.1 GB",
     vram: "4 GB with offload / 12 GB resident",
     description: "Official Diffusers XL Turbo music generation",
     additionalFiles: [
       {
         name: "qwen3.5-4b-ud-q4_k_xl.gguf",
         url: "https://huggingface.co/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-UD-Q4_K_XL.gguf",
-        size: "~2.8 GB",
         filesizeBytes: 2.8e9,
+        // Loaded by the language-model server and downloaded on its own, not by the music pipeline.
+        llm: true,
         description:
           "Qwen3.5 4B MTP — lyrics enhancer LLM (required for music mode)",
       },
@@ -1980,7 +1977,6 @@ export const MODEL_REQUIREMENTS = {
     license: "LTX-2 Community License Agreement",
     licenseUrl: "https://github.com/Lightricks/LTX-2/blob/main/LICENSE",
     // The 8.7 GB GGUF, the 4.9 GB image-to-video adapter and the 54.3 GB of LTX2_PINNED_FILES in diffuser.py.
-    size: "~68 GB",
     vram: "10 GB",
     description: "Fast video generation (distilled, 8-10 steps)",
   },
@@ -1994,7 +1990,6 @@ export const MODEL_REQUIREMENTS = {
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B-Diffusers",
     // Both Q5 GGUF experts (21.6 GB), the six adapters (2.5 GB) and the 11.9 GB of WAN_PINNED_FILES in diffuser.py.
-    size: "~36 GB",
     vram: "12 GB",
     description: "High-quality image-to-video (14B, GGUF Q5)",
   },
@@ -2007,7 +2002,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "unsloth/MiniMax-H3-GGUF",
     license: "MiniMax H3 Community License",
     licenseUrl: "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
-    size: "~27 GB",
     vram: "16 GB",
     description: "MiniMax H3 UD-Q2_K_XL video with native synchronized stereo audio",
   },
@@ -2023,7 +2017,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "google/timesfm-2.0-500m-pytorch",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/google/timesfm-2.0-500m-pytorch",
-    size: "~2 GB",
     vram: "2 GB",
     description: "Google time-series forecasting model (500M params)",
   },
@@ -2050,7 +2043,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "meetara-lab/meetara-qwen3.5-0.8b-gguf",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/meetara-lab/meetara-qwen3.5-0.8b-gguf",
-    size: "~0.7 GB",
     vram: "2 GB",
     description: "Cross-platform image understanding through llama.cpp",
   },
@@ -2063,7 +2055,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "meetara-lab/meetara-qwen3.5-0.8b-gguf",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/meetara-lab/meetara-qwen3.5-0.8b-gguf",
-    size: "~0.7 GB",
     vram: "2 GB",
     description: "Cross-platform frame captioning through llama.cpp",
   },
@@ -2076,7 +2067,6 @@ export const MODEL_REQUIREMENTS = {
     endpoint: "/workflows/finger-frame/analyze",
     license: "Apache-2.0",
     licenseUrl: "https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker",
-    size: "~8 MB",
     description: "On-device hand tracking for the Finger Frame gesture",
   },
 
@@ -2088,7 +2078,6 @@ export const MODEL_REQUIREMENTS = {
     repo: "meetara-lab/meetara-qwen3.5-0.8b-gguf",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/meetara-lab/meetara-qwen3.5-0.8b-gguf",
-    size: "~0.7 GB",
     vram: "2 GB",
     description: "Cross-platform OCR, tables, and formula transcription",
   },
@@ -2150,17 +2139,16 @@ export function getSkillModelRequirements(skillId) {
     if (Array.isArray(base.additionalFiles)) {
       for (const extra of base.additionalFiles) {
         if (!extra?.name) continue;
-        // Heuristic: .gguf / q4_k_m files are LLMs; everything else is bundled
-        // with the parent pipeline and doesn't need its own row.
-        const isLLM = extra.name.toLowerCase().endsWith(".gguf");
-        if (!isLLM) continue;
+        // A language model the pipeline does not fetch gets its own row, at its published size. Every other file,
+        // a pipeline's own GGUF included, is listed by the pipeline's plan with the size it pinned: a row of its
+        // own would count it twice and fetch it outside the pipeline.
+        if (extra.llm !== true) continue;
         out.push({
           key: `${key}:${extra.name}`,
           name: extra.description || extra.name,
           type: "llm",
           filename: extra.name,
           url: extra.url,
-          size: extra.size,
           filesizeBytes: extra.filesizeBytes,
           description: extra.description,
           parentKey: key,

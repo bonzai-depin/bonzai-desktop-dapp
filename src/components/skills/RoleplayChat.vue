@@ -1132,7 +1132,7 @@
                     <span class="media-option-content"><strong>{{ media.name }}</strong><span class="media-option-description">{{ media.description }}</span></span>
                     <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? 'Recommended' : 'Optional' : settings[media.key] ? 'On' : 'Off' }}</span>
                   </button>
-                  <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>download {{ media.category }}<span class="media-download-size">{{ getModelInfo(media.model).size }}</span></button>
+                  <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>download {{ media.category }}<span v-if="mediaSize(media.model)" class="media-download-size">{{ mediaSize(media.model) }}</span></button>
                   <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="mediaRows(media)" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" :update-count="needFor(media.model).updateCount" :update-bytes="needFor(media.model).updateBytes" @update="downloadMedia(media, { update: true })" />
                 </div>
               </div>
@@ -2500,7 +2500,8 @@ import { companionTokenService } from "../../services/companionToken.service.js"
 import { storageService } from "../../services/storage.service.js";
 import { memoryService } from "../../services/memory.service.js";
 import { voicePipelineFor } from "../../utils/voicePipeline.js";
-import { downloadNeed, planRows, refusedPlan } from "../../utils/downloadPresentation.js";
+import { downloadNeed, downloadSize, planRows, refusedPlan } from "../../utils/downloadPresentation.js";
+import { i18n } from "../../i18n/index.js";
 import {
   getEip1193Provider,
   switchNetwork,
@@ -2840,6 +2841,13 @@ export default {
     // Each media model's plan, or the server's answer to a download that did not fit: what its card says it takes.
     const modelPlans = reactive({});
     const needFor = (modelKey) => downloadNeed(modelPlans[modelKey]);
+    // What a media model's button says it takes: its plan's figure, as its card reads it. Nothing until the plan answers.
+    const mediaSize = (modelKey) => {
+      const need = needFor(modelKey);
+      const size = downloadSize(need.needBytes, i18n.number);
+      if (!size) return "";
+      return need.needKnown ? size : i18n.t("rcDownloads.totalAtLeast", { size });
+    };
     // A media card's rows: what its plan still lists, with the sizes it pinned; one row of unknown size until it answers.
     const mediaRows = (media) => {
       const rows = planRows(modelPlans[media.model], media.category);
@@ -2954,7 +2962,6 @@ export default {
       return {
         key: modelKey,
         name: info?.name || modelKey,
-        size: info?.size || "Unknown",
         type: modelKey === REQUIRED_LLM ? "LLM" : info?.type || "model",
       };
     };
@@ -5683,6 +5690,15 @@ export default {
     const spendingChartRefs = ref({});
 
     // Draw spider/radar chart for spending habits
+    const SPENDING_CATEGORIES = ["education", "entertainment", "fashion", "finance", "food", "healthcare", "housing", "beauty", "reading", "social", "travel", "sports"];
+    // Every chart drawn, drawn again in the new language when it changes; one no longer shown is forgotten.
+    const spendingCanvases = new Set();
+    watch(() => i18n.locale.value, () => {
+      for (const canvas of spendingCanvases) {
+        if (!canvas.isConnected) spendingCanvases.delete(canvas);
+        else if (canvas.__spendingDrawn) drawSpendingChart(canvas, canvas.__spendingDrawn.spendingHabits);
+      }
+    });
     const drawSpendingChart = (canvas, spendingHabits) => {
       if (!canvas) return;
 
@@ -5701,6 +5717,7 @@ export default {
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       canvas.__spendingDrawn = { size, spendingHabits };
+      spendingCanvases.add(canvas);
       if (!canvas.__spendingResize && typeof ResizeObserver === "function") {
         // Shown at another width (a resized window, a panel that wraps): drawn again at that width.
         canvas.__spendingResize = new ResizeObserver(() => {
@@ -5722,21 +5739,8 @@ export default {
       const labelGap = Math.round(labelSize * 0.75);
       ctx.font = `500 ${labelSize}px ${style.fontFamily}`;
 
-      // Categories to display (full labels)
-      const categories = [
-        { key: "education", label: "Education" },
-        { key: "entertainment", label: "Entertainment" },
-        { key: "fashion", label: "Fashion" },
-        { key: "finance", label: "Finance" },
-        { key: "food", label: "Food" },
-        { key: "healthcare", label: "Healthcare" },
-        { key: "housing", label: "Housing" },
-        { key: "beauty", label: "Beauty" },
-        { key: "reading", label: "Reading" },
-        { key: "social", label: "Social" },
-        { key: "travel", label: "Travel" },
-        { key: "sports", label: "Sports" },
-      ];
+      // The twelve categories, labelled in the reader's language.
+      const categories = SPENDING_CATEGORIES.map((key) => ({ key, label: i18n.t(`agentScreen.spending${key[0].toUpperCase()}${key.slice(1)}`) }));
 
       const numCategories = categories.length;
       const angleStep = (2 * Math.PI) / numCategories;
@@ -8217,6 +8221,7 @@ export default {
       modelAvailability,
       needFor,
       mediaRows,
+      mediaSize,
       modelAvailabilityChecked,
       isModelAvailable,
       toggleMediaOption, remoteVideoEnabled, h3TermsAccepted, acceptRoleplayH3Terms,

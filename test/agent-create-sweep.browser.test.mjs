@@ -161,6 +161,21 @@ test('the Create view and the Roleplay it opens read at the micro size and 4.5:1
     await setLocale(page, 'fr');
     await preview.locator('.agent-stage-label', { hasText: '02 / Aperçu' }).waitFor();
     assert.equal(await preview.locator('.agent-preview-state').textContent(), 'Enregistré sur cet appareil');
+    // The spending chart is drawn again in the reader's language, its longest labels (Russian) inside the canvas too.
+    const drawnIn = async (locale, expected) => {
+      await page.evaluate(() => document.querySelector('.agent-preview-spending canvas').__labels.clear());
+      await setLocale(page, locale);
+      await page.waitForFunction(() => document.querySelector('.agent-preview-spending canvas')?.__labels?.size === 12);
+      const labels = await page.evaluate(() => [...document.querySelector('.agent-preview-spending canvas').__labels].map(([text, label]) => ({ text, ...label })));
+      for (const word of expected) assert.ok(labels.some(label => label.text === word), `${locale}: ${word} is drawn`);
+      for (const label of labels) {
+        const side = label.canvasWidth / label.scale;
+        const left = label.align === 'left' ? label.x : label.align === 'right' ? label.x - label.width : label.x - label.width / 2;
+        assert.ok(left >= 0 && left + label.width <= side, `${locale}: ${label.text} stays inside the canvas`);
+      }
+    };
+    await drawnIn('ru', ['Образование', 'Путешествия', 'Развлечения']);
+    await drawnIn('fr', ['Éducation', 'Logement', 'Divertissement']);
     await setLocale(page, 'en');
 
     // The saved agent opens in Roleplay: its keywords and the video model's licence links.

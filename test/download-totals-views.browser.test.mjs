@@ -147,6 +147,12 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
       await page.evaluate(() => { window.electronAPI.downloadModel = async () => { window.languageModelSaved = true; return true; }; window.electronAPI.checkModel = async () => !!window.languageModelSaved; });
       const card = name === 'skills/SkillRunner' ? page.locator('.bz-download-requirement') : page.locator('.bz-download-requirement').filter({ has: page.getByText('8.0 GB', { exact: true }) }).first();
       await card.locator('.bz-download-requirement__total').waitFor();
+      if (name === 'skills/RoleplayChat') {
+        // Each optional media's button says what its plan takes, as its card would, never a size from the catalog.
+        const sizes = await page.locator('.media-install-action .media-download-size').allInnerTexts();
+        assert.ok(sizes.length > 0, 'the optional media offer their download');
+        assert.deepEqual([...new Set(sizes)], ['8.0 GB']);
+      }
       if (name === 'skills/SkillRunner') {
         assert.equal(await card.count(), 1, 'the workflow asks for everything it needs on one card');
         assert.equal(await page.locator('.bz-btn--primary').count(), 1, 'with one filled Download');
