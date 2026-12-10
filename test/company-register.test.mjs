@@ -34,8 +34,12 @@ test("an action that carries a disputed value is recognised however the value is
   // Work that names neither value goes on, even when it shares a word or a few digits with one.
   assert.equal(carried({ type: "sales.saveDraft", input: { body: "Rendez-vous rue de la République, 12 h. Réf 1234." } }, guarded), null);
   assert.equal(carried({ type: "x" }, []), null);
-  assert.match(waitReason(guarded[0]), /^Waiting for the owner: the records disagree on the address of Hôtel du Parc/);
-  assert.match(waitReason(guarded[2]), /the owner chose "achats@climpro.example"/);
+  // The reason reaches the team's next model call: it names the fact, never a value (review 14 R2).
+  assert.match(waitReason(guarded[0]), /^Waiting for the owner: the address of Hôtel du Parc is disputed, waiting for the owner\./);
+  assert.match(waitReason(guarded[2]), /^Waiting: the owner chose a value for the email of Clim Pro, and this action carries another one\./);
+  for (const g of guarded) assert.doesNotMatch(waitReason(g), /Palmiers|Gaulle|596|climpro/i, `${g.key}: no value in the reason`);
+  assert.equal(waitReason({ ...guarded[0], hidden: true }).includes("Hôtel du Parc"), false, "nor the subject, when a records team keeps it here and the request may leave");
+  assert.match(waitReason({ ...guarded[0], hidden: true }), /^Waiting for the owner: the address of a customer is disputed/);
 });
 
 test("no team prompt says that a newer record supersedes an older one; every prompt carries the register", () => {
@@ -57,6 +61,12 @@ test("the register's migration only adds tables, and the frozen migrations are u
   assert.equal(sha("0045_company_team_brief.sql").slice(0, 8), "8ffe6cad");
   assert.equal(sha("0046_company_team_rule_unique.sql"), "9f8673b8031edbd5d7a27e434b8aedf109087191387352a961bfeff03c0d4c5c");
   assert.equal(sha("0047_approval_scope.sql"), "fc79883b7e0bb7f50867873c25c1b7d0b3c7a14cb107f85f3bef7f1f79dfc620");
+  // Registers kept per business (review 14 R1): one column with a default, a non-unique index, two new tables.
+  const scope = fs.readFileSync("src/main/db/migrations/0051_company_register_scope.sql", "utf8").replace(/--.*$/gm, "");
+  assert.deepEqual([...scope.matchAll(/^\s*(ALTER TABLE \w+ ADD COLUMN \w+|CREATE (?:UNIQUE )?(?:TABLE|INDEX) \w+)/gm)].map((m) => m[1]),
+    ["ALTER TABLE company_register ADD COLUMN scope", "CREATE INDEX idx_company_register_scope", "CREATE TABLE company_register_scoped_answers", "CREATE TABLE company_register_joins"]);
+  assert.match(scope, /ADD COLUMN scope TEXT NOT NULL DEFAULT ''/, "every existing row takes the default");
+  assert.doesNotMatch(scope, /^\s*(DROP|UPDATE|DELETE|INSERT)\b/im, "no existing row is touched");
 });
 
 test("the owner reads the register, its question and its tour in their own language", () => {

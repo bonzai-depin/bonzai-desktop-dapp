@@ -6585,7 +6585,11 @@
     "Title field": "cmms_cd72e4cd0",
     "Unavailable until": "cmms_ff50d5c5b",
     "{value} · not a valid date": "cmms_07faaf004",
-    "{value} · unreadable amount": "cmms_7bac91307"
+    "{value} · unreadable amount": "cmms_7bac91307",
+    "The teams of this business": "cmms_220ab1103",
+    "Les équipes de cette entreprise": "cmms_220ab1103",
+    "Teams that bill under the same SIREN read one register. Join another team here, or separate it: two businesses are never compared.": "cmms_a8874d085",
+    "Les équipes qui facturent sous le même SIREN lisent un seul registre. Réunissez une autre équipe ici ou séparez-la : deux entreprises ne sont jamais comparées.": "cmms_a8874d085"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10568,7 +10572,9 @@
     "cmms_cd72e4cd0": "Title field",
     "cmms_ff50d5c5b": "Unavailable until",
     "cmms_07faaf004": "{value} · not a valid date",
-    "cmms_7bac91307": "{value} · unreadable amount"
+    "cmms_7bac91307": "{value} · unreadable amount",
+    "cmms_220ab1103": "The teams of this business",
+    "cmms_a8874d085": "Teams that bill under the same SIREN read one register. Join another team here, or separate it: two businesses are never compared."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14551,6 +14557,8 @@
     "cmms_cd72e4cd0": "Champ du titre",
     "cmms_ff50d5c5b": "Indisponible jusqu’au",
     "cmms_07faaf004": "{value} · date impossible",
-    "cmms_7bac91307": "{value} · montant illisible"
+    "cmms_7bac91307": "{value} · montant illisible",
+    "cmms_220ab1103": "Les équipes de cette entreprise",
+    "cmms_a8874d085": "Les équipes qui facturent sous le même SIREN lisent un seul registre. Réunissez une autre équipe ici ou séparez-la : deux entreprises ne sont jamais comparées."
   }
 }

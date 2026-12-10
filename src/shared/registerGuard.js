@@ -60,9 +60,17 @@ export function carried(action, guarded = []) {
   return null;
 }
 
-/** Why the team waits, in the words of the step's error: the fact, its values and what the owner must do. */
+const A_KIND = { customer: "a customer", site: "a site", person: "a person", supplier: "a supplier", term: "a contract", decider: "a person who decides" };
+
+/**
+ * Why the team waits, in the words of the step's error. That error goes into the team's next model call, which may
+ * leave the device: it names the fact and says the team waits for the owner, never a value. The values are on the
+ * owner's screen (the register and the brief), where they choose. `hidden`: the fact holds a value of a records team
+ * whose requests stay on this device, and the reader's may leave: its subject is not named either.
+ */
 export function waitReason(g) {
+  const what = `the ${g.fact} of ${g.hidden ? A_KIND[g.kind] || "a record" : g.subject}`;
   if (g.status === "answered")
-    return `Waiting: the owner chose "${g.chosen}" for the ${g.fact} of ${g.subject}, and this action carries "${g.value}". Correct the action or the record first.`;
-  return `Waiting for the owner: the records disagree on the ${g.fact} of ${g.subject} (${g.values.map((v) => `"${v}"`).join(" / ")}). No action uses either value until the owner chooses in the brief.`;
+    return `Waiting: the owner chose a value for ${what}, and this action carries another one. Correct the action or the record first.`;
+  return `Waiting for the owner: ${what} is disputed, waiting for the owner. The records disagree on it; no action, draft or proposal uses any of its values until the owner chooses.`;
 }

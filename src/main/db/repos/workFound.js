@@ -21,11 +21,14 @@ function team(companyId) {
   if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found.");
 }
 
-/** Who the company knows, from its register: a name, the addresses its records give, the name as matched. */
-function people(now) {
+/**
+ * Who the team's business knows, from its register: a name, the addresses its records give, the name as matched.
+ * Another business's customers on this device are strangers to it.
+ */
+function people(companyId, now) {
   const by = new Map();
   let facts = [];
-  try { facts = companyRegister.facts({ now }); } catch { return []; }
+  try { facts = companyRegister.factsFor(companyId, { now }); } catch { return []; }
   for (const f of facts) {
     if (!PEOPLE.has(f.kind)) continue;
     const p = by.get(f.subjectKey) || { name: f.subject, emails: [], key: companyRegister.fold(f.subject) };
@@ -63,7 +66,7 @@ export function list(companyId, { now = Date.now() } = {}) {
   const { mails, calendars } = sources(companyId, now);
   const decided = decisions(companyId);
   const names = new Map(calendars.map((c) => [c.id, c.name]));
-  const found = findWork({ mails, calendars, people: people(now), now })
+  const found = findWork({ mails, calendars, people: people(companyId, now), now })
     .filter((p) => !decided.has(p.id))
     .map((p) => ({ ...p, source: { ...p.source, ...(p.source.type === "event" ? { file: names.get(p.source.id) || "" } : {}) } }));
   return { items: found, read: { mails: mails.length, calendars: calendars.length } };

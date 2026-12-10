@@ -637,9 +637,11 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     fileNeed: (id, o) => teamStanding.fileNeed(id, o || {}), withdrawNeed: (id, o) => teamStanding.withdrawNeed(id, o || {}),
     // The waiting purchases with the owner's limit, for the studio and the Review inbox: reading prepares nothing.
     market: (id) => teamStanding.needsWaiting(id, "market"), funded: (id, o) => teamStanding.recordFunding(id, o || {}), fundedJobs: (id) => teamStanding.fundedJobs(id),
-    // The company register, built by code from every team's records: read by the team's screen and prompts, answered by the owner.
+    // The register of the business a team works for, built by code from its teams' records: read by the team's screen and
+    // prompts, answered by the owner, and joined with another team's or separated again from the register view only.
     register: (id) => companyRegister.read(id), registerPrompt: (id, o) => companyRegister.promptLines(id, { text: String(o?.text || "").slice(0, 4000) }),
-    registerGuarded: () => companyRegister.guarded(), registerAnswer: (id, o) => companyRegister.answer(id, o || {}),
+    registerGuarded: (id) => companyRegister.guarded({ companyId: id }), registerAnswer: (id, o) => companyRegister.answer(id, o || {}),
+    registerJoin: (id, o) => companyRegister.join(id, { teamId: o?.teamId, joinedBy: o?.joinedBy }), registerSeparate: (id, o) => companyRegister.separate(id, { teamId: o?.teamId }),
     // Work found in the owner's mail and calendar: proposals read on this device, and the owner's decision on each.
     workFound: (id) => workFound.list(id), workFoundDecide: (id, o) => workFound.decide(id, { id: o?.id, status: o?.status, taskId: o?.taskId }) };
   ipcMain.handle("db:team:brief", (_e, companyId, method, input) => {

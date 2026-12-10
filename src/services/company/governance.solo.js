@@ -136,7 +136,7 @@ export async function gateAction(companyId, charter, action, ctx = {}) {
   // and says why, whatever the veto mode. The step can be corrected without the value.
   const { registerWait } = await import("./companyRegister.js");
   const waits = await registerWait(companyId, action);
-  if (waits) return { pass: false, mode, cls, correctable: true, error: waits.reason, register: waits.fact };
+  if (waits) return { pass: false, mode, cls, correctable: true, error: waits.reason, register: waits.fact && { key: waits.fact.key, kind: waits.fact.kind, fact: waits.fact.fact } };
 
   if (mode === VETO_MODES.AUTO) return { pass: true, mode, cls };
   if (mode === VETO_MODES.NOTIFY) return { pass: true, notify: true, mode, cls };

@@ -67,6 +67,28 @@
       <p>{{ t("companyScreen.emptyFill") }}</p>
       <p class="brief-sub">{{ t("companyScreen.emptyAdd") }}</p>
     </div>
+
+    <!-- The teams that read this register: one business, or teams the owner joined. Joining is undone by Separate. -->
+    <section v-if="register" class="register-section" data-tour="register-teams">
+      <h4><span class="material-symbols-outlined register-section__icon" aria-hidden="true">groups</span>{{ t("companyScreen.scopeTitle") }}</h4>
+      <ul class="register-members">
+        <li v-for="m in members" :key="m.id" class="register-member">
+          <div class="register-member__body">
+            <strong>{{ m.name }}</strong>
+            <small>{{ memberWhy(m) }}</small>
+          </div>
+          <button v-if="m.joined && !m.siren" v-tip="t('companyScreen.separateTip')" type="button" class="bz-btn bz-btn--ghost" :disabled="busy" @click="separate(m.id)">{{ t("companyScreen.separate") }}</button>
+        </li>
+      </ul>
+      <p v-if="members.length < 2" class="brief-sub">{{ t("companyScreen.scopeAlone") }}</p>
+      <div v-if="others.length" class="register-join">
+        <select v-model="joinWith" class="register-join__select" :aria-label="t('companyScreen.joinWith')" :disabled="busy">
+          <option value="">{{ t("companyScreen.joinChoose") }}</option>
+          <option v-for="o in others" :key="o.id" :value="o.id">{{ o.name }}</option>
+        </select>
+        <button v-tip="t('companyScreen.joinTip')" type="button" class="bz-btn" :disabled="busy || !joinWith" @click="join">{{ t("companyScreen.join") }}</button>
+      </div>
+    </section>
   </section>
 </template>
 
@@ -78,7 +100,7 @@ import { vTip } from "../../services/company/guide/tooltip.js";
 import { vCount } from "../../services/company/countUp.js";
 import { i18n } from "../../i18n/index.js";
 import { registerWords } from "../../services/company/registerPresentation.js";
-import { readRegister } from "../../services/company/companyRegister.js";
+import { joinRegister, readRegister, separateRegister } from "../../services/company/companyRegister.js";
 import { fold } from "../../shared/registerGuard.js";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 
@@ -114,6 +136,27 @@ onMounted(() => {
 onUnmounted(() => { clearTimeout(timer); offs.forEach((off) => off()); });
 
 const facts = computed(() => register.value?.facts || []);
+// The teams that read this register, and the others the owner may join it with.
+const members = computed(() => register.value?.members || []);
+const others = computed(() => register.value?.others || []);
+const joinWith = ref(""), busy = ref(false);
+const siren = (s) => String(s).replace(/(\d{3})(?=\d)/g, "$1 ");
+const memberWhy = (m) => [m.current && t("companyScreen.memberThis"), m.siren && t("companyScreen.memberSiren", { siren: siren(m.siren) }), m.joined && t("companyScreen.memberJoined", { date: w.value.date(m.joined.at) })].filter(Boolean).join(" · ");
+async function change(run) {
+  const id = props.companyId;
+  busy.value = true;
+  error.value = "";
+  try {
+    const read = await run();
+    if (props.companyId === id) { register.value = read; joinWith.value = ""; }
+  } catch (e) {
+    if (props.companyId === id) error.value = String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  } finally {
+    busy.value = false;
+  }
+}
+const join = () => change(() => joinRegister(props.companyId, joinWith.value));
+const separate = (teamId) => change(() => separateRegister(props.companyId, teamId));
 const disputed = computed(() => facts.value.filter((f) => f.status === "disputed"));
 const ORDER = ["customer", "site", "person", "supplier", "term", "decider"];
 const kind = ref("all"), query = ref(props.query || "");
@@ -182,6 +225,15 @@ const groups = computed(() => {
 .register-value__chosen { color: var(--bz-fg) !important; }
 .register-value--other { margin-top: var(--bz-space-2); }
 .register-value--other > span { color: var(--bz-fg-mid); }
+.register-section > h4 .register-section__icon { color: var(--bz-fg-mid); }
+.register-members { display: grid; gap: var(--bz-space-3); max-width: var(--bz-measure); margin: 0; padding: 0; list-style: none; }
+.register-member { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); align-items: center; justify-content: space-between; min-width: 0; }
+.register-member__body { display: grid; gap: var(--bz-space-1); min-width: 0; overflow-wrap: anywhere; }
+.register-member__body strong { color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.register-member__body small { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.register-join { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); align-items: center; }
+.register-join__select { flex: 0 1 320px; min-width: 0; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-canvas); color: var(--bz-fg); font: inherit; }
+.register-join__select:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 @media (max-width: 700px) {
   .register-fact { grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-1); }
   .register-search { flex: 1 1 100%; }

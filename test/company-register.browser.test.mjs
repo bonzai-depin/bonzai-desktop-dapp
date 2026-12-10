@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 
-// Every team reads one register of the company, built from the records its teams keep. Each value says which
+// The teams of one business read one register, built from the records they keep. Each value says which
 // team's record holds it and when that record last changed. When two records disagree, both values stay, the
 // owner is asked once (in the register and in the brief of each team that holds one), and the team waits until
 // they choose: the owner's name goes with the choice.
@@ -33,10 +33,25 @@ async function mount(page, { theme = 'dark', locale = 'en', view = 'register' } 
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
   await page.evaluate(async ({ facts, locale, view, now }) => {
     localStorage.removeItem('bz.owner.name');
-    const calls = (window.fixture = { calls: [], facts }).calls;
+    // Ventes and Maintenance bill as one business; the Studio is another team of the device the owner may join.
+    const members = [{ id: 'ventes', name: 'Ventes', current: true, siren: '552100554', joined: null }, { id: 'maintenance', name: 'Maintenance', current: false, siren: '552100554', joined: null }];
+    const calls = (window.fixture = { calls: [], facts, members, others: [{ id: 'studio', name: 'Studio' }] }).calls;
+    const scope = () => ({ teams: window.fixture.members.length, members: window.fixture.members, others: window.fixture.others });
     // The register as the main process gives it; an answer turns the disputed fact into the owner's choice.
     const methods = {
-      register: () => ({ facts: window.fixture.facts, disputed: window.fixture.facts.filter((f) => f.status === 'disputed').length, teams: 3 }),
+      register: () => ({ facts: window.fixture.facts, disputed: window.fixture.facts.filter((f) => f.status === 'disputed').length, ...scope() }),
+      registerJoin: ({ teamId }) => {
+        const team = window.fixture.others.find((t) => t.id === teamId);
+        window.fixture.others = window.fixture.others.filter((t) => t !== team);
+        window.fixture.members.push({ ...team, current: false, siren: null, joined: { by: '', at: now } });
+        return methods.register();
+      },
+      registerSeparate: ({ teamId }) => {
+        const team = window.fixture.members.find((t) => t.id === teamId);
+        window.fixture.members = window.fixture.members.filter((t) => t !== team);
+        window.fixture.others.push({ id: team.id, name: team.name });
+        return methods.register();
+      },
       registerAnswer: (input) => {
         const f = window.fixture.facts.find((x) => x.key === input.key);
         Object.assign(f, { status: 'answered', value: input.value, answer: { value: input.value, by: input.answeredBy, at: now } });
@@ -69,7 +84,7 @@ test('the register shows every fact with its source and date, and a disagreement
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
     await mount(page);
     const head = page.locator('.register-figures');
-    await page.waitForFunction(() => [...document.querySelectorAll('.register-figures b')].map((b) => b.textContent.trim()).join(',') === '6,1,3');
+    await page.waitForFunction(() => [...document.querySelectorAll('.register-figures b')].map((b) => b.textContent.trim()).join(',') === '6,1,2');
 
     // The disagreement: both values, each under the team and record that hold it, and the date that record changed.
     const question = page.locator('.register-question').first();
@@ -158,10 +173,56 @@ test('the register reads well in dark and light, wide and narrow, in every langu
         await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
         await page.waitForFunction(() => !document.querySelector('.register')?.innerText.includes('Keep this value')).catch(async () => assert.fail(`${locale}: ${await page.locator('.register').innerText()}`));
         const text = (await page.locator('.register').innerText()).replace(/Hôtel du Parc|Clim Pro Antilles|Mme Hoarau|Maintenance|Fort-de-France|Contrat de maintenance 2026/g, '');
-        assert.doesNotMatch(text, /\b(?:Customer|Supplier|Address|Keep this value|Your records|customer record|Facts|To decide|Teams|Search|December|Who decides|Chosen by|Another record)\b/, `${locale}: every word of the register is in the owner's language`);
+        assert.doesNotMatch(text.replace(/Ventes|Studio/g, ''), /\b(?:Customer|Supplier|Address|Keep this value|Your records|customer record|Facts|To decide|Teams|Search|December|Who decides|Chosen by|Another record|This team|Bills as|Join registers|Choose a team)\b/, `${locale}: every word of the register is in the owner's language`);
       }
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+// Two businesses on one device are never compared: a register is shared by the teams that bill as one business,
+// and by the teams the owner joins. Joining is undone by Separate; one business cannot be split.
+test('the owner joins another team to this register and separates it again', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await mount(page);
+    const teams = page.locator('[data-tour="register-teams"]');
+    await teams.getByText('This team · Bills as SIREN 552 100 554').waitFor();
+    await teams.getByText(/^Bills as SIREN 552 100 554$/).waitFor();
+    assert.equal(await teams.getByRole('button', { name: 'Separate' }).count(), 0, 'teams of one business are never split');
+    const join = teams.getByRole('button', { name: 'Join registers' });
+    assert.equal(await join.isDisabled(), true, 'a team is chosen first');
+    await teams.getByLabel('Team to join').selectOption('studio');
+    await join.hover();
+    await page.locator('#bz-tip').getByText('Both teams read one register from now on; a fact their records state differently becomes a question. You can separate them again.').waitFor();
+    await join.click();
+    await teams.getByText('Joined on December 10, 2026').waitFor();
+    assert.deepEqual((await page.evaluate(() => window.fixture.calls)).filter(([m]) => m === 'registerJoin').map(([, i]) => i), [{ teamId: 'studio' }]);
+    await page.waitForFunction(() => document.querySelectorAll('.register-figures b')[2]?.textContent.trim() === '3');
+    assert.equal(await teams.getByLabel('Team to join').count(), 0, 'no other team is left to join');
+    await page.mouse.move(0, 0);
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 1000 });
+        await page.waitForTimeout(300);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+        await teams.screenshot({ path: `${shots}/register-teams-${theme}-${width}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
+    // Undone: the studio reads its own register again and may be joined later.
+    const separate = teams.getByRole('button', { name: 'Separate' });
+    await separate.hover();
+    await page.locator('#bz-tip').getByText('This team reads its own register again, with the answers it had. You can join them again.').waitFor();
+    await separate.click();
+    await teams.getByLabel('Team to join').waitFor();
+    assert.deepEqual((await page.evaluate(() => window.fixture.calls)).filter(([m]) => m === 'registerSeparate').map(([, i]) => i), [{ teamId: 'studio' }]);
+    assert.equal(await teams.getByText('Studio').count(), 1, 'offered again');
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

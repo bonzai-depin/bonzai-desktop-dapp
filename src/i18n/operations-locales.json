@@ -2665,7 +2665,9 @@
     "cmms_cd72e4cd0": "Campo del título",
     "cmms_ff50d5c5b": "No disponible hasta",
     "cmms_07faaf004": "{value} · fecha no válida",
-    "cmms_7bac91307": "{value} · importe ilegible"
+    "cmms_7bac91307": "{value} · importe ilegible",
+    "cmms_220ab1103": "Los equipos de este negocio",
+    "cmms_a8874d085": "Los equipos que facturan con el mismo SIREN leen un solo registro. Una aquí otro equipo o sepárelo: dos negocios nunca se comparan."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5333,7 +5335,9 @@
     "cmms_cd72e4cd0": "タイトルの項目",
     "cmms_ff50d5c5b": "利用不可の期限",
     "cmms_07faaf004": "{value} · 無効な日付",
-    "cmms_7bac91307": "{value} · 読み取れない金額"
+    "cmms_7bac91307": "{value} · 読み取れない金額",
+    "cmms_220ab1103": "この事業のチーム",
+    "cmms_a8874d085": "同じ SIREN で請求するチームは1つの台帳を読みます。ここで別のチームを統合したり分けたりできます。2つの事業が比較されることはありません。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8001,7 +8005,9 @@
     "cmms_cd72e4cd0": "제목 필드",
     "cmms_ff50d5c5b": "사용 불가 기한",
     "cmms_07faaf004": "{value} · 유효하지 않은 날짜",
-    "cmms_7bac91307": "{value} · 읽을 수 없는 금액"
+    "cmms_7bac91307": "{value} · 읽을 수 없는 금액",
+    "cmms_220ab1103": "이 사업의 팀",
+    "cmms_a8874d085": "같은 SIREN으로 청구하는 팀은 하나의 등록부를 읽습니다. 여기서 다른 팀을 합치거나 분리할 수 있습니다. 서로 다른 두 사업은 절대 비교되지 않습니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10669,7 +10675,9 @@
     "cmms_cd72e4cd0": "Поле заголовка",
     "cmms_ff50d5c5b": "Недоступно до",
     "cmms_07faaf004": "{value} · недопустимая дата",
-    "cmms_7bac91307": "{value} · нечитаемая сумма"
+    "cmms_7bac91307": "{value} · нечитаемая сумма",
+    "cmms_220ab1103": "Команды этого бизнеса",
+    "cmms_a8874d085": "Команды, выставляющие счета по одному SIREN, читают один реестр. Здесь можно объединить другую команду или отделить её: два разных бизнеса никогда не сравниваются."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13337,6 +13345,8 @@
     "cmms_cd72e4cd0": "标题字段",
     "cmms_ff50d5c5b": "停用至",
     "cmms_07faaf004": "{value} · 无效日期",
-    "cmms_7bac91307": "{value} · 无法读取的金额"
+    "cmms_7bac91307": "{value} · 无法读取的金额",
+    "cmms_220ab1103": "本业务的团队",
+    "cmms_a8874d085": "以同一 SIREN 开票的团队读取同一登记册。可在此合并或分开其他团队：两个不同的业务绝不会相互比对。"
   }
 }

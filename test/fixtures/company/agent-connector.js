@@ -9,6 +9,7 @@ import { get } from './connection.js';
 import * as companies from '../../../src/main/db/repos/companies.js';
 import * as issues from '../../../src/main/db/repos/issues.js';
 import * as gmaoOps from '../../../src/main/db/repos/gmaoOperations.js';
+import * as billing from '../../../src/main/db/repos/companyBilling.js';
 import * as connector from '../../../src/main/db/repos/agentConnector.js';
 import { createAgentConnectorServer } from '../../../src/main/agentConnectorServer.js';
 import { makeCharter } from '../../../src/services/company/charter.js';
@@ -20,6 +21,8 @@ team('upkeep', 'Maintenance Sud', 'hvac_residential');
 team('sales', 'Ventes', 'sales_team', { privacy: { providers: true } });
 team('studio', 'Studio', 'podcast-studio-v1.0.0');
 team('demo', 'Démo', 'sales_team', { demoRun: true, privacy: { providers: true } });
+// Maintenance and sales bill as one business, so they read one register: their records about one customer are compared.
+for (const id of ['upkeep', 'sales']) billing.saveContractProfile(id, { name: 'Conditions', issuer: { name: 'Sud Services SAS', registration: '552100554' } });
 const at = (iso) => Date.parse(`${iso}T09:00:00Z`);
 const dated = (row, iso) => db.prepare('UPDATE gmao_clients SET updated_at=? WHERE id=?').run(at(iso), row.id);
 dated(gmaoOps.saveClient('upkeep', { name: 'Hôtel du Parc', address: '4 boulevard Général de Gaulle, Fort-de-France', email: 'accueil@hotelduparc.example' }), '2026-12-08');

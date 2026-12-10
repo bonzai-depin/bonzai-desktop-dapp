@@ -15,6 +15,7 @@ export default {
       { target: "register-disputes", title: "Quand deux dossiers ne s’accordent pas", text: "Les deux valeurs restent, avec leur source. Choisissez la bonne : d’ici là, aucune équipe n’utilise l’une ou l’autre." },
       { target: "register-filter", title: "Trier et chercher", text: "Affichez un seul type de fiche, ou tapez un nom, une adresse, un numéro." },
       { target: "register-list", title: "Chaque valeur et sa source", text: "Sous chaque valeur : l’équipe, la fiche et la date de sa dernière modification." },
+      { target: "register-teams", title: "Les équipes de cette entreprise", text: "Les équipes qui facturent sous le même SIREN lisent un seul registre. Réunissez une autre équipe ici ou séparez-la : deux entreprises ne sont jamais comparées." },
     ],
   },
   "mission": {

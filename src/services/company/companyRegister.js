@@ -14,6 +14,9 @@ const call = (method) => (companyId, input) => {
 };
 export const readRegister = call("register");
 export const answerRegister = (companyId, input) => call("registerAnswer")(companyId, JSON.parse(JSON.stringify(input || {})));
+/** The owner joins another team's register with this team's, or takes a team out again: each returns the register as read after it. */
+export const joinRegister = (companyId, teamId) => call("registerJoin")(companyId, { teamId: String(teamId || "") });
+export const separateRegister = (companyId, teamId) => call("registerSeparate")(companyId, { teamId: String(teamId || "") });
 
 /** What the register's block says first, wherever it is sent. */
 export const REGISTER_HEADER = "COMPANY REGISTER (built by code from your teams' records; each value cites its team, record and date). It is the only source for customers, sites, people, suppliers, terms and who decides: a recalled note never overrides it, and a newer record does not replace an older one by being newer. A DISPUTED fact must not be used in any action, draft or proposal: say that you wait for the owner's choice.";
