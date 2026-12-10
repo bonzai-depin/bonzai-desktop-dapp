@@ -26,6 +26,10 @@ export const DYNAMIC_KEYS = {
     // The five traits a personality can lean on.
     "style.key": ["agentScreen.styleOpenness", "agentScreen.styleConscientiousness", "agentScreen.styleExtraversion", "agentScreen.styleAgreeableness", "agentScreen.styleNeuroticism"],
   },
+  "src/components/AgentLaunchStep.vue": {
+    // What became of the slot purchase the step shows, as the transaction journal keeps it.
+    "purchaseStatus": ["agentScreen.launchTxPending", "agentScreen.launchTxDone", "agentScreen.launchReverted", "agentScreen.launchTxReplaced", "agentScreen.launchTxCancelled"],
+  },
   "src/components/AgentServiceOfferEditor.vue": {
     // How a buyer may use each chosen asset, and what the service delivers.
     "useLabels[use]": ["agentScreen.offerUseKnowledge", "agentScreen.offerUseModel", "agentScreen.offerUseDelivery"],

@@ -22,7 +22,8 @@ export function listTransactions(chainId, wallet) {
     )
     .sort((a, b) => b.createdAt - a.createdAt);
 }
-export function recordTransaction(tx, status, receipt) {
+/** `meta` says what the transaction was for (a slot purchase and its agent, say), kept with it from the first record. */
+export function recordTransaction(tx, status, receipt, meta = {}) {
   if (!/^0x[\da-f]{64}$/i.test(tx?.hash || "")) return;
   const chainId = String(tx.chainId || ""),
     originalHash = tx.originalHash || tx.hash;
@@ -31,6 +32,7 @@ export function recordTransaction(tx, status, receipt) {
   );
   const row = {
     ...prior,
+    ...meta,
     chainId,
     originalHash,
     hash: receipt?.hash || tx.hash,

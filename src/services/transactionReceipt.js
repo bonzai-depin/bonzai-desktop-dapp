@@ -1,13 +1,14 @@
 import { recordTransaction } from "./transactionJournal.js";
-/** A timeout after submission is not a failed transaction and must not invite repayment. */
-export async function confirmedReceipt(transaction) {
-  recordTransaction(transaction, "pending");
+/** A timeout after submission is not a failed transaction and must not invite repayment. `meta` is journaled with the
+ * transaction from submission on, so what it was for survives a restart. */
+export async function confirmedReceipt(transaction, meta = {}) {
+  recordTransaction(transaction, "pending", undefined, meta);
   try {
     const receipt = await transaction.wait();
     if (!receipt) throw new Error("Confirmation unavailable");
     if (Number(receipt.status) === 0)
       throw Object.assign(new Error("Transaction reverted."), { receipt });
-    recordTransaction(transaction, "confirmed", receipt);
+    recordTransaction(transaction, "confirmed", receipt, meta);
     return receipt;
   } catch (error) {
     if (
@@ -15,7 +16,7 @@ export async function confirmedReceipt(transaction) {
       !error.cancelled &&
       Number(error.receipt?.status) === 1
     ) {
-      recordTransaction(transaction, "confirmed", error.receipt);
+      recordTransaction(transaction, "confirmed", error.receipt, meta);
       return error.receipt;
     }
     if (
@@ -26,6 +27,7 @@ export async function confirmedReceipt(transaction) {
         transaction,
         error.cancelled ? "cancelled" : "reverted",
         error.receipt,
+        meta,
       );
       throw error;
     }
@@ -37,6 +39,8 @@ export async function confirmedReceipt(transaction) {
           hash: error.replacement.hash,
         },
         "pending",
+        undefined,
+        meta,
       );
     throw Object.assign(
       new Error(

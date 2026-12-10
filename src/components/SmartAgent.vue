@@ -428,6 +428,7 @@ import FingerFrameSkill from "./skills/FingerFrameSkill.vue";
 import TCGScannerSkill from "./skills/TCGScannerSkill.vue";
 import LiveStreamerSkill from "./skills/LiveStreamerSkill.vue";
 import { loadSmartAgents, smartAgentCatalog } from "../services/smartAgentCatalog.js";
+import { checkSlotPurchases } from "../services/agentSlotMint.js";
 import DownloadRequirement from "./DownloadRequirement.vue";
 import RobinhoodCouncil from "./RobinhoodCouncil.vue";
 import {
@@ -1643,6 +1644,9 @@ export default {
     watch(activeTab, tellRosterReloadFailure);
     // My Agents lists the saved agents from the moment Smart Agents opens, not once something else has loaded them.
     onMounted(() => { window.addEventListener('bonzai:agents-changed', refreshCompanionRoster); refreshCompanionRoster(); });
+    // A slot purchase an earlier run left awaiting confirmation is asked about as Smart Agents opens; the launch step
+    // shows the answer. A check that fails leaves it pending, with Check there to ask again.
+    onMounted(() => checkSlotPurchases().catch(error => console.warn('[SmartAgent] Could not check the slot purchase:', error)));
     onBeforeUnmount(() => window.removeEventListener('bonzai:agents-changed', refreshCompanionRoster));
     const roleplayStartAgent = ref(null);
     const startAgentRoleplay = companion => {

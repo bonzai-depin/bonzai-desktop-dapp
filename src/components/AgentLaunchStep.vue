@@ -19,8 +19,8 @@
             <button class="bz-btn" :class="lead === 'buy' ? 'bz-btn--primary' : 'bz-btn--secondary'" :disabled="!!off.buy" v-tip="off.buy || $t('agentScreen.launchBuyTip')" @click="buySlot">{{ $t('agentScreen.launchBuy') }}</button>
             <button class="bz-btn bz-btn--ghost" :disabled="!!off.busy" v-tip="off.busy || $t('agentScreen.launchCancelTip')" @click="sale = null">{{ $t('agentScreen.launchCancel') }}</button>
           </div>
-          <p v-if="slotTransaction" role="status"><a :href="`${explorer}/tx/${slotTransaction}`" target="_blank" rel="noopener noreferrer" v-tip="$t('agentScreen.launchTxTip')">{{ $t('agentScreen.launchTxLink') }}</a> · {{ $t(slotPending ? 'agentScreen.launchTxPending' : 'agentScreen.launchTxDone') }}</p>
-          <button v-if="slotPending" class="bz-btn bz-btn--ghost" :disabled="!!off.busy" v-tip="off.busy || $t('agentScreen.launchCheckTip')" @click="checkSlot">{{ $t('agentScreen.launchCheck') }}</button>
+          <p v-if="purchase" role="status"><a :href="`${explorer}/tx/${purchase.hash}`" target="_blank" rel="noopener noreferrer" v-tip="$t('agentScreen.launchTxTip')">{{ $t('agentScreen.launchTxLink') }}</a> · {{ $t(purchaseStatus) }}</p>
+          <button v-if="purchasePending" class="bz-btn bz-btn--ghost" :disabled="!!off.busy" v-tip="off.busy || $t('agentScreen.launchCheckTip')" @click="checkSlot">{{ $t('agentScreen.launchCheck') }}</button>
           <p v-if="searched && !slots.length">{{ $t('agentScreen.launchNoSlots') }}</p>
         </template>
       </div></li>
@@ -41,21 +41,30 @@
   </section>
 </template>
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { web3Service } from '../services/web3.service.js';
 import { CONFIG, ECONOMY_NETWORK_KEY } from '../config/web3.config.js';
-import { readSlotSale, mintAgentSlot } from '../services/agentSlotMint.js';
+import { readSlotSale, mintAgentSlot, slotPurchaseFor, pendingSlotPurchase, checkSlotPurchases } from '../services/agentSlotMint.js';
 import { companionTokenService } from '../services/companionToken.service.js';
 import { i18n } from '../i18n/index.js';
 import { screenError, failureText, failureDetail } from './skills/serviceError.js';
 const props = defineProps({agent:Object, network:String,symbol:String, attached:Boolean,owned:Boolean,ready:Boolean,token:String,pending:Boolean,configured:Boolean,launching:Boolean,generating:Boolean,connected:Boolean,connect:Function,attach:Function,publish:Function,launch:Function,check:Function,startRoleplay:Function,loadSlots:{type:Function,default:()=>companionTokenService.getOwnedAgentSlots()}});
-const sale=ref(null),slotTransaction=ref(''),slotPending=ref(false);
+const sale=ref(null);
+// The slot purchase shown is the journal's, kept on this device: it outlives navigation and restarts. One awaiting
+// confirmation is shown whichever agent it is for, as it blocks another; else this agent's latest.
+const journal=ref(0),journalChanged=()=>{journal.value++;};
+onMounted(()=>window.addEventListener('bonzai:protocol-transactions',journalChanged));
+onBeforeUnmount(()=>window.removeEventListener('bonzai:protocol-transactions',journalChanged));
+const purchase=computed(()=>{void journal.value;return pendingSlotPurchase()||slotPurchaseFor(props.agent?.id);});
+const purchasePending=computed(()=>purchase.value?.status==='pending');
+const PURCHASE_STATUS={pending:'agentScreen.launchTxPending',confirmed:'agentScreen.launchTxDone',reverted:'agentScreen.launchReverted',replaced:'agentScreen.launchTxReplaced',cancelled:'agentScreen.launchTxCancelled'};
+const purchaseStatus=computed(()=>PURCHASE_STATUS[purchase.value?.status]||PURCHASE_STATUS.pending);
 const busy=ref(false),error=ref(''),errorDetail=ref(null),slots=ref([]),slotId=ref(''),searched=ref(false);
 const explorer=CONFIG.networks[ECONOMY_NETWORK_KEY].explorer;
 // Why each control is off, in the reader's language, or '' while it is on: the first reason that holds.
 const first = (...reasons) => { const hit = reasons.find(([holds]) => holds); return hit ? i18n.t(`agentScreen.${hit[1]}`) : ''; };
 const off = computed(() => {
-  const wait = [busy.value, 'launchWhyBusy'], openTx = [!!slotTransaction.value, 'launchWhyTxOpen'];
+  const wait = [busy.value, 'launchWhyBusy'], openTx = [purchasePending.value, 'launchWhyTxOpen'];
   return {
     busy: first(wait),
     pick: first([!slots.value.length, 'launchWhyNoSlots'], wait),
@@ -78,10 +87,11 @@ const lead = computed(() => {
   if (!props.attached && slotId.value && !o.busy) return 'attach';
   return o.roleplay ? '' : 'roleplay';
 });
-const reviewSlot=()=>perform(async()=>{if(slotPending.value)throw screenError('agentScreen.launchWhyTxOpen');sale.value=await readSlotSale();slotTransaction.value='';},'agentScreen.launchFailSale');
-const buySlot=()=>perform(async()=>{if(!sale.value || sale.value.reason || slotTransaction.value)return;const account=web3Service.state.walletAddress;try{const result=await mintAgentSlot(sale.value);if(account!==web3Service.state.walletAddress)return;slotTransaction.value=result.transactionHash;sale.value=null;}catch(e){if(account!==web3Service.state.walletAddress)return;if(e.transactionHash){slotTransaction.value=e.transactionHash;slotPending.value=true;}throw e;}},'agentScreen.launchFailBuy');
-const checkSlot=()=>perform(async()=>{const receipt=await (await web3Service.getProvider(ECONOMY_NETWORK_KEY)).getTransactionReceipt(slotTransaction.value);if(!receipt)throw screenError('agentScreen.launchAwaiting');slotPending.value=false;if(Number(receipt.status)===0){slotTransaction.value='';throw screenError('agentScreen.launchReverted');}sale.value=null;slots.value=await props.loadSlots();searched.value=true;},'agentScreen.launchFailCheck');
-watch(()=>web3Service.state.walletAddress,()=>{sale.value=null;slotTransaction.value='';slotPending.value=false;slots.value=[];slotId.value='';searched.value=false;});
+const reviewSlot=()=>perform(async()=>{if(purchasePending.value)throw screenError('agentScreen.launchWhyTxOpen');sale.value=await readSlotSale();},'agentScreen.launchFailSale');
+// Submitted but not yet confirmed is not a failure: the journal has it, and the status line says it is pending.
+const buySlot=()=>perform(async()=>{if(!sale.value || sale.value.reason || purchasePending.value)return;const account=web3Service.state.walletAddress;try{await mintAgentSlot(sale.value,{agentId:props.agent?.id});if(account===web3Service.state.walletAddress)sale.value=null;}catch(e){if(account!==web3Service.state.walletAddress||e.confirmationPending)return;throw e;}},'agentScreen.launchFailBuy');
+const checkSlot=()=>perform(async()=>{await checkSlotPurchases();journal.value++;if(purchasePending.value)throw screenError('agentScreen.launchAwaiting');sale.value=null;if(purchase.value?.status==='confirmed'&&props.connected){slots.value=await props.loadSlots();searched.value=true;}},'agentScreen.launchFailCheck');
+watch(()=>web3Service.state.walletAddress,()=>{sale.value=null;slots.value=[];slotId.value='';searched.value=false;});
 // A step that fails says so in the screen's words; what the wallet or network said waits in a tip.
 async function perform(action, failKey){busy.value=true;error.value='';errorDetail.value=null;try{await action();}catch(e){error.value=failureText(e, failKey);errorDetail.value=failureDetail(e);}finally{busy.value=false;}}
 const refresh=()=>perform(async()=>{slots.value=await props.loadSlots();searched.value=true;slotId.value='';},'agentScreen.launchFailSlots');

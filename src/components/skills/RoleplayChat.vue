@@ -2509,6 +2509,7 @@ import { memoryService } from "../../services/memory.service.js";
 import { voicePipelineFor } from "../../utils/voicePipeline.js";
 import { downloadCard, downloadNeed, planRows, refusedPlan } from "../../utils/downloadPresentation.js";
 import { i18n } from "../../i18n/index.js";
+import { checkSlotPurchases } from "../../services/agentSlotMint.js";
 import {
   getEip1193Provider,
   switchNetwork,
@@ -7667,6 +7668,8 @@ export default {
 
     // Load sessions, companions, scenarios, and check model availability on mount
     onMounted(async () => {
+      // The roster's agents may have a slot purchase left awaiting confirmation: ask the network what became of it.
+      checkSlotPurchases().catch(error => console.warn("[Roleplay] Could not check the slot purchase:", error));
       await Promise.all([
         loadCompanions(),
         loadAgentWorkflows(),

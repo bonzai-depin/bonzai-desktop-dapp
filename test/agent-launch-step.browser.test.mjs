@@ -93,6 +93,65 @@ test('step 3 separates slot attachment, identity, atomic issuance and wallet-fre
   } finally { await browser.close(); }
 });
 
+// A slot purchase is money on chain: what became of it is the journal's to say, not the step's. After a restart the step
+// shows a purchase still awaiting confirmation, blocks another, and settles it when checked; the network is stubbed.
+test('a slot purchase awaiting confirmation outlives a restart, blocks another and settles when checked', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const KEY = 'bonzai.protocol.transactions.v1', hash = (n) => '0x' + n.toString(16).padStart(64, '0');
+    const row = (n, agentId, nonce) => ({ originalHash: hash(n), hash: hash(n), from: '0x' + '1'.repeat(40), to: '0x' + '2'.repeat(40), status: 'pending', nonce, createdAt: 1000 + n, purpose: 'agentSlot', agentId });
+    // Before the step exists: the purchase was submitted in an earlier run of the app.
+    await page.goto(url + '/src/assets/tokens.css');
+    const chain = await page.evaluate(async ({ KEY, rows }) => {
+      const { CONFIG, ECONOMY_NETWORK_KEY } = await import('/src/config/web3.config.js');
+      const chainId = String(CONFIG.networks[ECONOMY_NETWORK_KEY].chainId);
+      localStorage.setItem(KEY, JSON.stringify(rows.map((r) => ({ ...r, chainId }))));
+      return { chainId, explorer: CONFIG.networks[ECONOMY_NETWORK_KEY].explorer };
+    }, { KEY, rows: [row(1, 'local', 5)] });
+    await mount(page, { connected: true });
+    await page.evaluate(async (chainId) => {
+      const step = await (await fetch('/src/components/AgentLaunchStep.vue')).text();
+      const mint = await (await fetch(step.match(/from ["']([^"']*agentSlotMint\.js[^"']*)["']/)[1])).text();
+      const { web3Service } = await import(mint.match(/from ["']([^"']*web3\.service\.js[^"']*)["']/)[1]);
+      window.chain = { receipts: {}, nonce: 5 };
+      web3Service.getProvider = async () => ({
+        send: async (method) => { if (method === 'eth_chainId') return '0x' + Number(chainId).toString(16); throw new Error(method); },
+        getTransactionReceipt: async (id) => window.chain.receipts[id] ?? null,
+        getTransactionCount: async () => window.chain.nonce,
+      });
+    }, chain.chainId);
+    const status = page.getByRole('status'), review = button(page, 'Review a new slot');
+    await status.filter({ hasText: 'Confirmation pending. Check your wallet before another purchase.' }).waitFor();
+    assert.equal(await status.getByRole('link').getAttribute('href'), `${chain.explorer}/tx/${hash(1)}`);
+    assert.ok(await review.isDisabled(), 'no second purchase while one is unconfirmed');
+    assert.equal(await described(review), 'Check the submitted transaction before another purchase.');
+    // Still on its way: it stays pending, and says so.
+    await button(page, 'Check confirmation').click();
+    await page.getByRole('alert').filter({ hasText: 'Still awaiting confirmation. Do not purchase again.' }).waitFor();
+    assert.ok(await status.filter({ hasText: 'Confirmation pending' }).isVisible());
+    // Mined: the step says the slot is minted, and finds it in the wallet.
+    await page.evaluate((h) => { window.chain.receipts[h] = { hash: h, status: 1 }; }, hash(1));
+    await button(page, 'Check confirmation').click();
+    await status.filter({ hasText: 'Slot minted. Find your slots to attach it.' }).waitFor();
+    assert.equal(await button(page, 'Check confirmation').count(), 0);
+    assert.equal(await page.getByRole('alert').count(), 0);
+    assert.ok(!(await review.isDisabled()));
+    assert.ok(!(await page.getByRole('combobox', { name: 'Agent slot' }).isDisabled()), 'the minted slot is found');
+    assert.deepEqual(await page.evaluate((KEY) => JSON.parse(localStorage.getItem(KEY)).map((r) => [r.originalHash.slice(-1), r.status]), KEY), [['1', 'confirmed']], 'settled in the journal, for the next run too');
+    // Another agent's purchase awaiting confirmation shows here as well, and blocks this one: one at a time.
+    await page.evaluate(({ KEY, other }) => {
+      localStorage.setItem(KEY, JSON.stringify([other, ...JSON.parse(localStorage.getItem(KEY))]));
+      window.dispatchEvent(new Event('bonzai:protocol-transactions'));
+    }, { KEY, other: { ...row(2, 'iris', 6), chainId: chain.chainId } });
+    await status.filter({ hasText: 'Confirmation pending' }).waitFor();
+    assert.equal(await status.getByRole('link').getAttribute('href'), `${chain.explorer}/tx/${hash(2)}`);
+    assert.ok(await review.isDisabled());
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 test('roleplay waits for a generated, saved agent and says so', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {

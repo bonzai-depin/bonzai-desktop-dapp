@@ -622,6 +622,42 @@ test('the owner can stop an agent while it is written, from the view that began 
   } finally { await browser.close(); }
 });
 
+// A slot purchase an earlier run left awaiting confirmation is asked about as soon as Smart Agents opens, and as soon as
+// the roster opens in Roleplay: what the network says is journaled before anyone goes looking for it.
+test('a slot purchase left pending is checked when Smart Agents or the Roleplay roster opens', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10000);
+    const KEY = 'bonzai.protocol.transactions.v1', hash = n => '0x' + n.toString(16).padStart(64, '0');
+    await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed', 'true'));
+    await page.goto(url);
+    await page.evaluate(async ({ KEY, first }) => {
+      // The services as the app imports them, so the stub is the one its check reaches.
+      const view = await (await fetch('/src/components/SmartAgent.vue')).text();
+      const mint = await (await fetch(view.match(/from ["']([^"']*agentSlotMint\.js[^"']*)["']/)[1])).text();
+      const { web3Service } = await import(mint.match(/from ["']([^"']*web3\.service\.js[^"']*)["']/)[1]);
+      const { CONFIG, ECONOMY_NETWORK_KEY } = await import(mint.match(/from ["']([^"']*web3\.config\.js[^"']*)["']/)[1]);
+      const chainId = String(CONFIG.networks[ECONOMY_NETWORK_KEY].chainId);
+      window.slotRow = (id, agentId) => ({ originalHash: id, hash: id, from: '0x' + '1'.repeat(40), to: '0x' + '2'.repeat(40), status: 'pending', nonce: 5, createdAt: Date.now(), purpose: 'agentSlot', agentId, chainId });
+      localStorage.setItem(KEY, JSON.stringify([window.slotRow(first, 'rose')]));
+      window.asked = [];
+      web3Service.getProvider = async () => ({
+        send: async () => '0x' + Number(chainId).toString(16),
+        getTransactionReceipt: async id => { window.asked.push(id); return { hash: id, status: 1 }; },
+        getTransactionCount: async () => 5,
+      });
+    }, { KEY, first: hash(1) });
+    const settled = id => page.waitForFunction(({ KEY, id }) => JSON.parse(localStorage.getItem(KEY)).find(row => row.originalHash === id)?.status === 'confirmed', { KEY, id });
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
+    await settled(hash(1));
+    await page.evaluate(({ KEY, id }) => localStorage.setItem(KEY, JSON.stringify([window.slotRow(id, 'iris'), ...JSON.parse(localStorage.getItem(KEY))])), { KEY, id: hash(2) });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'roleplay' })));
+    await settled(hash(2));
+    assert.ok(!(await page.evaluate(() => window.asked)).slice(1).includes('0x' + '1'.padStart(64, '0')), 'a settled purchase is not asked about again');
+  } finally { await browser.close(); }
+});
+
 // A local agent is the owner's for free: saving one, or importing one, mints nothing and asks nothing of a wallet or
 // a chain. Watched where such a call would have to pass: the bridge's wallet and agent-wallet calls, any JSON-RPC
 // request on the network, and the services that read or write contracts.
