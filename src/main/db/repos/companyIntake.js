@@ -1004,6 +1004,8 @@ export const review = transaction((id, input) => {
 /**
  * Review 30, item 7: a row the owner set aside (one by one or with its batch) is brought back to their review from the
  * source's history, as it was, and the trail says so. Only a row they set aside: one a check refused, or filed, is not.
+ * As it was before it was set aside (review 32): an automatic filing the owner undid comes back undone, so that undo
+ * still counts against filing that kind without asking; any other comes back with no decision.
  */
 export const restoreDismissed = transaction((id, input = {}) => {
   company(id);
@@ -1012,7 +1014,7 @@ export const restoreDismissed = transaction((id, input = {}) => {
   const a = actionRow(row), s = read(id, a.source_id);
   if (a.status !== "dismissed" || a.decision !== "owner_dismissed") throw new Error("Only a row you set aside can be brought back.");
   if (input.revision !== a.revision) throw new Error("This record changed. Refresh before reviewing.");
-  db().prepare("UPDATE company_intake_actions SET status='review',revision=revision+1,decision=NULL,reason=NULL,decided_at=NULL WHERE id=?").run(a.id);
+  db().prepare("UPDATE company_intake_actions SET status='review',revision=revision+1,decision=CASE WHEN undone_at IS NULL THEN NULL ELSE 'undone' END,reason=NULL,decided_at=undone_at WHERE id=?").run(a.id);
   summarize(id, s);
   event(id, s.id, "restored", s.name, { intakeActionId: a.id, reason: OWNER_RESTORED });
   return readSource(id, { id: s.id });

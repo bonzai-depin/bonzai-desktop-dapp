@@ -2,7 +2,7 @@
 // card and main's approval check headline: the request is built from that figure and carries the currency it was
 // read in, and is refused before anything leaves the device when either is missing, unreadable, or another amount in
 // the action says something else (reviews 28 and 30).
-import { SENT_AMOUNT, sendable, sentAmount, quickBooksLine, unitsText } from "../../shared/sentAmounts.js";
+import { SENT_AMOUNT, sendable, sentAmount, sentBody, withoutAmounts, quickBooksLine, unitsText, Figure } from "../../shared/sentAmounts.js";
 import { FINANCE_ACTIONS } from "./finance/actions.js";
 import { executeFinanceAction } from "./finance/executor.js";
 import * as connectors from "./connectors.js";
@@ -43,9 +43,8 @@ function encodeForm(data, prefix = "", out = new URLSearchParams()) {
   return out;
 }
 
-// A figure written into a JSON body exactly as its reader read it: a JSON number with every digit, never a JavaScript
-// number that rounds past 2^53 (review 30).
-class Figure { constructor(text) { this.text = String(text); } }
+// A body as JSON, each Figure (shared/sentAmounts.js) written exactly as its reader read it: a JSON number with every
+// digit, never a JavaScript number that rounds past 2^53 (review 30).
 export function jsonBody(value) {
   const figures = [];
   const json = JSON.stringify(value, (_key, inner) => (inner instanceof Figure ? `\u0000${figures.push(inner.text) - 1}\u0000` : inner));
@@ -88,14 +87,12 @@ const quickBooksDocument = async ({ actionType, params, call, connector, idempot
   if (!realm) throw new Error("QuickBooks realm ID is missing from the connector account field");
   const entity = actionType === "qbo.createInvoice" ? "invoice" : actionType === "qbo.recordPayment" ? "payment" : "billpayment";
   // QuickBooks rejects the action's own field names; translate them to its
-  // Invoice and Payment objects. A caller-built `payload` is passed through.
-  // The figure sent is the reader's: a payload's TotalAmt or lines as written, or the document built below (an
-  // invoice's lines are checked first, so an invoice with none says so).
-  let payload = params.payload;
+  // Invoice and Payment objects. A caller-built `payload` is normalised, never passed through: its total, lines and
+  // currency are written from what the reader read, whatever it held there (review 32). The document built below is
+  // built from the same reading (an invoice's lines are checked first, so an invoice with none says so).
+  let payload = params.payload ? sentBody(actionType, params) : null;
   if (!payload && actionType === "qbo.createInvoice") payload = quickBooksInvoice(params);
   const sent = sendable(actionType, params);
-  // The document carries the currency its figure was read in: a payload that names none is given it.
-  if (payload && !payload.CurrencyRef) payload = { ...payload, CurrencyRef: { value: sent.currency } };
   if (!payload && actionType === "qbo.recordPayment") {
     const amount = new Figure(unitsText(sent));
     if (!params.invoiceId) throw new Error("Recording a payment needs invoiceId and a positive amount");
@@ -114,16 +111,11 @@ const quickBooksDocument = async ({ actionType, params, call, connector, idempot
 };
 const sageDocument = async ({ actionType, params, call }) => {
   const endpoint = actionType === "sage.createContact" ? "contacts" : actionType === "sage.createInvoice" ? "sales_invoices" : "contact_payments";
-  // An invoice's lines or a payment's total are sent as written: the reader reads them there, or nothing leaves. The
-  // document carries the currency they were read in: one that names none is given it.
-  let body = params.payload || params;
-  if (actionType !== "sage.createContact") {
-    const sent = sendable(actionType, params), key = actionType === "sage.createInvoice" ? "sales_invoice" : "contact_payment";
-    const document = body[key] && typeof body[key] === "object" ? body[key] : body;
-    const named = document.currency_id || document.currency?.id;
-    if (!named) body = document === body ? { ...body, currency_id: sent.currency } : { ...body, [key]: { ...document, currency_id: sent.currency } };
-  }
-  const data = await call({ url: `https://api.accounting.sage.com/v3.1/${endpoint}`, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // An invoice's lines or a payment's total are sent as the reader read them, in the currency it read them in, whatever
+  // the document held in those fields (review 32); nothing leaves when they cannot be read.
+  // A contact moves no money: it carries no figure the agent wrote in it.
+  const body = actionType === "sage.createContact" ? withoutAmounts(params.payload || params) : sentBody(actionType, params);
+  const data = await call({ url: `https://api.accounting.sage.com/v3.1/${endpoint}`, method: "POST", headers: { "Content-Type": "application/json" }, body: jsonBody(body) });
   return { id: data.id || data.$uuid, summary: `Sage ${endpoint.replaceAll("_", " ")} created` };
 };
 const sendGridEmail = async ({ actionType, params, call, connector }) => {

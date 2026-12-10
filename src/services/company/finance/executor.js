@@ -1,7 +1,7 @@
 import { FINANCE_ACTIONS } from './actions.js';
 // A draft invoice's item or lines are sent as their reader reads them (shared/sentAmounts.js), in the currency they
 // were read in, or nothing leaves.
-import { sendable } from '../../../shared/sentAmounts.js';
+import { sendable, sentBody, withoutAmounts } from '../../../shared/sentAmounts.js';
 
 export function formEncode(value, prefix = '', out = new URLSearchParams()) {
   for (const [key, item] of Object.entries(value || {})) {
@@ -54,14 +54,10 @@ export async function executeFinanceAction(type, params = {}, call, idempotencyK
     url += `?${query}`;
   } else if (spec.method !== 'GET') {
     if (!idempotencyKey) throw new Error('A durable idempotency key is required for financial changes');
-    const sent = spec.moves === 'money' ? sendable(type, params) : null;
-    const payload = { ...(params.payload || {}) };
-    // The document carries the currency its figure was read in, on the invoice and on each of its lines (review 30).
-    if (sent && type === 'qonto.createInvoice') {
-      payload.currency = sent.currency;
-      payload.items = payload.items.map(item => ({ ...item, unit_price: { value: String(item.unit_price && typeof item.unit_price === 'object' ? item.unit_price.value : item.unit_price), currency: sent.currency } }));
-    }
-    if (sent && type === 'stripe.addInvoiceItem') payload.currency = sent.currency.toLowerCase();
+    // A document that moves money is normalised, never passed through: its figures and currency are written from what
+    // the reader read, on the invoice and on each of its lines, whatever the payload held there (review 32). The reader
+    // is the one check of the amount: this executor has none of its own. One that moves none carries no figure.
+    const payload = spec.moves === 'money' ? sentBody(type, params, sendable(type, params)) : withoutAmounts({ ...(params.payload || {}) });
     for (const key of spec.required || []) if (payload[key] == null || payload[key] === '') throw new Error(`Missing ${key}`);
     if (type === 'qonto.sendInvoice' && (!Array.isArray(payload.send_to) || !payload.send_to.length || payload.send_to.some(value => typeof value !== 'string' || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)))) throw new Error('Valid invoice recipient emails are required');
     if (type === 'qonto.createInvoice') {
@@ -70,7 +66,6 @@ export async function executeFinanceAction(type, params = {}, call, idempotencyK
     }
     if (['stripe.createInvoice', 'stripe.finalizeInvoice'].includes(type)) payload.auto_advance = false;
     if (type === 'stripe.createInvoice') { payload.collection_method = 'send_invoice'; payload.days_until_due ??= 30; }
-    if (type === 'stripe.addInvoiceItem' && (!Number.isSafeInteger(payload.amount) || payload.amount <= 0 || !/^[a-z]{3}$/.test(payload.currency))) throw new Error('Use a positive integer amount in minor units and a lowercase currency code');
     body = kind === 'stripe' ? formEncode(payload).toString() : JSON.stringify(payload);
   }
   const response = await call({ url, method: spec.method, ...(spec.emptyStatus ? { includeResponseMetadata: true } : {}), ...(body !== undefined ? { body, headers: { 'Content-Type': kind === 'stripe' ? 'application/x-www-form-urlencoded' : 'application/json' } } : {}) });

@@ -19,7 +19,8 @@
  *   action's and its payload's, or a line's and its invoice's);
  * - { unreadable: true, value, read }: a figure the executor cannot send as written ("1e3", "-5", "12,50", 10.505 €),
  *   or lines it cannot total the way the provider totals them; with `zero: true`, a payment, charge or refund of 0;
- * - { none: true, read }: no figure written where the executor reads it;
+ * - { none: true, read }: no figure written where the executor reads it; with `optional: true`, an action its executor
+ *   sends without one (a deal that names no amount), else one that cannot be allowed;
  * - { held: "priceId", value, read }: the provider bills an amount it holds itself (a subscription's price).
  */
 
@@ -134,7 +135,8 @@ function lines(action, path, currencyPaths, figure, { lineCurrency = null, docum
   }
   let total = 0n;
   if (document) {
-    const minor = list.every(isObject) ? document(list, currency.decimals) : null;
+    // Array.from reads a hole as the nothing it is, where every() would skip it.
+    const minor = Array.from(list).every(isObject) ? document(list, currency.decimals) : null;
     if (minor == null) return { unreadable: true, value: list, read };
     total = BigInt(minor);
   } else for (const line of list) {
@@ -155,10 +157,19 @@ function lines(action, path, currencyPaths, figure, { lineCurrency = null, docum
 export function quickBooksLine(line, decimals) {
   const price = line.unitPrice, amount = line.amount;
   const priced = written(price) ? product(line.quantity ?? 1, price, decimals) : null;
-  if (!written(amount)) return priced;
+  if (!written(amount)) return priced == null || /^0+$/.test(priced) ? null : priced;
+  // An amount with no unit price is sent as the price of one: a quantity of anything else would bill another figure.
+  if (!written(price) && written(line.quantity) && !isOne(line.quantity)) return null;
   const minor = scaled(textOf(amount), decimals);
   if (minor == null || (written(price) && priced !== minor)) return null;
-  return minor;
+  // A line of 0 is one the executor does not send: the reader does not read it either (review 32, one check).
+  return /^0+$/.test(minor) ? null : minor;
+}
+
+// Whether a quantity is exactly one.
+function isOne(value) {
+  const q = fraction(textOf(value));
+  return !!q && q.n === 10n ** BigInt(q.scale);
 }
 
 // An exact figure in minor units, or null when the text is not plain or holds more decimals than the currency counts.
@@ -183,6 +194,9 @@ function quickBooksDocument(tax) {
     const sale = (line) => {
       const minor = minorOf(line.Amount, decimals);
       if (minor == null) return null;
+      // A unit price stated beside the amount must make it: QuickBooks keeps one of them.
+      const detail = isObject(line.SalesItemLineDetail) ? line.SalesItemLineDetail : {};
+      if (written(detail.UnitPrice) && product(detail.Qty ?? 1, detail.UnitPrice, decimals) !== minor) return null;
       const code = line.SalesItemLineDetail?.TaxCodeRef?.value;
       if (written(code) && String(code).toUpperCase() !== "NON") taxed = true;
       return BigInt(minor);
@@ -285,6 +299,17 @@ function qontoDocument(invoice) {
   };
 }
 
+/**
+ * A payment's figure with the parts that share it out (`path`: a list of objects, each saying its share under `key`),
+ * which amountsBeside holds to making it together. Parts written as anything else than a list of objects are no
+ * document the provider takes: unreadable (review 32).
+ */
+function withParts(a, read, path, key) {
+  const list = at(a, path);
+  if (read.minor != null && written(list) && !(Array.isArray(list) && Array.from(list).every(isObject))) return { unreadable: true, value: list, read: [...read.read, path] };
+  return { ...read, parts: [[path, key]] };
+}
+
 // A body passed through to Sage: the action's payload when it has one, else the action itself.
 const sageBody = (action) => (isObject(action.payload) ? "payload." : "");
 
@@ -294,24 +319,28 @@ export const SENT_AMOUNT = Object.freeze({
   "stripe.chargeOnFile": (a) => units(a, "amount", ["currency"], { stripe: true, pays: true }),
   // Stripe bills the price it holds under priceId, each period: no figure is sent.
   "stripe.createSubscription": (a) => ({ held: "priceId", value: a.priceId ?? null, read: [] }),
-  // A draft invoice item: the payload's own amount, already in minor units.
+  // A draft invoice item: the payload's own amount, already in minor units; one of 0 bills nothing and is refused. The
+  // executor has no check of its own: it sends what this reads (review 32).
   "stripe.addInvoiceItem": (a) => {
     const value = at(a, "payload.amount"), read = ["payload.amount"];
     if (!written(value)) return { none: true, read };
     if (!/^\d+$/.test(textOf(value))) return { unreadable: true, value, read };
     const currency = currencyAt(a, ["payload.currency", "currency"], value, read, { stripe: true });
     if (currency.stop) return currency.stop;
-    return { minor: BigInt(textOf(value)).toString(), decimals: currency.decimals, currency: currency.code, read };
+    const minor = BigInt(textOf(value)).toString();
+    if (STRIPE_WHOLE.has(currency.code.toLowerCase()) && !minor.endsWith("00")) return { unreadable: true, value, read };
+    if (minor === "0") return { unreadable: true, zero: true, value, read };
+    return { minor, decimals: currency.decimals, currency: currency.code, read };
   },
   // Shopify refunds the transaction's amount in units, in the currency the action names.
   "shopify.refundOrder": (a) => units(a, "amount", ["currency"], { pays: true }),
   // HubSpot records the deal's amount in units, with the currency the executor sends as deal_currency_code.
-  "hubspot.createDeal": (a) => units(a, "amount", ["currency"]),
+  "hubspot.createDeal": (a) => { const read = units(a, "amount", ["currency"]); return read.none ? { ...read, optional: true } : read; },
   // QuickBooks: a payload passed through as written, else the document the executor builds from the action. The
   // lines of a payment say which bills or invoices it settles: when they add up to its total, they agree with it.
-  "qbo.payBill": (a) => ({ ...units(a, "payload.TotalAmt", ["payload.CurrencyRef.value", "currency"], { pays: true }), parts: [["payload.Line", "Amount"]] }),
+  "qbo.payBill": (a) => withParts(a, units(a, "payload.TotalAmt", ["payload.CurrencyRef.value", "currency"], { pays: true }), "payload.Line", "Amount"),
   "qbo.recordPayment": (a) => (isObject(a.payload)
-    ? { ...units(a, "payload.TotalAmt", ["payload.CurrencyRef.value", "currency"], { pays: true }), parts: [["payload.Line", "Amount"]] }
+    ? withParts(a, units(a, "payload.TotalAmt", ["payload.CurrencyRef.value", "currency"], { pays: true }), "payload.Line", "Amount")
     : units(a, "amount", ["currency"], { pays: true })),
   "qbo.createInvoice": (a) => (isObject(a.payload)
     ? lines(a, "payload.Line", ["payload.CurrencyRef.value", "currency"], null, { document: quickBooksDocument(a.payload.TxnTaxDetail) })
@@ -321,15 +350,17 @@ export const SENT_AMOUNT = Object.freeze({
   // be its lines'.
   "sage.recordPayment": (a) => {
     const root = sageBody(a), wrapped = isObject(at(a, `${root}contact_payment`));
+    if (!wrapped && written(at(a, `${root}contact_payment`))) return { unreadable: true, value: at(a, `${root}contact_payment`), read: [`${root}contact_payment`] };
     const base = wrapped ? `${root}contact_payment.` : root;
     const read = units(a, `${base}total_amount`, [`${base}currency_id`, `${base}currency.id`, "currency"], { pays: true });
     const allocations = at(a, `${base}allocated_artefacts`);
     const discounted = [at(a, `${base}discount`), ...(Array.isArray(allocations) ? allocations.map((item) => (isObject(item) ? item.discount : null)) : [])]
       .some((value) => written(value) && !/^0+(?:\.0+)?$/.test(textOf(value)));
-    return discounted && read.minor != null ? { unreadable: true, value: at(a, `${base}total_amount`), read: read.read } : { ...read, parts: [[`${base}allocated_artefacts`, "amount"]] };
+    return discounted && read.minor != null ? { unreadable: true, value: at(a, `${base}total_amount`), read: read.read } : withParts(a, read, `${base}allocated_artefacts`, "amount");
   },
   "sage.createInvoice": (a) => {
     const root = sageBody(a), wrapped = isObject(at(a, `${root}sales_invoice`));
+    if (!wrapped && written(at(a, `${root}sales_invoice`))) return { unreadable: true, value: at(a, `${root}sales_invoice`), read: [`${root}sales_invoice`] };
     const base = wrapped ? `${root}sales_invoice.` : root;
     const read = lines(a, `${base}invoice_lines`, [`${base}currency_id`, `${base}currency.id`, "currency"], sageLine);
     const stated = at(a, `${base}total_discount_amount`), list = at(a, `${base}invoice_lines`);
@@ -354,8 +385,16 @@ export const SENT_AMOUNT = Object.freeze({
   },
 });
 
-/** What an action's executor sends as its amount (above); null when its executor declares no reader. */
-export const sentAmount = (type, action = {}) => (Object.hasOwn(SENT_AMOUNT, type) ? SENT_AMOUNT[type](action || {}) : null);
+/**
+ * What an action's executor sends as its amount (above); null when its executor declares no reader. A payload that is
+ * no plain object (text, a list, a number) is no document an executor can send: unreadable (review 32).
+ */
+export function sentAmount(type, action = {}) {
+  if (!Object.hasOwn(SENT_AMOUNT, type)) return null;
+  const a = action || {};
+  if (written(a.payload) && !isObject(a.payload)) return { unreadable: true, value: a.payload, read: ["payload"] };
+  return SENT_AMOUNT[type](a);
+}
 
 /** A reader's answer that is a figure it can send: in a currency, readable, and not of 0 where it pays. */
 export const readable = (sent) => !!sent && sent.minor != null;
@@ -391,14 +430,19 @@ export function amountsBeside(type, action = {}, sent = sentAmount(type, action)
   if (!readable(sent)) return [];
   const target = sent.decimals == null ? null : { n: BigInt(sent.minor), scale: sent.decimals };
   const out = [], seen = new Set(), shared = new Set();
+  // The parts of a payment share it out: together they must make it, each in the currency's decimals. Parts that make
+  // another figure all disagree with it, even when each says the total ([400, 400] under 400: review 32).
   for (const [path, key] of sent.parts || []) {
     const list = at(action, path);
-    if (!target || !Array.isArray(list) || !list.length) continue;
-    const figures = list.map((line) => (isObject(line) && written(line[key]) ? fraction(textOf(line[key])) : null));
-    if (figures.some((f) => !f)) continue;
-    const scale = Math.max(...figures.map((f) => f.scale));
-    const sum = { n: figures.reduce((total, f) => total + f.n * 10n ** BigInt(scale - f.scale), 0n), scale };
-    if (same(sum, target)) list.forEach((_, index) => shared.add(`${path}.${index}.${key}`));
+    if (!target || !Array.isArray(list)) continue;
+    const parts = list.map((line, index) => [`${path}.${index}.${key}`, isObject(line) ? line[key] : undefined]).filter(([, value]) => written(value));
+    if (!parts.length) continue;
+    const minors = parts.map(([, value]) => scaled(textOf(value), sent.decimals));
+    const makes = minors.every((m) => m != null) && minors.reduce((total, m) => total + BigInt(m), 0n) === BigInt(sent.minor);
+    for (const [here, value] of parts) {
+      shared.add(here);
+      if (!makes) { const figure = fraction(textOf(value)); out.push({ path: here, value, units: figure ? unitsOf(figure) : null }); }
+    }
   }
   const consumed = (path) => shared.has(path) || sent.read.some((read) => path === read || path.startsWith(`${read}.`));
   const walk = (value, path, parent, depth) => {
@@ -425,4 +469,143 @@ function unitsOf({ n, scale }) {
   if (!scale) return n.toString();
   const padded = n.toString().padStart(scale + 1, "0");
   return `${padded.slice(0, -scale)}.${padded.slice(-scale)}`.replace(/\.?0+$/, "");
+}
+
+/**
+ * A figure written into a JSON body exactly as its reader read it: a JSON number with every digit, never a JavaScript
+ * number that rounds past 2^53 (review 30). connectorExecutors.jsonBody writes it; JSON.stringify does not.
+ */
+export class Figure { constructor(text) { this.text = String(text); } }
+
+// The keys a provider may read a figure or a currency under, in a document passed through to it.
+const AMOUNT_LIKE = /(?:amount|amt|price|total|cents|tax|amount_?units)$/i;
+const CURRENCY_LIKE = /^(?:currency|currency_?(?:id|code|iso)|currencyref)$/i;
+
+// A copy of a document without any figure or currency the agent wrote in it: the body writer writes back only what the
+// reader read. Nested past any document a provider takes, or met again inside itself, it cannot be read.
+function bare(value, depth = 0, open = new Set()) {
+  if (value == null || typeof value !== "object") return value;
+  if (depth > 12 || open.has(value)) throw new Error("NOT_SENT: the document cannot be read as written.");
+  open.add(value);
+  const out = Array.isArray(value) ? value.map((item) => bare(item, depth + 1, open))
+    : Object.fromEntries(Object.entries(value).filter(([key]) => !AMOUNT_LIKE.test(key) && !CURRENCY_LIKE.test(key)).map(([key, inner]) => [key, bare(inner, depth + 1, open)]));
+  open.delete(value);
+  return out;
+}
+// A figure in the currency's decimals, as the JSON number a provider reads; a plain figure (a quantity, a unit price) as
+// written, trimmed.
+const figureIn = (value, decimals) => {
+  const minor = minorOf(value, decimals);
+  if (minor == null) throw new Error("NOT_SENT: the amount cannot be read as written.");
+  return new Figure(unitsText({ minor, decimals }));
+};
+const plainFigure = (value) => new Figure(textOf(value));
+
+// A QuickBooks sale line as its reader read it: its amount, and the unit price and quantity that make it.
+function quickBooksSale(line, out, decimals) {
+  out.Amount = figureIn(line.Amount, decimals);
+  const detail = isObject(line.SalesItemLineDetail) ? line.SalesItemLineDetail : null;
+  if (detail && written(detail.UnitPrice)) {
+    out.SalesItemLineDetail.UnitPrice = plainFigure(detail.UnitPrice);
+    out.SalesItemLineDetail.Qty = plainFigure(detail.Qty ?? 1);
+  }
+}
+// A Sage document's place in the action, as its reader finds it: the payload or the action, wrapped under `key` or not.
+function sageDocumentOf(a, key) {
+  const source = isObject(a.payload) ? a.payload : a;
+  const body = bare(source), wrapped = isObject(source[key]);
+  return { body, from: wrapped ? source[key] : source, to: wrapped ? body[key] : body };
+}
+
+const BODIES = Object.freeze({
+  "stripe.addInvoiceItem": (a, sent) => ({ ...bare(a.payload), amount: sent.minor, currency: sent.currency.toLowerCase() }),
+  "qbo.payBill": (a, sent) => quickBooksPayment(a, sent),
+  "qbo.recordPayment": (a, sent) => quickBooksPayment(a, sent),
+  "qbo.createInvoice": (a, sent) => {
+    const body = bare(a.payload), d = sent.decimals;
+    body.CurrencyRef = { value: sent.currency };
+    a.payload.Line.forEach((line, index) => {
+      const out = body.Line[index];
+      if (line.DetailType === "SalesItemLineDetail") quickBooksSale(line, out, d);
+      else if (line.DetailType === "GroupLineDetail") line.GroupLineDetail.Line.forEach((part, at) => quickBooksSale(part, out.GroupLineDetail.Line[at], d));
+      else if (line.DetailType === "DiscountLineDetail") out.Amount = figureIn(line.Amount, d);
+      // A subtotal or a description counts nothing: QuickBooks computes its amount, which is not sent.
+    });
+    if (isObject(a.payload.TxnTaxDetail) && written(a.payload.TxnTaxDetail.TotalTax)) body.TxnTaxDetail.TotalTax = figureIn(a.payload.TxnTaxDetail.TotalTax, d);
+    return body;
+  },
+  "sage.recordPayment": (a, sent) => {
+    const { body, from, to } = sageDocumentOf(a, "contact_payment");
+    to.total_amount = new Figure(unitsText(sent));
+    to.currency_id = sent.currency;
+    if (Array.isArray(from.allocated_artefacts)) from.allocated_artefacts.forEach((item, index) => {
+      if (isObject(item) && written(item.amount)) to.allocated_artefacts[index].amount = figureIn(item.amount, sent.decimals);
+    });
+    return body;
+  },
+  "sage.createInvoice": (a, sent) => {
+    const { body, from, to } = sageDocumentOf(a, "sales_invoice"), d = sent.decimals;
+    to.currency_id = sent.currency;
+    from.invoice_lines.forEach((line, index) => {
+      const out = to.invoice_lines[index];
+      out.quantity = plainFigure(line.quantity ?? 1);
+      out.unit_price = plainFigure(line.unit_price);
+      for (const key of ["discount_amount", "tax_amount", "net_amount", "total_amount"]) if (written(line[key])) out[key] = figureIn(line[key], d);
+      // The discount the reader read is its amount: a percentage beside it is not sent.
+      if (written(line.discount_amount)) delete out.discount_percentage;
+    });
+    if (written(from.total_discount_amount)) to.total_discount_amount = figureIn(from.total_discount_amount, d);
+    return body;
+  },
+  // Qonto takes its figures as text: each item's quantity, unit price and VAT rate as the reader read them, in the
+  // invoice's currency (a rate or a quantity it did not state is sent as the 0 and the 1 it counted).
+  "qonto.createInvoice": (a, sent) => {
+    const body = bare(a.payload);
+    body.currency = sent.currency;
+    a.payload.items.forEach((item, index) => {
+      const out = body.items[index];
+      out.quantity = textOf(item.quantity ?? 1);
+      out.unit_price = { value: textOf(isObject(item.unit_price) ? item.unit_price.value : item.unit_price), currency: sent.currency };
+      out.vat_rate = written(item.vat_rate) ? textOf(item.vat_rate) : "0";
+      if (item.discount != null) out.discount = { ...out.discount, type: item.discount.type, value: textOf(item.discount.value) };
+    });
+    return body;
+  },
+});
+function quickBooksPayment(a, sent) {
+  const body = bare(a.payload);
+  body.TotalAmt = new Figure(unitsText(sent));
+  body.CurrencyRef = { value: sent.currency };
+  if (Array.isArray(a.payload.Line)) a.payload.Line.forEach((line, index) => {
+    if (isObject(line) && written(line.Amount)) body.Line[index].Amount = figureIn(line.Amount, sent.decimals);
+  });
+  return body;
+}
+
+/**
+ * A document an executor that moves no money passes through, without any figure the agent wrote under an amount-like
+ * key (a total, a tax, an amount, a price): a call that moves no money carries none (review 32). What is not a figure
+ * there (Stripe's automatic_tax settings, an object) is kept.
+ */
+export function withoutAmounts(value, depth = 0, open = new Set()) {
+  if (value == null || typeof value !== "object") return value;
+  if (depth > 12 || open.has(value)) throw new Error("NOT_SENT: the document cannot be read as written.");
+  open.add(value);
+  const figure = (inner) => typeof inner === "number" || typeof inner === "string";
+  const out = Array.isArray(value) ? value.map((item) => withoutAmounts(item, depth + 1, open))
+    : Object.fromEntries(Object.entries(value).filter(([key, inner]) => !(AMOUNT_LIKE.test(key) && figure(inner))).map(([key, inner]) => [key, withoutAmounts(inner, depth + 1, open)]));
+  open.delete(value);
+  return out;
+}
+
+/**
+ * The document an executor that passes the agent's payload through sends (review 32): normalised, never passed
+ * through. Every figure and currency the agent wrote in it is taken out, and the reader's are written back in the
+ * provider's own form: the trimmed ISO code it reads (lowercase for Stripe), a JSON number with every digit
+ * (QuickBooks, Sage; write it with connectorExecutors.jsonBody), text (Qonto), minor units (Stripe). Throws, before
+ * anything leaves, for an action whose amount cannot be sent (`sendable`).
+ */
+export function sentBody(type, action, sent = sendable(type, action)) {
+  if (!Object.hasOwn(BODIES, type)) throw new Error(`NOT_SENT: ${type} passes no document through.`);
+  return BODIES[type](action, sent);
 }

@@ -145,6 +145,18 @@ assert.deepEqual([undone.autonomy.find((k) => k.kind === "client").enabled, kind
 assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action IN ('intake.autonomy','intake.undo')").get(id).n, 2);
 // A confirmed record is not an automatic filing: it cannot be undone from here.
 assert.throws(() => intake.undoAction(id, { actionId: waiting.actions[0].id, confirmed: true }), /Only an automatic filing/);
+// Review 32, item 10: the undone proposal set aside, then brought back, is back as it stood: undone. The owner's undo
+// still breaks the streak, so filing that kind without asking is not offered again on the strength of older decisions.
+{
+  const undoneRow = () => db.prepare("SELECT status, decision, decided_at, undone_at FROM company_intake_actions WHERE id=?").get(golf.actions[0].id);
+  const before = undoneRow();
+  let row = intake.readSource(id, { id: golf.id }).actions[0];
+  intake.review(id, { actionId: row.id, revision: row.revision, decision: "dismiss" });
+  row = intake.readSource(id, { id: golf.id }).actions[0];
+  intake.restoreDismissed(id, { actionId: row.id, revision: row.revision });
+  assert.deepEqual(undoneRow(), { ...before, status: "review" });
+  assert.equal(kindOf("client").streak, 0);
+}
 
 // ── Work orders: earned the same way, from routed mail only, and taken back whole ──
 const [route] = automation.saveMailRoute(id, { conditions: { senderDomain: "acme.example" }, outcome: { action: "import", documentType: "request" } });

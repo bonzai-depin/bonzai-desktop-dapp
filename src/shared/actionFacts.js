@@ -355,6 +355,8 @@ export function missingFacts(action = {}, extra = {}) {
     : paths.some((path) => fieldOf(action, path) != null));
   const missing = row.needs.filter(([label, ...paths]) => !has(label, paths)).map(([label]) => label);
   if (row.money && !sent) missing.push("amountReader");
+  // A money action whose executor reads no figure, where it reads one, sends nothing: it cannot be allowed (review 32).
+  if (sent?.none && !sent.optional) missing.push("amount");
   if (sent?.noCurrency) missing.push("currency");
   if (sent?.currencies) missing.push("currencies");
   if (sent?.zero) missing.push("amountZero");
@@ -372,7 +374,18 @@ export function missingFacts(action = {}, extra = {}) {
  */
 export function withLedgerCurrency(action, ledger) {
   const row = factsOf(action?.type), code = String(ledger || "").trim().toUpperCase();
-  if (!row.ledger || row.ownCurrency || !/^[A-Z]{3}$/.test(code) || !sentAmount(action.type, action)?.noCurrency) return false;
+  const fills = !!row.ledger && !row.ownCurrency && /^[A-Z]{3}$/.test(code);
+  // Only this gate marks a currency as the ledger's, together with the currency it fills (review 32): a mark the
+  // agent wrote, or one that no longer says the truth (another currency, or one the action names elsewhere), is
+  // taken out. A mark this gate wrote before is kept as it is.
+  if (action && Object.hasOwn(action, "currencyFrom")) {
+    const without = { ...action };
+    delete without.currencyFrom;
+    delete without.currency;
+    const genuine = fills && action.currencyFrom === "ledger" && String(action.currency ?? "").trim().toUpperCase() === code && !!sentAmount(action.type, without)?.noCurrency;
+    if (!genuine) delete action.currencyFrom;
+  }
+  if (!fills || !sentAmount(action.type, action)?.noCurrency) return false;
   action.currency = code;
   action.currencyFrom = "ledger";
   return !sentAmount(action.type, action)?.noCurrency;

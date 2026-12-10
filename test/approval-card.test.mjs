@@ -475,17 +475,14 @@ test("the brief's text, report and line buttons explain themselves, and sections
 // carries, read here from the request as the provider reads it. A figure that cannot be read, or another amount in the
 // action that says something else, sends nothing.
 // Review 30: the figure is headlined and sent in the currency its reader read, which every body carries; documents are
-// totalled as their provider totals them. The test walks the registry itself: every executor declares whether it moves
-// money, and one that declares nothing, or moves money with no reader, fails here and never runs (a PayPal payout, the
-// fixture, shows both).
-test("every executor that sends an amount sends the very figure, in the very currency, its card headlines; one that does not say whether it moves money fails", async () => {
+// totalled as their provider totals them.
+// The registry walk, the property test over generated payloads and the sentinel sweep of every amount-like key are in
+// test/money-bodies.test.mjs (review 32).
+test("every executor that sends an amount sends the very figure, in the very currency, its card headlines", async () => {
   const { readFileSync } = await import("node:fs");
-  const { executeConnectorAction, SUPPORTED_CONNECTOR_ACTIONS, CONNECTOR_EXECUTORS, movesOf, connectorKindOf } = await import("../src/services/company/connectorExecutors.js");
-  const { FINANCE_ACTIONS } = await import("../src/services/company/finance/actions.js");
-  const { SENT_AMOUNT, sentAmount } = await import("../src/shared/sentAmounts.js");
-  const { ACTION_FACTS } = await import("../src/shared/actionFacts.js");
+  const { executeConnectorAction, SUPPORTED_CONNECTOR_ACTIONS, connectorKindOf } = await import("../src/services/company/connectorExecutors.js");
+  const { sentAmount } = await import("../src/shared/sentAmounts.js");
   const { amountValue } = await import("../src/services/company/approvalArguments.js");
-  const { PAYPAL_VARIANTS, PAYOUT_ACTION } = await import("./fixtures/company/paypal-payout.mjs");
   // One connector account per kind the registry's executors go through, read from the executors module itself.
   const kinds = [...new Set([...SUPPORTED_CONNECTOR_ACTIONS].map(connectorKindOf).filter(Boolean))];
   const rows = kinds.map((kind) => ({ id: `c-${kind}`, kind, status: "active", accountIdentifier: kind === "shopify" ? "shop.example.test" : "realm-1" }));
@@ -508,10 +505,6 @@ test("every executor that sends an amount sends the very figure, in the very cur
     if (typeof spec.body !== "string") return null;
     try { return JSON.parse(spec.body); } catch { return Object.fromEntries(new URLSearchParams(spec.body)); }
   };
-  // The amount-like keys a provider reads a figure under, wherever they lie in a body.
-  const AMOUNT_IN_BODY = /^(?:amount|total|totalamt|total_amount|unit_amount|unit_price|amountcents|amount_cents)$/i;
-  const carriesAmount = (value, depth = 0) => value && typeof value === "object" && depth < 8
-    && Object.entries(value).some(([key, inner]) => (AMOUNT_IN_BODY.test(key) && inner != null && inner !== "") || carriesAmount(inner, depth + 1));
   // Exact decimals, computed here on their own: a figure in units as minor units of the currency (d decimals).
   const minor = (text, d) => { const [w, f = ""] = String(text).split("."); return BigInt(w) * 10n ** BigInt(d) + BigInt((f + "0".repeat(d)).slice(0, d) || "0"); };
   const frac = (text) => { const [w, f = ""] = String(text).split("."); return { n: BigInt(w + f), s: f.length }; };
@@ -573,12 +566,11 @@ test("every executor that sends an amount sends the very figure, in the very cur
     { type: "qonto.createInvoice", payload: { client_id: "c1", issue_date: "2026-12-10", due_date: "2027-01-10", currency: "EUR", payment_methods: { iban: "FR7630006000011234567890189" }, items: [{ title: "Visite", quantity: "2", unit_price: { value: "45.50", currency: "EUR" }, vat_rate: "0.2" }, { title: "Remise", quantity: "1", unit_price: { value: "100" }, vat_rate: "0.055", discount: { type: "percentage", value: "0.1" } }] } },
   ];
   try {
-    const covered = new Set();
     for (const action of SAMPLES) {
       const { requests, error } = await run(action);
       assert.equal(error, null, `${action.type} runs: ${error?.message}`);
-      const sent = requests.map(bodyOf).filter(carriesAmount);
-      assert.equal(sent.length, 1, `${action.type} sends one amount`);
+      const sent = requests.map(bodyOf);
+      assert.equal(sent.length, 1, `${action.type} sends one request`);
       const read = sentAmount(action.type, action);
       assert.equal(String(SENT_IN_BODY[action.type](sent[0], read.decimals)), read.minor, `${action.type}: the request carries the reader's figure`);
       // The body carries the currency the figure was read in (none leaves without it).
@@ -594,47 +586,7 @@ test("every executor that sends an amount sends the very figure, in the very cur
         assert.deepEqual([refused.requests.length, /disagree/.test(refused.error?.message)], [0, true], `${action.type}: disagreeing amounts send nothing`);
         assert.ok(approvalCard(wrong).missing.includes("amounts"), `${action.type}: and the card says so`);
       }
-      covered.add(action.type);
     }
-    // The registry, walked: every action an executor carries out declares whether it moves money; each money mover has
-    // a reader and a sample above; and one whose request carries an amount says it moves money. `send` runs one.
-    const problemsOf = async (executors, readers, send) => {
-      const problems = [];
-      for (const [type, moves] of executors) {
-        if (moves !== "money" && moves !== "none") { problems.push(`${type} does not declare whether it moves money`); continue; }
-        if (moves === "money" && !Object.hasOwn(readers, type)) problems.push(`${type} moves money and declares no reader of the amount it sends`);
-        if (moves === "money" && Object.hasOwn(readers, type) && !covered.has(type) && type !== "stripe.createSubscription") problems.push(`${type} has a reader, and no sample above checks its request`);
-        const requests = send ? await send(type) : [];
-        if (moves === "none" && requests.map(bodyOf).some(carriesAmount)) problems.push(`${type} sends an amount and says it moves none`);
-      }
-      return problems;
-    };
-    const fill = (type) => {
-      const required = FINANCE_ACTIONS[type]?.required || [];
-      const payload = Object.fromEntries(required.map((key) => [key, key === "items" || key === "send_to" ? ["x@example.test"] : key === "amount" ? 900 : key === "currency" ? "eur" : "x"]));
-      return { type, id: "x1", chargeId: "ch_1", customerId: "cus_1", priceId: "price_1", subscriptionId: "sub_1", invoiceId: "1", orderId: "1", transactionId: "t1", productId: "1", dealId: "1", contactId: "1",
-        to: "+33100000000", from: "+33200000000", body: "Bonjour", text: "Bonjour", channel: "#ops", userId: "U1", subject: "Devis", html: "Bonjour", email: "client@example.test", name: "Client", title: "Note",
-        start: "2026-12-14T09:00:00Z", end: "2026-12-14T10:00:00Z", eventId: "e1", query: "fournisseur", amount: "90.00", currency: "EUR", payload, ...(type === "sage.createContact" ? { payload: { contact: { name: "Client" } } } : {}) };
-    };
-    const registry = [...SUPPORTED_CONNECTOR_ACTIONS].map((type) => [type, movesOf(type)]);
-    assert.ok(registry.length > 200 && Object.keys(CONNECTOR_EXECUTORS).every((type) => SUPPORTED_CONNECTOR_ACTIONS.has(type)) && Object.keys(FINANCE_ACTIONS).every((type) => SUPPORTED_CONNECTOR_ACTIONS.has(type)), "the registry holds every executor");
-    const sendThrough = async (type) => (connectorKindOf(type) ? (await run(fill(type))).requests : []);
-    assert.deepEqual(await problemsOf(registry, SENT_AMOUNT, sendThrough), []);
-    // A new executor is judged the same way: a PayPal payout that says nothing, or moves money with no reader, or says it
-    // moves none while its body pays, fails; the runtime refuses the undeclared one before anything leaves.
-    const recorded = (executors) => async (type) => { const requests = []; await executors[type].run({ params: PAYOUT_ACTION, call: async (spec) => { requests.push(spec); return {}; } }); return requests; };
-    for (const [variant, expected] of [
-      ["undeclared", ["paypal.sendPayout does not declare whether it moves money"]],
-      ["noReader", ["paypal.sendPayout moves money and declares no reader of the amount it sends"]],
-      ["saysNone", ["paypal.sendPayout sends an amount and says it moves none"]],
-    ]) {
-      const executors = PAYPAL_VARIANTS[variant];
-      assert.deepEqual(await problemsOf(Object.entries(executors).map(([type, e]) => [type, e.moves]), SENT_AMOUNT, recorded(executors)), expected, variant);
-    }
-    const payout = await run(PAYOUT_ACTION);
-    assert.deepEqual([payout.requests.length, /NOT_SENT: paypal\.sendPayout does not declare whether it moves money/.test(payout.error?.message), payout.error?.beforeDispatch], [0, true, true]);
-    // A money-moving action type, wherever it runs, declares the reader its card and main read.
-    for (const [type, facts] of Object.entries(ACTION_FACTS)) if (facts.money) assert.ok(Object.hasOwn(SENT_AMOUNT, type), `${type} moves money: it needs a reader`);
     // An agent's withdrawal is sent the balance its reader reads (the dispatcher's own case), checked against the market.
     const dispatcher = readFileSync(new URL("../src/services/company/dispatcher.js", import.meta.url), "utf8");
     assert.match(dispatcher, /expectedUnits: sendable\(action\.type, action\)\.minor/);
