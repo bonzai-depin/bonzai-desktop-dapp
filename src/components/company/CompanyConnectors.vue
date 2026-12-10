@@ -757,7 +757,7 @@ export default {
   border-color: var(--bz-accent);
 }
 .conn-input::placeholder {
-  color: var(--bz-fg-faint);
+  color: var(--bz-fg-low);
 }
 
 @media (max-width: 900px) {
