@@ -555,7 +555,7 @@ class PinnedReadiness:
         self.models = Path(folder.name)
         self.scope = module_scope()
         names = ("repo_local_dir", "_repo_completeness", "_has_any_weights", "_tokenizer_ok", "_nonzero",
-                 "_is_valid_safetensors", "_is_valid_gguf", "_verified_marker", "_verified_marker_path",
+                 "_is_valid_safetensors", "_is_valid_gguf", "_weights_header_ok", "_verified_marker", "_verified_marker_path",
                  "_listed_bytes")
         body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names]
         self.scope.update(MODEL_DIR=self.models, Path=Path, json=json, _safetensors_open=None,
@@ -621,8 +621,11 @@ class PinnedReadiness:
     def test_a_shard_cut_short_is_not_ready(self):
         # Its header names more bytes than it holds: the loader would fail, so it is downloaded again.
         from safetensors import safe_open
+        # Every header is read now, whatever the size: the other weights read, as a whole download's do.
+        for name, (size, _) in self.pinned.items():
+            if name.endswith(".safetensors"):
+                self.weights(self.root / name, size)
         shard = self.root / self.shards[-1]
-        self.weights(shard, self.pinned[self.shards[-1]][0])
         with open(shard, "r+b") as handle:
             handle.truncate(shard.stat().st_size - 1)
         self.scope["_safetensors_open"] = safe_open

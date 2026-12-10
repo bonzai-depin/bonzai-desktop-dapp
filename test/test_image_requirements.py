@@ -17,7 +17,7 @@ class ImageRequirementsTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.env = dict(Path=Path, Dict=Dict, Any=Any, Optional=Optional, json=json,
                         _safetensors_open=None, repo_local_dir=lambda _: self.root)
-        names = {'_nonzero', '_is_valid_safetensors', '_is_valid_gguf',
+        names = {'_nonzero', '_is_valid_safetensors', '_is_valid_gguf', '_weights_header_ok',
                  '_tokenizer_ok', '_has_any_weights', '_repo_completeness', '_verified_marker', '_listed_bytes',
                  '_verified_marker_path'}
         nodes = [n for n in TREE.body if

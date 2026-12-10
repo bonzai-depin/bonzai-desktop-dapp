@@ -2257,6 +2257,16 @@ def _is_valid_gguf(p: Path) -> bool:
         return False
 
 
+def _weights_header_ok(p: Path) -> bool:
+    """A safetensors or GGUF file whose header reads; any other file passes. Reading a header is cheap, so readiness
+    does it for every pinned weights file, whatever its size."""
+    if p.suffix == ".safetensors":
+        return _is_valid_safetensors(p)
+    if p.suffix == ".gguf":
+        return _is_valid_gguf(p)
+    return True
+
+
 def _nonzero(p: Path) -> bool:
     try:
         return p.exists() and p.stat().st_size > 0
@@ -2384,26 +2394,37 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         report["bytes"] = 0
     for name, size in pinned.items():
         path = root / name
+        # A resumed download already holds the bytes of its .part (see _stream_download): only the rest is still to
+        # come, and only the rest must fit in the free space, which those bytes already left.
+        part = path.with_suffix(path.suffix + ".part")
+        rest = max(0, size - (part.stat().st_size if part.is_file() else 0))
         if not path.is_file():
             report["missing"].append(name)
-            # A resumed download already holds the bytes of its .part (see _stream_download): only the rest
-            # is still to come, and only the rest must fit in the free space, which those bytes already left.
-            part = path.with_suffix(path.suffix + ".part")
-            report["bytes"] += max(0, size - (part.stat().st_size if part.is_file() else 0))
+            report["bytes"] += rest
+        elif not _weights_header_ok(path) and path.stat().st_size < size:
+            # Cut short: a header naming more bytes than the file holds. The whole file is downloaded again.
+            report["missing"].append(f"{name} (incomplete)")
+            report["bytes"] += size
+        elif not _weights_header_ok(path):
+            # Weights whose header does not read are damaged, at any other size: downloaded again.
+            report["missing"].append(f"{name} (damaged)")
+            report["bytes"] += rest
         elif path.stat().st_size != size:
-            if not (_is_valid_safetensors(path) if path.suffix == ".safetensors" else path.stat().st_size > size):
-                # Cut short: a header naming more bytes than it holds, or smaller than its only known size.
-                # The whole file is downloaded again.
+            if not (path.suffix == ".safetensors" or path.stat().st_size > size):
+                # Cut short: smaller than its only known size. The whole file is downloaded again.
                 report["missing"].append(f"{name} (incomplete)")
                 report["bytes"] += size
             else:
-                # The owner's copy from another revision: usable as it is, offered as an optional update.
+                # Only a different size is the owner's copy from another revision: usable as it is, offered as an
+                # optional update.
                 report["updates"].append({"name": name, "bytes": size, "reason": "other_revision"})
         else:
             marker = _verified_marker(path, root)
             if marker and marker.get("sha256") != PINNED_REPO_FILES.get(repo_id, {}).get(name, (0, marker.get("sha256")))[1]:
-                # At its pinned size, Verify found other bytes: usable, and the same optional update.
-                report["updates"].append({"name": name, "bytes": size, "reason": "digest_mismatch"})
+                # At its pinned size, from a pinned commit, other bytes than the pin's are damage, never another
+                # upload: the file is missing and downloaded again.
+                report["missing"].append(f"{name} (damaged)")
+                report["bytes"] += rest
     for d in spec.get("extra_dirs", []):
         dp = root / d
         if not dp.exists() or not any(x.is_file() and _nonzero(x) for x in dp.rglob("*")):
@@ -2625,16 +2646,31 @@ def _hub_cache_marker(repo_id: str, filename: str) -> Path:
 
 
 def _record_digest(path: Path, root: Path, sha256: str, revision: Optional[str] = None,
-                   marker: Optional[Path] = None) -> str:
-    """Hashes one file the owner holds and records what it holds: "verified", or "digest_mismatch" for other bytes.
+                   marker: Optional[Path] = None, progress=None) -> str:
+    """Hashes one file the owner holds and records what it holds: "verified", or "damaged" for other bytes at its
+    pinned size. `progress(n)` is told each n bytes read.
 
     Only Verify calls this. The result is kept beside the file until the file changes, so the gigabytes are read once.
     """
+    class Counted:
+        """The file as hashlib.file_digest reads it, counting what it reads."""
+        def __init__(self, stream):
+            self.stream, self.name = stream, stream.name
+
+        def readable(self):
+            return True
+
+        def readinto(self, buffer):
+            count = self.stream.readinto(buffer)
+            if count and progress:
+                progress(count)
+            return count
+
     with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        digest = hashlib.file_digest(Counted(stream), "sha256").hexdigest()
     matched = digest == sha256
     _write_verified_marker(path, root, digest, revision if matched else None, marker)
-    return "verified" if matched else "digest_mismatch"
+    return "verified" if matched else "damaged"
 
 
 def _plan_for(pipeline: str) -> Dict[str, Any]:
@@ -2804,36 +2840,41 @@ def _single_file_status(entry: Dict[str, Any]) -> Dict[str, Any]:
         format_ok = _is_valid_gguf(p)
     # Readiness never hashes a file: its digest is checked when its download completes, and on Verify, and the marker
     # that leaves is read here. A file at its final name whose format reads is the owner's copy. At the pinned size it
-    # is ready. At another size, or verified against another digest, it is the upload of another revision: usable as it
-    # is, and offered as an optional update. Only a missing file, one cut short (still a .part, see _stream_download),
-    # or one whose format does not read counts as missing.
+    # is ready, unless Verify found other bytes there: at a pinned size those are damage, never another upload, and the
+    # file is downloaded again. Only another size is the upload of another revision: usable as it is, and offered as an
+    # optional update. A missing file, one cut short (still a .part, see _stream_download), one whose format does not
+    # read, or a damaged one counts as missing.
     marker = _verified_marker(p, MODEL_DIR, marker_path) if exists and entry.get("sha256") else None
     verified = bool(marker and marker.get("sha256") == entry.get("sha256"))
     # Smaller than every size known for it: cut short. A safetensors file says so itself, in a header that names
     # more bytes than it holds, so only its format check decides.
     known = [size for size in (int(expected_size or 0), *PREVIOUS_SIZES.get(name, ())) if size > 0] if exists else []
     cut_short = bool(exists and format_ok and known and size_on_disk < min(known) and p.suffix != ".safetensors")
-    differs = bool(exists and format_ok and not cut_short and (not size_ok or (marker is not None and not verified)))
+    digest_damaged = bool(exists and format_ok and not cut_short and size_ok and marker is not None and not verified)
+    differs = bool(exists and format_ok and not cut_short and not size_ok)
     # A strict entry is code or weights whose consumer runs its pinned bytes only (the SeedVR2 runtime, the spaCy
     # wheel): another upload is refused there, so it is missing, not another revision.
     refused = bool(differs and entry.get("strict"))
     other_revision = bool(differs and not refused)
-    ok = bool(exists and format_ok and not cut_short and not refused)
+    ok = bool(exists and format_ok and not cut_short and not refused and not digest_damaged)
+    # The owner's file is there and unusable for its bytes: the card says it is damaged and downloads it again.
+    damaged = bool(exists and not ok and not refused)
     reason = None
     if exists and not format_ok:
         reason = "invalid_file_format"
     elif cut_short:
         reason = f"incomplete:{size_on_disk}<{min(known)}"
+    elif digest_damaged:
+        reason = "digest_mismatch"
     elif refused:
-        reason = "digest_mismatch" if size_ok else f"size_mismatch:{size_on_disk}!={expected_size}"
+        reason = f"size_mismatch:{size_on_disk}!={expected_size}"
     elif other_revision:
-        # At its pinned size, Verify found other bytes: usable, and the same optional update.
-        reason = f"other_revision:{size_on_disk}!={expected_size}" if not size_ok else "digest_mismatch"
+        reason = f"other_revision:{size_on_disk}!={expected_size}"
     return {
         "name": name, "url": url, "path": str(p),
         "exists": bool(exists), "ok": bool(ok), "verified": verified,
         "marker": str(marker_path) if marker_path else None,
-        "other_revision": other_revision,
+        "other_revision": other_revision, "damaged": damaged,
         "size_on_disk": size_on_disk, "expected_size": int(expected_size or 0),
         # Still to download: the pinned size less what a resumed download holds, never below nothing.
         "remaining_bytes": 0 if ok else max(0, int(expected_size or 0) - part_bytes),
@@ -3126,12 +3167,19 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
             # Readiness counts it usable, so fetching what is missing keeps it: replacing it is the optional update.
             logger.info(f"[Download] Keeping {rel} from another revision ({dest.stat().st_size} bytes)")
             cached_file_valid = True
-        if cached_file_valid and dest.suffix == ".safetensors":
-            cached_file_valid = _is_valid_safetensors(dest)
+        if cached_file_valid and dest.suffix in (".safetensors", ".gguf"):
+            cached_file_valid = _weights_header_ok(dest)
             if not cached_file_valid:
-                logger.warning(f"[Download] Removing invalid safetensors file: {dest}")
+                logger.warning(f"[Download] Removing weights whose header does not read: {dest}")
                 dest.unlink(missing_ok=True)
                 dest.with_suffix(dest.suffix + ".part").unlink(missing_ok=True)
+        if cached_file_valid and rel in pinned and dest.stat().st_size == pinned[rel][0]:
+            # Verify found other bytes at the pinned size: damage, replaced like a missing file.
+            marker = _verified_marker(dest, base)
+            if marker and marker.get("sha256") != pinned[rel][1]:
+                logger.warning(f"[Download] Replacing damaged {rel}")
+                dest.unlink(missing_ok=True)
+                cached_file_valid = False
         if cached_file_valid:
             if use_bytes:
                 done += (rsz or dest.stat().st_size)
@@ -3661,14 +3709,94 @@ def _optional_updates(repos: List[Dict[str, Any]], files: List[Dict[str, Any]]) 
     return updates
 
 
+# Verify's jobs, one per pipeline, read by the screen for their progress. A job holds no file content.
+VERIFY_JOBS = {}
+_VERIFY_LOCK = threading.Lock()
+
+
+def _verify_items(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """What Verify reads for a plan, in its order: each pinned file the owner holds, with the digest it is checked
+    against. A file at another size than its pin is another revision and is not read; one already damaged for its
+    header or size is reported so without reading it; a missing one is left to Download Required."""
+    items = []
+    for entry in plan.get("single_files", []):
+        if not entry.get("sha256"):
+            continue
+        status = _single_file_status(entry)
+        if not status["exists"]:
+            continue
+        if status["other_revision"] or (status["reason"] or "").startswith("size_mismatch"):
+            items.append({"name": status["name"], "status": "other_revision"})
+        elif status["damaged"] and status["reason"] != "digest_mismatch":
+            items.append({"name": status["name"], "status": "damaged"})
+        else:
+            items.append({"name": status["name"], "path": Path(status["path"]), "root": MODEL_DIR, "sha256": entry["sha256"],
+                          "revision": _url_revision(entry.get("url")), "size": status["size_on_disk"],
+                          "marker": Path(status["marker"]) if status.get("marker") else None})
+    for repo_id in plan.get("repos_to_fetch", []):
+        root = repo_local_dir(repo_id)
+        for rel, (size, sha256) in PINNED_REPO_FILES.get(repo_id, {}).items():
+            path = root / rel
+            if not path.is_file():
+                continue
+            name = f"{repo_id}/{rel}"
+            if path.stat().st_size != size:
+                items.append({"name": name, "status": "other_revision", "repo": repo_id})
+            elif not _weights_header_ok(path):
+                items.append({"name": name, "status": "damaged", "repo": repo_id})
+            else:
+                items.append({"name": name, "path": path, "root": root, "sha256": sha256, "repo": repo_id,
+                              "revision": _hub_revision(repo_id), "size": size, "marker": None})
+    return items
+
+
+def _run_verify(job: Dict[str, Any], items: List[Dict[str, Any]]) -> None:
+    """Checks each item of a Verify job in turn, counting the bytes read into the job as it goes."""
+    def read(count):
+        job["bytes_done"] += count
+
+    try:
+        for item in items:
+            status = item.get("status")
+            if status is None:
+                job["current"] = item["name"]
+                current = _verified_marker(item["path"], item["root"], item["marker"])
+                if current is not None:
+                    status = "verified" if current.get("sha256") == item["sha256"] else "damaged"
+                    read(item["size"])
+                else:
+                    before = job["bytes_done"]
+                    try:
+                        status = _record_digest(item["path"], item["root"], item["sha256"], item["revision"],
+                                                item["marker"], read)
+                    except OSError as error:
+                        logger.warning(f"[Verify] Could not read {item['name']}: {error}")
+                        status = "unreadable"
+                    job["bytes_done"] = before + item["size"]
+            job["files"].append({"name": item["name"], "status": status})
+            if item.get("repo"):
+                _readiness_cache.pop(item["repo"], None)
+    finally:
+        job["ok"] = all(item["status"] == "verified" for item in job["files"]) and len(job["files"]) == len(items)
+        job["bytes_done"] = job["bytes_total"]
+        job["current"] = None
+        job["status"] = "done"
+
+
+def _verify_snapshot(job: Dict[str, Any]) -> Dict[str, Any]:
+    return {**job, "files": list(job["files"])}
+
+
 @app.route("/pipelines/verify", methods=["POST"])
 def pipelines_verify():
     """Checks the pinned files a pipeline's owner holds against their SHA-256, because the owner asked.
 
-    Besides a download's completion, this is the one time gigabytes are hashed. Each result is kept beside its file
-    until the file changes: a copy that matches is marked verified, and one holding other bytes is reported as
-    digest_mismatch, usable as it is and offered as an update. A file whose marker is current is not read again, and a
-    missing one is left to Download Required. Nothing is fetched.
+    Besides a download's completion, this is the one time gigabytes are hashed, so it runs in the background and
+    answers at once with its job: GET /pipelines/verify/<pipeline> reads its progress (bytes read of all) and each
+    file's result. A copy that matches is marked verified; one holding other bytes at its pinned size is damaged, and
+    readiness then counts it missing, to be downloaded again. A file at another size is another revision and is not
+    read. Each result is kept beside its file until the file changes, so a second check reads nothing again. A job
+    already running for the pipeline is answered instead of a second one. Nothing is fetched.
     """
     data = request.get_json(silent=True) or {}
     pipeline = (data.get("pipeline") or "").strip() if isinstance(data.get("pipeline"), str) else ""
@@ -3678,38 +3806,24 @@ def pipelines_verify():
         plan = _cached_plan_for(pipeline)
     except ValueError as e:
         return jsonify(_json_sanitize({"error": str(e)})), 400
-    results = []
+    with _VERIFY_LOCK:
+        job = VERIFY_JOBS.get(pipeline)
+        if job is None or job["status"] != "running":
+            items = _verify_items(plan)
+            job = {"pipeline": pipeline, "status": "running", "ok": None, "files": [], "current": None,
+                   "count": len(items), "bytes_done": 0, "bytes_total": sum(item.get("size") or 0 for item in items)}
+            VERIFY_JOBS[pipeline] = job
+            threading.Thread(target=_run_verify, args=(job, items), name=f"verify:{pipeline}", daemon=True).start()
+        return jsonify(_json_sanitize(_verify_snapshot(job))), 202
 
-    def check(name, path, root, sha256, revision=None, marker=None):
-        current = _verified_marker(path, root, marker)
-        if current is not None:
-            status = "verified" if current.get("sha256") == sha256 else "digest_mismatch"
-        else:
-            try:
-                status = _record_digest(path, root, sha256, revision, marker)
-            except OSError as error:
-                logger.warning(f"[Verify] Could not read {name}: {error}")
-                status = "unreadable"
-        results.append({"name": name, "status": status})
 
-    for entry in plan.get("single_files", []):
-        if not entry.get("sha256"):
-            continue
-        status = _single_file_status(entry)
-        if status["exists"]:
-            marker = Path(status["marker"]) if status.get("marker") else None
-            check(status["name"], Path(status["path"]), MODEL_DIR, entry["sha256"], _url_revision(entry.get("url")), marker)
-    for repo_id in plan.get("repos_to_fetch", []):
-        root = repo_local_dir(repo_id)
-        for rel, (_size, sha256) in PINNED_REPO_FILES.get(repo_id, {}).items():
-            if (root / rel).is_file():
-                check(f"{repo_id}/{rel}", root / rel, root, sha256, _hub_revision(repo_id))
-        _readiness_cache.pop(repo_id, None)
-    return jsonify(_json_sanitize({
-        "ok": all(item["status"] == "verified" for item in results),
-        "pipeline": pipeline,
-        "files": results,
-    })), 200
+@app.route("/pipelines/verify/<path:pipeline>", methods=["GET"])
+def pipelines_verify_status(pipeline):
+    """A Verify job's progress and results, or 404 when none was started for the pipeline."""
+    job = VERIFY_JOBS.get(pipeline)
+    if job is None:
+        return jsonify(_json_sanitize({"error": "No check was started for this pipeline."})), 404
+    return jsonify(_json_sanitize(_verify_snapshot(job))), 200
 
 
 @app.route("/pipelines/prefetch", methods=["POST"])

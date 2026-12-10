@@ -17,6 +17,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import date, datetime
@@ -35,7 +36,7 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_hub_cache_copy", "_hub_cache_marker",
              "_pinned_hub_url", "_hub_revision", "_list_required_remote_files", "_verified_marker",
              "_verified_marker_path", "_write_verified_marker", "_optional_updates", "_record_digest", "_url_revision", "_listed_bytes",
-             "pipelines_verify")
+             "pipelines_verify", "pipelines_verify_status", "_verify_items", "_run_verify", "_verify_snapshot", "_weights_header_ok")
 
 
 def plan_names() -> List[str]:
@@ -76,6 +77,7 @@ class OfflineScope(unittest.TestCase):
                      HAND_LANDMARKER_URL=finger_frame_workflow.HAND_LANDMARKER_URL)
         scope.update(
             app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time, re=re, json=json,
+            threading=threading, _VERIFY_LOCK=threading.Lock(),
             hashlib=hashlib,
             shutil=shutil, download_manager=mock.Mock(pipelines={}, **{"new_or_active.side_effect": AssertionError(
                 "a download that cannot fit was started")}),
@@ -303,8 +305,10 @@ class ReadinessOfflineTest(OfflineScope):
         self.assertTrue(self.status(name)["verified"])
         self.scope["_write_verified_marker"](path, self.models, "0" * 64)
         status = self.status(name)
-        self.assertEqual((status["ok"], status["verified"], status["other_revision"]), (True, False, True),
-                         "verified against another digest: usable, offered as an update")
+        # At its pinned size, from a pinned commit, other bytes are damage, never another upload: downloaded again.
+        self.assertEqual((status["ok"], status["verified"], status["other_revision"], status["damaged"]), (False, False, False, True))
+        self.assertEqual(status["reason"], "digest_mismatch")
+        self.assertEqual(status["remaining_bytes"], self.scope["EXPECTED_SIZES"][name])
         self.assertOffline()
 
     def test_a_repository_file_of_another_size_is_an_update_and_a_missing_one_is_missing(self):
@@ -322,6 +326,23 @@ class ReadinessOfflineTest(OfflineScope):
             report = self.scope["_repo_completeness"](repo)
             self.assertTrue(report["ok"])
             self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100, "reason": "other_revision"}])
+        self.assertOffline()
+
+    def test_a_pinned_weights_file_whose_header_does_not_read_is_damaged_at_any_size(self):
+        # Readiness reads the header of every pinned safetensors and GGUF file: cheap, and it finds damage a size
+        # cannot. A GGUF at its pinned size without its magic is downloaded again.
+        repo = "test/damaged-header"
+        spec = {"file_sizes": {"a.gguf": 100, "b.gguf": 60}}
+        with mock.patch.dict(self.scope["REPO_SPECS"], {repo: spec}):
+            root = self.scope["repo_local_dir"](repo)
+            root.mkdir(parents=True)
+            (root / "a.gguf").write_bytes(b"<htm" + b"x" * 96)
+            (root / "b.gguf").write_bytes(b"GGUF" + b"y" * 76)
+            report = self.scope["_repo_completeness"](repo)
+            self.assertEqual(report["missing"], ["a.gguf (damaged)"])
+            self.assertEqual(report["bytes"], 100)
+            self.assertEqual(report["updates"], [{"name": "b.gguf", "bytes": 60, "reason": "other_revision"}],
+                             "a header that reads at another size is another revision")
         self.assertOffline()
 
     def test_a_folder_holding_every_pinned_file_but_its_tokenizer_needs_the_tokenizers_bytes(self):
@@ -513,10 +534,10 @@ class VideoAdapterTest(OfflineScope):
             self.assertEqual(Path(found["path"]).resolve(), path.resolve())
             self.assertEqual(self.scope["_ltx2_i2v_lora_path"]().resolve(), path.resolve(), "the loader reads that copy")
             self.assertEqual(found["remaining_bytes"], 0, "nothing left to download")
-            # Verify found other bytes: usable, offered as an update, and not read again until the file changes.
+            # Verify found other bytes at its pinned size: damaged, downloaded again into the model directory.
             self.scope["_write_verified_marker"](path, self.models, digest, None, Path(found["marker"]))
             found = status()
-            self.assertEqual((found["ok"], found["other_revision"], found["reason"]), (True, True, "digest_mismatch"))
+            self.assertEqual((found["ok"], found["other_revision"], found["damaged"], found["reason"]), (False, False, True, "digest_mismatch"))
             self.assertTrue(Path(found["marker"]).is_relative_to(self.models), "kept in the model directory")
         with mock.patch.dict(self.scope, {**pin, "LTX2_I2V_LORA_SHA256": digest}):
             found = status()
@@ -559,9 +580,17 @@ class VerifyTest(OfflineScope):
         (self.root / "a.bin").write_bytes(self.repo_file)
 
     def verify(self):
+        """Starts a check and reads it until it is done, as the screen does."""
         response = self.client.post("/pipelines/verify", json={"pipeline": "p"})
-        self.assertEqual(response.status_code, 200)
-        return response.get_json()
+        self.assertEqual(response.status_code, 202)
+        started = response.get_json()
+        self.assertEqual((started["pipeline"], started["count"]), ("p", 2))
+        for _ in range(500):
+            job = self.client.get("/pipelines/verify/p").get_json()
+            if job["status"] == "done":
+                return job
+            time.sleep(0.01)
+        self.fail("the check did not finish")
 
     def test_readiness_never_hashes_and_verify_records_what_each_file_holds(self):
         self.assertTrue(self.scope["_single_file_status"](self.entry)["ok"])
@@ -569,14 +598,17 @@ class VerifyTest(OfflineScope):
         self.assertEqual(self.hashed, [], "readiness hashed a file")
         result = self.verify()
         self.assertEqual(result["files"], [{"name": "model.gguf", "status": "verified"},
-                                           {"name": "test/verify/a.bin", "status": "digest_mismatch"}])
+                                           {"name": "test/verify/a.bin", "status": "damaged"}])
         self.assertFalse(result["ok"])
         self.assertEqual(sorted(self.hashed), ["a.bin", "model.gguf"])
+        # Every byte read is counted, for the screen's progress.
+        self.assertEqual((result["bytes_done"], result["bytes_total"]), (len(self.single) + len(self.repo_file),) * 2)
         # Kept beside each file: readiness reads it, and a second Verify reads nothing again.
         self.assertTrue(self.scope["_single_file_status"](self.entry)["verified"])
         report = self.scope["_repo_completeness"]("test/verify")
-        self.assertTrue(report["ok"], "other bytes at the pinned size are still the owner's, and usable")
-        self.assertEqual(report["updates"], [{"name": "a.bin", "bytes": len(self.repo_file), "reason": "digest_mismatch"}])
+        # Other bytes at the pinned size, from a pinned commit, are damage: missing, and downloaded again whole.
+        self.assertFalse(report["ok"])
+        self.assertEqual((report["missing"], report["updates"], report["bytes"]), (["a.bin (damaged)"], [], len(self.repo_file)))
         self.assertEqual(self.verify()["files"], result["files"])
         self.assertEqual(len(self.hashed), 2, "a file unchanged since was hashed again")
         # Changed since: read again.
@@ -586,9 +618,29 @@ class VerifyTest(OfflineScope):
         self.assertEqual(self.hashed[2:], ["model.gguf"])
         self.assertOffline()
 
+    def test_a_check_already_running_is_answered_instead_of_a_second_one(self):
+        started = []
+        thread = mock.Mock(side_effect=lambda **kwargs: started.append(kwargs) or mock.Mock())
+        with mock.patch.dict(self.scope, {"threading": mock.Mock(Thread=thread)}):
+            first = self.client.post("/pipelines/verify", json={"pipeline": "p"}).get_json()
+            second = self.client.post("/pipelines/verify", json={"pipeline": "p"}).get_json()
+        self.assertEqual(len(started), 1)
+        self.assertEqual((first["status"], second["status"]), ("running", "running"))
+        self.assertEqual(self.client.get("/pipelines/verify/p").get_json()["bytes_total"], len(self.single) + len(self.repo_file))
+        self.assertEqual(self.hashed, [], "nothing is read before the job runs")
+        self.assertOffline()
+
     def test_a_missing_file_is_left_to_download_required(self):
+        self.assertEqual(self.client.get("/pipelines/verify/p").status_code, 404, "no check was started")
         (self.models / "model.gguf").unlink()
-        self.assertEqual([item["name"] for item in self.verify()["files"]], ["test/verify/a.bin"])
+        response = self.client.post("/pipelines/verify", json={"pipeline": "p"})
+        self.assertEqual(response.get_json()["count"], 1)
+        for _ in range(500):
+            job = self.client.get("/pipelines/verify/p").get_json()
+            if job["status"] == "done":
+                break
+            time.sleep(0.01)
+        self.assertEqual([item["name"] for item in job["files"]], ["test/verify/a.bin"])
         self.assertEqual(self.client.post("/pipelines/verify", json={}).status_code, 400)
         self.assertEqual(self.client.post("/pipelines/verify", json={"pipeline": "unknown"}).status_code, 400)
         self.assertOffline()
@@ -601,7 +653,9 @@ class VerifyTest(OfflineScope):
         status = self.scope["_single_file_status"](strict)
         self.assertEqual((status["ok"], status["other_revision"], status["reason"]), (False, False, "digest_mismatch"))
         self.assertEqual(status["remaining_bytes"], len(self.single))
-        self.assertEqual(self.scope["_single_file_status"](self.entry)["other_revision"], True, "a model file is the owner's")
+        # A model file at its pinned size with other bytes is damaged too: never another revision.
+        status = self.scope["_single_file_status"](self.entry)
+        self.assertEqual((status["ok"], status["other_revision"], status["damaged"]), (False, False, True))
         plan = self.scope["_plan_for"]("video_enhance")
         self.assertTrue(plan["single_files"])
         self.assertTrue(all(entry.get("strict") for entry in plan["single_files"]))

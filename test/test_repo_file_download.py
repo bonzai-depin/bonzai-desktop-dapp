@@ -22,7 +22,8 @@ TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
 REPOS = ("SDXL_BASE_REPO", "SDXL_REFINER_REPO", "Z_REPO", "LTX2_REPO", "WAN_REPO")
 MAPS = ("SDXL_BASE_PINNED_FILES", "SDXL_REFINER_PINNED_FILES", "Z_PINNED_FILES", "LTX2_PINNED_FILES",
         "WAN_PINNED_FILES", "LISTED_REPO_FILES", "PINNED_REPO_FILES", "HUB_REVISIONS", "VERIFIED_DIR")
-HELPERS = ("_download_repo_files", "_hub_revision", "_write_verified_marker", "_verified_marker_path", "_verified_marker")
+HELPERS = ("_download_repo_files", "_hub_revision", "_write_verified_marker", "_verified_marker_path", "_verified_marker",
+           "_weights_header_ok")
 
 
 class RepoFileDownloadTest(unittest.TestCase):
@@ -149,6 +150,26 @@ class RepoFileDownloadTest(unittest.TestCase):
         self.assertEqual(fetched, [root / "model_index.json"])
         self.assertEqual((root / path).stat().st_size, size - 4096)
         verify.assert_not_called()
+
+    def test_a_damaged_file_at_its_pinned_size_is_downloaded_again(self):
+        # Verify found other bytes at the pinned size: damage, never another revision. The download replaces it
+        # instead of keeping it for its size, and checks the new bytes.
+        repo_id = self.env["SDXL_REFINER_REPO"]
+        (path, (size, sha256)), = self.env["SDXL_REFINER_PINNED_FILES"].items()
+        root = self.env["repo_local_dir"](repo_id)
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        with open(root / path, "wb") as stream:
+            stream.truncate(size)
+        self.env["_write_verified_marker"](root / path, root, "0" * 64)
+        verify = mock.Mock()
+        self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify)
+        fetched = [call.args[1] for call in self.env["_stream_download"].call_args_list]
+        self.assertEqual(fetched, [root / path])
+        verify.assert_called_once_with(root / path, sha256)
+        self.assertEqual(self.env["_verified_marker"](root / path, root)["sha256"], sha256)
+        # A file at its pinned size whose marker agrees is kept, unread.
+        self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify)
+        self.assertEqual(self.env["_stream_download"].call_count, 0)
 
 
 if __name__ == "__main__":
