@@ -20,6 +20,34 @@ export const INKLING2_RUNTIME = Object.freeze({
   reasoningEffort: true,
 });
 
+// Qwen4 35B-A3B runtime profile (unsloth/Qwen4-35B-A3B-GGUF), keyed by filename.
+// - The Engram n-gram table (per_layer_token_embd, the second shard) stays on
+//   the CPU side, memory-mapped and read on demand: about 11.5 GB never enters
+//   memory, so the Q4_K_XL weights fit a 32 GB Mac.
+// - MTP draft heads are built in: draft-mtp with two draft tokens, the
+//   publisher's recommended depth (three and four were slower).
+// - Sampling is the publisher's thinking-mode recommendation.
+export function isQwen4(filename) {
+  return /^qwen4-35b-a3b-/i.test(filename || '');
+}
+export const QWEN4_RUNTIME = Object.freeze({
+  parameters: 35e9,
+  activeParameters: 3e9,
+  isMoE: true,
+  sampling: Object.freeze({ temperature: 1, topP: 0.95, topK: 20, minP: 0 }),
+  loadMode: 'mmap',
+  lazyMode: 'on',
+  overrideTensor: 'per_layer_token_embd=CPU',
+  // Only the first part (the weights) counts toward memory; the second is the Engram.
+  residentParts: 1,
+  specType: 'draft-mtp',
+  specDraftNMax: 2,
+  mtp: true,
+  draftModel: null,
+  isMultimodal: false,
+  mmproj: null,
+});
+
 const GiB = 1024 ** 3;
 // Qwen3.8-27B: 64 layers, one full-attention layer per four blocks,
 // 4 KV heads × 256 dimensions. The recurrent state belongs in the scratch reserve.

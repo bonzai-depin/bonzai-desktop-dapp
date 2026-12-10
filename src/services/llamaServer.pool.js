@@ -2,6 +2,7 @@ import { freshGenerationSeed } from './generationSeed.js';
 import { localInference } from './localInferenceCoordinator.js';
 import { beginPerformanceSample } from './performanceCapture.js';
 import { completionMetrics } from './completionMetrics.js';
+import { isQwen4, QWEN4_RUNTIME } from '../main/modelContext.js';
 /**
  * BonzAI — multi-instance llama-server pool
  *
@@ -261,6 +262,10 @@ async function _spawn(spec, sizeBytes) {
     args.push("--spec-type", "draft-mtp", "--spec-draft-n-max", String(spec.specDraftNMax ?? 2));
   } else if (spec.specType === 'none') {
     args.push('--spec-type', 'none');
+  }
+  // A Qwen4 worker reads its Engram table from disk, as the chat model does.
+  if (isQwen4(path.basename(spec.modelPath))) {
+    args.push("--load-mode", QWEN4_RUNTIME.loadMode, "--lazy-mode", QWEN4_RUNTIME.lazyMode, "-ot", QWEN4_RUNTIME.overrideTensor);
   }
   if (spec.noWarmup) args.push("--no-warmup");
 

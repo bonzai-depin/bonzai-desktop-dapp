@@ -275,6 +275,11 @@ export function buildArgs(spec) {
   // colors when stdio is piped, which is what we want for a subprocess.
 
   if (spec.flashAttention !== false) args.push("-fa", "on");
+  // Qwen4-class models keep a large per-layer table (the Engram) memory-mapped
+  // on the CPU side and read it on demand, so it never has to fit in memory.
+  if (spec.loadMode) args.push("--load-mode", spec.loadMode);
+  if (spec.lazyMode) args.push("--lazy-mode", spec.lazyMode);
+  if (spec.overrideTensor) args.push("-ot", spec.overrideTensor);
   if (spec.kvCacheTypeK) args.push("-ctk", spec.kvCacheTypeK);
   if (spec.kvCacheTypeV) args.push("-ctv", spec.kvCacheTypeV);
   // CRITICAL — always pass -np explicitly. llama-server's auto-pick chose

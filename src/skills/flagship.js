@@ -874,6 +874,35 @@ export const LLM_BASE_MODELS = {
       q8: { repo: "unsloth/Inkling-2-Mini-GGUF", file: "Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file", localFile: "Inkling-2-Mini-UD-Q8_K_XL.gguf", size: 22.87, vram: 27, displayName: "Inkling 2 Mini Q8_K_XL" },
     },
   },
+  qwen4_35b_a3b: {
+    name: "Qwen4 35B A3B",
+    description:
+      "Qwen4 35B-A3B: sparse MoE (35B total, 3B active) with linear and sparse attention, an n-gram Engram read from disk on demand, and built-in MTP heads for faster decoding. Native context: 1M.",
+    parameters: 35e9,
+    activeParameters: 3e9,
+    isMoE: true,
+    context: 1048576,
+    thinking: true,
+    license: "Apache-2.0",
+    licenseUrl: "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    // Two shards: the weights (24.72 GB) and the Engram n-gram table (11.52 GB).
+    // llama-server loads the second shard beside the first and, with the Qwen4
+    // runtime (modelContext.js), reads the table from disk instead of memory.
+    // The MTP head is inside the weights: no separate draft file.
+    tiers: {
+      q4: {
+        repo: "unsloth/Qwen4-35B-A3B-GGUF",
+        file: "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        size: 36.24,
+        vram: 28,
+        shards: 2,
+        specType: "draft-mtp",
+        specDraftNMax: 2,
+        mtp: true,
+        displayName: "Qwen4 35B A3B Q4_K_XL MTP",
+      },
+    },
+  },
   qwen3_8_27b_low: {
     name: "Qwen3.8 27B Turbo Fable LOW MTP",
     description: "DavidAU LOW MTP with a 32K runtime context for lower memory use. Native model context: 262K.",

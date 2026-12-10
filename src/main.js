@@ -39,7 +39,7 @@ import { VISUAL_REVIEW_FORMAT } from './components/gen3d/visualQuality.js';
 import { connectorFetch } from "./main/connectors/http.js";
 import { financeAuthHeaders } from "./main/connectors/financeAuth.js";
 import { assertBraveSearchRequest, braveSearchHeaders, braveValidationRequest } from "./main/connectors/braveSearch.js";
-import { qwen38ContextPlan, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME } from './main/modelContext.js';
+import { qwen38ContextPlan, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME, isQwen4, QWEN4_RUNTIME } from './main/modelContext.js';
 import { socialCredentialVault, credentialStatus } from './main/social/credentials.js';
 import { createPublicStorage } from './main/publicStorage.js';
 import { createChorusClient } from './main/connectors/chorus.js';
@@ -5798,6 +5798,34 @@ function generatePartUrl(baseUrl, partNum, totalParts) {
   return baseUrl.replace(/-\d{5}-of-\d{5}\.gguf/i, `-${partStr}-of-${String(totalParts).padStart(5, "0")}.gguf`);
 }
 
+/**
+ * Where a multi-part GGUF loads from. llama.cpp reads the other parts itself
+ * when it is given the first one, and cannot read parts joined byte for byte
+ * (each part carries its own header), so the parts stay as published. A
+ * joined file left by an earlier version is used only when no parts are there.
+ */
+function multiPartPaths(multiPart) {
+  return generateMultiPartFilenames(multiPart.baseName, multiPart.totalParts)
+    .map((partFile) => path.join(MODEL_DIR, normalizeModelFilename(partFile)));
+}
+function multiPartModelPath(multiPart) {
+  const parts = multiPartPaths(multiPart);
+  if (parts.every((partPath) => fs.existsSync(partPath))) return parts[0];
+  const joined = path.join(MODEL_DIR, normalizeModelFilename(`${multiPart.baseName}.gguf`));
+  return fs.existsSync(joined) ? joined : parts[0];
+}
+/**
+ * The bytes of a model that must sit in memory: every part, or only the first
+ * `residentParts` when the rest are read from disk on demand (Qwen4's Engram).
+ */
+function residentModelBytes(modelPath, residentParts = 0) {
+  const multiPart = parseMultiPartGGUF(path.basename(modelPath));
+  if (!multiPart || multiPart.totalParts < 2) return fs.statSync(modelPath).size;
+  const parts = multiPartPaths(multiPart).filter((partPath) => fs.existsSync(partPath));
+  const counted = residentParts > 0 ? parts.slice(0, residentParts) : parts;
+  return counted.reduce((total, partPath) => total + fs.statSync(partPath).size, 0);
+}
+
 // Track active LLM downloads for UI resume
 const activeDownloads = new Map(); // filename -> { url, percent, status }
 const activeDownloadItems = new Map(); // filename -> Electron DownloadItem
@@ -6046,60 +6074,7 @@ async function downloadModel(_event, url, filename) {
 }
 
 /**
- * Merge multi-part GGUF files into a single file using stream-based concatenation
- * @param {string[]} partPaths - Array of paths to part files in order
- * @param {string} outputPath - Path for the merged output file
- * @param {Function} onProgress - Progress callback (0-1)
- */
-async function mergeGGUFParts(partPaths, outputPath, onProgress) {
-  // Calculate total size for progress
-  let totalSize = 0;
-  for (const partPath of partPaths) {
-    totalSize += fs.statSync(partPath).size;
-  }
-
-  let bytesWritten = 0;
-  const outputStream = fs.createWriteStream(outputPath);
-
-  console.log(`[GGUF Merge] Merging ${partPaths.length} parts (${(totalSize / 1024 / 1024 / 1024).toFixed(2)} GB) -> ${path.basename(outputPath)}`);
-
-  for (let i = 0; i < partPaths.length; i++) {
-    const partPath = partPaths[i];
-    const partSize = fs.statSync(partPath).size;
-
-    console.log(`[GGUF Merge] Processing part ${i + 1}/${partPaths.length}: ${path.basename(partPath)}`);
-
-    await new Promise((resolve, reject) => {
-      const readStream = fs.createReadStream(partPath);
-
-      readStream.on("data", (chunk) => {
-        bytesWritten += chunk.length;
-        if (onProgress) {
-          onProgress(bytesWritten / totalSize);
-        }
-      });
-
-      readStream.on("end", resolve);
-      readStream.on("error", reject);
-
-      readStream.pipe(outputStream, { end: false });
-    });
-  }
-
-  outputStream.end();
-
-  // Wait for output stream to finish
-  await new Promise((resolve, reject) => {
-    outputStream.on("finish", resolve);
-    outputStream.on("error", reject);
-  });
-
-  console.log(`[GGUF Merge] Merge complete: ${path.basename(outputPath)}`);
-  return outputPath;
-}
-
-/**
- * Download multi-part GGUF model files and merge into single file
+ * Download a multi-part GGUF's parts beside each other, as published
  */
 async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
   const { baseName, totalParts } = multiPart;
@@ -6111,6 +6086,11 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
   const mergedPath = path.join(MODEL_DIR, mergedFilename);
 
   // Check if already merged
+  const partPaths = multiPartPaths(multiPart);
+  if (partPaths.every((partPath) => fs.existsSync(partPath))) {
+    console.log(`[Multi-Part Download] All ${totalParts} parts already exist: ${baseName}`);
+    return { savedPath: partPaths[0], isMultiPart: true, merged: false, totalParts };
+  }
   if (fs.existsSync(mergedPath)) {
     console.log(`[Multi-Part Download] Merged file already exists: ${mergedFilename}`);
     return { savedPath: mergedPath, isMultiPart: true, merged: true };
@@ -6134,7 +6114,7 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
         downloadedPaths.push(partPath);
         win.webContents.send("download-progress", {
           filename: mergedFilename,
-          percent: (partNum / totalParts) * 0.8,
+          percent: partNum / totalParts,
           part: partNum,
           totalParts,
           phase: "downloading",
@@ -6154,7 +6134,7 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
         },
         onProgress: (p) => {
           // Download phase is 0-80% of total progress
-          const overallPct = ((i + p.percent) / totalParts) * 0.8;
+          const overallPct = (i + p.percent) / totalParts;
           win.setProgressBar(overallPct);
           win.webContents.send("download-progress", {
             filename: mergedFilename,
@@ -6189,37 +6169,8 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
     }
 
     // Phase 2: Merge parts (80-100% of progress)
-    console.log(`[Multi-Part Download] All parts downloaded, starting merge...`);
-    win.webContents.send("download-progress", {
-      filename: mergedFilename,
-      percent: 0.8,
-      phase: "merging",
-      status: "starting",
-    });
-
-    await mergeGGUFParts(downloadedPaths, mergedPath, (mergePct) => {
-      // Merge phase is 80-100% of total progress
-      const overallPct = 0.8 + mergePct * 0.2;
-      win.setProgressBar(overallPct);
-      win.webContents.send("download-progress", {
-        filename: mergedFilename,
-        percent: overallPct,
-        phase: "merging",
-        mergePercent: mergePct,
-      });
-    });
-
-    // Phase 3: Clean up part files
-    console.log(`[Multi-Part Download] Cleaning up ${totalParts} part files...`);
-    for (const partPath of downloadedPaths) {
-      try {
-        fs.unlinkSync(partPath);
-        console.log(`[Multi-Part Download] Deleted part: ${path.basename(partPath)}`);
-      } catch (e) {
-        console.warn(`[Multi-Part Download] Failed to delete part: ${partPath}`, e.message);
-      }
-    }
-
+    // The parts are kept as published: llama.cpp loads them from the first one.
+    console.log(`[Multi-Part Download] All ${totalParts} parts downloaded`);
     win.setProgressBar(-1);
     activeDownloads.delete(mergedFilename);
     activeDownloadItems.delete(mergedFilename);
@@ -6227,9 +6178,9 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
     win.webContents.send("download-progress", { filename: mergedFilename, percent: 1, status: "completed" });
 
     return {
-      savedPath: mergedPath,
+      savedPath: downloadedPaths[0],
       isMultiPart: true,
-      merged: true,
+      merged: false,
       totalParts,
     };
   } catch (error) {
@@ -6343,6 +6294,7 @@ const MODEL_SPECS = {
   "qwen3-coder-next":        { parameters: 80e9, activeParameters: 3e9, isMoE: true, context: 131072 },
   "nanbeige4.1-3b":                 { parameters: 3e9, context: 32768 },
   "inkling-2-mini":                 { parameters: 26.2e9, activeParameters: 5.4e9, isMoE: true, context: 1048576 },
+  "qwen4-35b-a3b":                  { parameters: 35e9, activeParameters: 3e9, isMoE: true, context: 1048576 },
   "qwen3.5-0.8b":                   { parameters: 0.8e9, context: 131072 },
   "qwen3.5-2b":                     { parameters: 2e9, context: 131072 },
   "qwen3.5-4b":                     { parameters: 4e9, context: 262144 },
@@ -6441,6 +6393,7 @@ const MODEL_NAMES = {
   "nanbeige4.1-3b":                "Nanbeige 4.1 3B",
   "qwen2.5-coder-7b":              "Qwen Coder 7B",
   "inkling-2-mini":                "Inkling 2 Mini",
+  "qwen4-35b-a3b":                 "Qwen4 35B A3B",
 };
 
 function resolveModelName(filename) {
@@ -6607,6 +6560,8 @@ async function loadModel(_event, currentModel, options = {}) {
     currentModel = { ...currentModel, context: Math.min(currentModel.context || LOW_MTP_CONTEXT, LOW_MTP_CONTEXT), kvCacheTypeK: currentModel.kvCacheTypeK || "q8_0", kvCacheTypeV: currentModel.kvCacheTypeV || "q8_0" };
   }
   if (isInkling2(incomingFilename)) currentModel = { ...currentModel, ...INKLING2_RUNTIME };
+  // A measured fallback (specType 'none') still wins over the built-in MTP heads.
+  if (isQwen4(incomingFilename)) currentModel = { ...currentModel, ...QWEN4_RUNTIME, ...(currentModel.specType === 'none' ? { specType: 'none', mtp: false } : {}) };
   const isQwenMtpGguf = (
     isQwen38LowMtp(incomingFilename) ||
     /^qwen3\.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-mtp-(?:iq[23]_m|q[45]_k_m|q6_k|q8_0)\.gguf$/.test(incomingFilename) ||
@@ -6655,8 +6610,8 @@ async function loadModel(_event, currentModel, options = {}) {
   if (options?.pool === false) {
     const name = normalizeModelFilename(currentModel.filename || "");
     const parts = parseMultiPartGGUF(name);
-    const file = path.join(MODEL_DIR, parts && parts.totalParts > 1 ? normalizeModelFilename(`${parts.baseName}.gguf`) : name);
-    const size = name && fs.existsSync(file) ? fs.statSync(file).size : 0;
+    const file = parts && parts.totalParts > 1 ? multiPartModelPath(parts) : path.join(MODEL_DIR, name);
+    const size = name && fs.existsSync(file) ? residentModelBytes(file, isQwen4(name) ? QWEN4_RUNTIME.residentParts : 0) : 0;
     if (size && meshController.wouldPool?.({ filesizeBytes: size, localBudget: (await systemInformation()).memBudget })) throw tooLargeHere(currentModel.filename);
   }
 
@@ -6715,9 +6670,8 @@ async function loadModel(_event, currentModel, options = {}) {
   let modelPath;
   const multiPart = parseMultiPartGGUF(normalizedFilename);
   if (multiPart && multiPart.totalParts > 1) {
-    const mergedFilename = normalizeModelFilename(`${multiPart.baseName}.gguf`);
-    modelPath = path.join(MODEL_DIR, mergedFilename);
-    console.log("Multi-part model, using merged file:", modelPath);
+    modelPath = multiPartModelPath(multiPart);
+    console.log("Multi-part model, loading from:", modelPath);
   } else {
     modelPath = path.join(MODEL_DIR, normalizedFilename);
     console.log("Model path:", modelPath);
@@ -6753,7 +6707,7 @@ async function loadModel(_event, currentModel, options = {}) {
   }
 
   // Use the actual quantized file size, not a catalog approximation.
-  currentModel.filesizeBytes = fs.statSync(modelPath).size;
+  currentModel.filesizeBytes = residentModelBytes(modelPath, currentModel.residentParts || 0);
   // Decide on a memory-safe context size via the existing heuristic.
   const sysInfo = await systemInformation();
   const heuristicCtx = computeMaxContextForModel(currentModel, sysInfo);
@@ -6780,6 +6734,9 @@ async function loadModel(_event, currentModel, options = {}) {
     sampling: currentModel.sampling || null,
     reasoningFormat: currentModel.reasoningFormat || undefined,
     reasoningEffort: currentModel.reasoningEffort === true,
+    loadMode: currentModel.loadMode || undefined,
+    lazyMode: currentModel.lazyMode || undefined,
+    overrideTensor: currentModel.overrideTensor || undefined,
   };
   // A model too large for this device borrows memory from linked devices.
   // llama.cpp places layers by the memory each device reports, so no manual
@@ -6889,10 +6846,7 @@ function checkModel(_event, modelname) {
       return fs.existsSync(partPath);
     });
 
-    if (existingParts.length === multiPart.totalParts) {
-      console.log(`[Multi-Part Check] All parts exist but not merged yet`);
-      return false; // Needs merge
-    }
+    if (existingParts.length === multiPart.totalParts) return true;
 
     // Missing catalogue entries are availability state, not startup failures.
     return false;
