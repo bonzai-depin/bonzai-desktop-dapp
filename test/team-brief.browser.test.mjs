@@ -149,7 +149,7 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
     assert.ok(openedRecord.id);
     // Measured by: the outcome's own measures under the figures. A job with no selling price is said as not checked, and each measure opens the records it counts.
     const measures = page.locator(".brief-measures");
-    assert.match((await measures.innerText()).replace(/\s+/g, " "), /Mesuré par.*Payé 960,00 € pour 960,00 € au devis, sur 2 commandes.*2 sur 2 factures rapprochées à la première lecture.*2 sans prix de vente : marge non vérifiée/);
+    assert.match((await measures.innerText()).replace(/\s+/g, " "), /Mesuré par.*Facturé 960,00 € pour 960,00 € au devis, sur 2 commandes.*2 sur 2 factures rapprochées à la première lecture.*2 sans prix de vente ou aux coûts incomplets : marge non vérifiée/);
     await measures.getByRole("button", { name: /marge non vérifiée/ }).click();
     await measures.getByRole("button", { name: /Compresseur scroll/ }).click();
     assert.equal((await page.evaluate(() => window.__opened)).at(-1).kind, "purchaseRequest");
@@ -428,8 +428,8 @@ test("a refusal read on one signal offers to take the words as a statement, and 
       const { takeSentence } = await import("/src/shared/teamSentence.js");
       i18n.setLocale("fr");
       const now = Date.now(), calls = (window.__calls = []);
-      // What a loaded model gave: an order the verbs miss (an imperative after a comma), and an order both read.
-      const modelSaid = { "Dupont a signé, transmets le bon de commande à Martin": { kind: "order", order: { act: "send", span: "transmets" } }, "Paie Durand": { kind: "order", order: { act: "pay", span: "Paie" } } };
+      // What a loaded model gave: an order the verbs miss (a turn of phrase they do not know), and an order both read.
+      const modelSaid = { "Dupont a signé, fais-le parvenir à Martin": { kind: "order", order: { act: "send", span: "fais-le parvenir" } }, "Paie Durand": { kind: "order", order: { act: "pay", span: "Paie" } } };
       const methods = {
         brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team"], empty: false, sections: { arrived: [], done: [], decide: [], unplaced: [], watch: [] } }),
         rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
@@ -442,7 +442,7 @@ test("a refusal read on one signal offers to take the words as a statement, and 
     });
     const ask = page.locator('[data-tour="overview-ask"] input'), say = page.getByRole("button", { name: "Dire à l’équipe", exact: true });
     const statement = page.getByRole("button", { name: "C’est un constat, pas un ordre", exact: true });
-    await ask.fill("Dupont a signé, transmets le bon de commande à Martin");
+    await ask.fill("Dupont a signé, fais-le parvenir à Martin");
     await say.click();
     await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
     await statement.click();
