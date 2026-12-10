@@ -249,6 +249,10 @@ test("a purchasing team measures the price paid against the quote, invoices righ
   assert.equal(ids(price)[0], "r2", "the order paid above its quote is listed first");
   const first = measured(outcome, "invoices_first");
   assert.deepEqual([first.matched, first.count, ids(first)], [2, 3, ["r2"]], "a supplier's first invoice that did not match counts, even once a right one followed");
+  // "N sans facture" opens those orders, before the ones found wrong (review 5, 8).
+  const unbilled = purchase({ id: "r4", invoice: null, paid: false });
+  const withUnbilled = purchasingStanding({ ...merge(right, dear, unsold, unbilled), logistics: all.logistics }, now).outcome;
+  assert.deepEqual([measured(withUnbilled, "invoices_first").unchecked, ids(measured(withUnbilled, "invoices_first"))], [1, ["r4", "r2"]]);
   const margin = measured(outcome, "margin");
   // 60 000 sold: 33 % on the quote (40 000 before VAT), 29 % on what was invoiced (42 500 before VAT).
   assert.deepEqual([margin.met, margin.count, margin.unchecked], [1, 2, 1], "a job with no selling price is not checked, never counted as missed or met");
@@ -273,6 +277,8 @@ test("a grants team measures filing inside the 12 months after the works invoice
   const corrections = measured(outcome, "corrections");
   assert.deepEqual([corrections.corrections, corrections.count, corrections.dossiers, ids(corrections)], [2, 3, 1, ["late"]]);
   assert.equal(measured(outcome, "invoice_to_filing").days, Math.round((300 + 400) / 2));
+  // The dossier filed with no invoice day is what "not checked" opens, first (review 5, 8).
+  assert.deepEqual(ids(measured(outcome, "invoice_to_filing")), ["nodate", "in", "late"]);
   assert.deepEqual([measured(outcome, "filing_to_payment").count, measured(outcome, "filing_to_payment").days], [1, 58]);
   assert.deepEqual([measured(outcome, "amounts").estimatedCents, measured(outcome, "amounts").awardedCents, measured(outcome, "amounts").receivedCents], [260000, 250000, 250000]);
 });
@@ -283,10 +289,28 @@ test("a tenders team measures its deposits against the notices it kept, and how 
     { id: "n2", title: "Collège", buyer: "Département B", publishedAt: new Date(now - 9 * DAY).toISOString(), savedAt: now - 7 * DAY },
     { id: "n3", title: "Sans date", buyer: "Ville C", savedAt: now - 2 * DAY },
   ];
-  const { outcome } = tendersStanding({ responses: [response()], notices }, now);
+  // A deposit for a notice kept long ago answers none of these (review 5, 6): only n1 is answered.
+  const old = response({ id: "t0", noticeId: "n-old", deposit: { ...response().deposit, reference: "R-0" } });
+  const { outcome } = tendersStanding({ responses: [response(), old], notices }, now);
   const per = measured(outcome, "deposits_per_notice");
-  assert.deepEqual([per.deposited, per.count, ids(per)], [1, 3, ["t1"]]);
+  assert.deepEqual([per.deposited, per.count], [1, 3]);
+  assert.deepEqual(ids(per), ["n2", "n3", "t1"], "the kept notices still without a deposit come first");
   const kept = measured(outcome, "publication_to_kept");
   assert.deepEqual([kept.count, kept.days, kept.unchecked], [2, 3, 1]);
-  assert.deepEqual(kept.refs.map((r) => r.type), ["notice", "notice"]);
+  assert.deepEqual(ids(kept), ["n3", "n1", "n2"], "the notice without a publication date is what \"not checked\" opens, first (review 5, 8)");
+});
+
+// A bulletin gives its publication as a day. In Martinique (UTC−4) that day must not turn into the evening before:
+// published on 1 December and kept on the 3rd is two days (review 5, 7).
+test("a notice's publication day is the day written, in every time zone", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/Martinique";
+  try {
+    const at = Date.parse("2026-12-04T10:00:00-04:00"), saved = Date.parse("2026-12-03T09:00:00-04:00");
+    const notices = [{ id: "n1", title: "Écoles", buyer: "Ville A", publishedAt: "2026-12-01", savedAt: saved }];
+    const kept = measured(tendersStanding({ responses: [], notices }, at).outcome, "publication_to_kept");
+    assert.deepEqual([kept.count, kept.days], [1, 2]);
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
 });

@@ -133,7 +133,8 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
   const margined = closed.filter((x) => x.margin), under = margined.filter((x) => x.margin.pct < x.margin.target);
   const measures = [
     measure("price_paid", { count: priced.length, paidCents: priced.reduce((n, x) => n + x.settledBill.totalCents, 0), quotedCents: priced.reduce((n, x) => n + x.quoted, 0), above: above.length, unchecked: closed.length - priced.length }, [...above, ...closed.filter((x) => !priced.includes(x))].map(ref)),
-    measure("invoices_first", { count: billed.length, matched: billed.length - firstWrong.length, unchecked: closed.length - billed.length }, firstWrong.map(ref)),
+    // "N sans facture" opens those orders first: what is not checked is listed before what was found wrong.
+    measure("invoices_first", { count: billed.length, matched: billed.length - firstWrong.length, unchecked: closed.length - billed.length }, [...closed.filter((x) => !x.firstBill), ...firstWrong].map(ref)),
     // A job with no selling price on its logistics plan has no margin to compare: it is counted as not checked.
     measure("margin", { count: margined.length, met: margined.length - under.length, unchecked: closed.length - margined.length }, [...under, ...closed.filter((x) => !x.margin)].map(ref)),
   ];
@@ -195,7 +196,7 @@ export function grantsStanding(snap, now = Date.now(), since = now - DAY) {
   const measures = [
     measure("filed_in_window", { count: invoiced.length, inside: invoiced.length - late.length, unchecked: filed.length - invoiced.length }, [...late, ...filed.filter((d) => !d.invoiceDay)].map(ref)),
     measure("corrections", { count: filed.length, corrections: filed.reduce((n, d) => n + (d.corrections || []).length, 0), dossiers: asked.length }, asked.map(ref)),
-    measure("invoice_to_filing", { count: invoiced.length, days: mean(invoiced.map((d) => daysBetween(d.invoiceDay, filedDay(d)))), unchecked: filed.length - invoiced.length }, invoiced.map(ref)),
+    measure("invoice_to_filing", { count: invoiced.length, days: mean(invoiced.map((d) => daysBetween(d.invoiceDay, filedDay(d)))), unchecked: filed.length - invoiced.length }, [...filed.filter((d) => !d.invoiceDay), ...invoiced].map(ref)),
     measure("filing_to_payment", { count: paidAfter.length, days: mean(paidAfter.map((d) => daysBetween(filedDay(d), localDay(at(d, "settled"))))) }, paidAfter.map(ref)),
     measure("amounts", { count: settled.length, estimatedCents: sum(settled, "estimatedCents"), awardedCents: sum(settled, "awardedCents"), receivedCents: sum(settled, "receivedCents") }, settled.map(ref)),
   ];
@@ -254,11 +255,15 @@ export function tendersStanding(snap, now = Date.now(), since = now - DAY) {
   push("done", "tenders_deposited", all.filter((r) => r.deposit && depositedAt(r) >= since));
   const margins = deposited.filter((r) => deadline(r) != null && depositedAt(r) < deadline(r)).map((r) => (deadline(r) - depositedAt(r)) / 60000);
   const count = (key, rows) => (Number.isSafeInteger(snap.counts?.[key]) ? snap.counts[key] : rows.length);
-  const keptNow = notices.filter((n) => (n.savedAt || 0) >= from), published = keptNow.filter((n) => time(n.publishedAt) != null);
+  // A bulletin's publication is a day: read as the day written, never as an instant at midnight UTC (a day early in
+  // Martinique). A deposit counts for a notice kept in the period only when its response answers that notice.
+  const keptNow = notices.filter((n) => (n.savedAt || 0) >= from), published = keptNow.filter((n) => dayOf(n.publishedAt) != null);
+  const answers = (n) => all.filter((r) => r.noticeId === n.id && r.deposit && depositedAt(r) != null), answered = keptNow.filter((n) => answers(n).length);
   const noticeRef = (n) => ({ type: "notice", id: n.id, label: `${n.buyer || ""} · ${n.title || ""}`.replace(/^ · /, "").slice(0, 160) });
   const measures = [
-    measure("deposits_per_notice", { count: keptNow.length, deposited: deposited.length }, deposited.map(ref)),
-    measure("publication_to_kept", { count: published.length, days: mean(published.map((n) => Math.max(0, daysBetween(localDay(time(n.publishedAt)), localDay(n.savedAt))))), unchecked: keptNow.length - published.length }, published.map(noticeRef)),
+    // The kept notices still without a deposited response come first: they are what the measure asks about.
+    measure("deposits_per_notice", { count: keptNow.length, deposited: answered.length }, [...keptNow.filter((n) => !answered.includes(n)).map(noticeRef), ...answered.flatMap(answers).map(ref)]),
+    measure("publication_to_kept", { count: published.length, days: mean(published.map((n) => Math.max(0, daysBetween(dayOf(n.publishedAt), localDay(n.savedAt))))), unchecked: keptNow.length - published.length }, [...keptNow.filter((n) => !published.includes(n)), ...published].map(noticeRef)),
   ];
   return {
     lines,
