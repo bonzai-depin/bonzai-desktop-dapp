@@ -16,6 +16,7 @@
         :need-bytes="downloadTotal.needBytes"
         :need-known="downloadTotal.needKnown"
         :free-bytes="downloadTotal.freeBytes"
+        :current="currentPart"
         :cancellable="skill.execution?.managesGeneration"
         @cancel="cancelDownload"
         @download="downloadAll"
@@ -279,7 +280,7 @@ export default {
     // The card's rows: what each media plan still lists, with the sizes it pinned, and a language model's published
     // size. A media model whose plan has not answered yet is one row whose size is not known.
     const downloadRows = computed(() => missingModels.value.flatMap((model) => {
-      if (model.type === 'llm') return [{ name: model.filename, category: 'language', bytes: Number(model.filesizeBytes) || null }];
+      if (model.type === 'llm') return [{ name: model.filename, category: model.parentKey || 'language', bytes: Number(model.filesizeBytes) || null }];
       const rows = planRows(checkedPlans[model.key], model.type);
       return rows.length ? rows : [{ name: model.filename || model.repo || model.key, category: model.type, bytes: null }];
     }));
@@ -392,6 +393,22 @@ export default {
     }
     function movePanel(key, index) { [localInputs[key][index - 1], localInputs[key][index]] = [localInputs[key][index], localInputs[key][index - 1]]; }
     const base = () => window.electronAPI?.env?.API_BASE || 'http://127.0.0.1:65000';
+    // One figure for the whole download: each part counts for its share of the bytes, a part whose size is not known
+    // as an average one, so the bar never starts again at 0% when the next part begins. The card names the part
+    // being fetched.
+    let batch = null;
+    const currentModel = ref(null);
+    const partBytes = (model) => model.type === 'llm' ? Number(model.filesizeBytes) || 0 : downloadNeed(checkedPlans[model.key]).needBytes;
+    const report = (percent) => {
+      downloadProgress.value = Math.round(batch ? ((batch.done + batch.weight * percent / 100) / batch.total) * 100 : percent);
+    };
+    const currentPart = computed(() => {
+      const model = currentModel.value;
+      if (!model) return null;
+      // A single file of a media model (image_turbo's GGUF) is that model's part, not a language model.
+      return model.type === 'llm' ? { name: model.filename, category: model.parentKey || 'language', part: 'model' } : { name: model.key, category: model.type, part: 'model' };
+    });
+
     async function checkModels() {
       if (!props.skill.execution?.managesGeneration || checking || disposed) return;
       checking = true;
@@ -412,13 +429,13 @@ export default {
       if (props.skill.execution?.managesGeneration) {
         if (downloadingModel.value) return;
         const epoch = ++downloadEpoch;
-        downloadingModel.value = model.key; inputError.value = ''; downloadProgress.value = 0;
+        downloadingModel.value = model.key; inputError.value = ''; report(0);
         let unsubscribe;
         try {
           if (model.type === 'llm') {
             activeFilename = model.filename;
             unsubscribe = window.electronAPI?.onDownloadProgress?.((_event, data) => {
-              if (data.filename === model.filename) downloadProgress.value = Math.round((data.percent || 0) * 100);
+              if (data.filename === model.filename) report((data.percent || 0) * 100);
             });
             if (!await window.electronAPI?.downloadModel?.(model.url, model.filename)) throw new Error('The download did not finish. Retry when ready.');
           } else {
@@ -436,7 +453,7 @@ export default {
                 return res.json();
               }));
               if (states.some(item => ['failed', 'cancelled', 'canceled'].includes(item.status))) throw new Error('The download stopped. Check Downloads and retry.');
-              downloadProgress.value = Math.round(states.reduce((sum, item) => sum + (item.total_progress || item.progress || 0), 0) / states.length);
+              report(states.reduce((sum, item) => sum + (item.total_progress || item.progress || 0), 0) / states.length);
               if (states.every(item => item.status === 'completed')) break;
               await new Promise(resolve => setTimeout(resolve, 1500));
             }
@@ -455,9 +472,21 @@ export default {
 
     // The card's one Download: each missing model in turn, stopping at the first that does not finish or fit.
     const downloadAll = async () => {
-      for (const model of [...missingModels.value]) {
-        if (!(await downloadModel(model))) break;
-      }
+      const queue = [...missingModels.value];
+      const sizes = queue.map(partBytes);
+      const known = sizes.filter((bytes) => bytes > 0);
+      const typical = known.length ? known.reduce((sum, bytes) => sum + bytes, 0) / known.length : 1;
+      const weights = sizes.map((bytes) => bytes > 0 ? bytes : typical);
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      let done = 0;
+      try {
+        for (const [index, model] of queue.entries()) {
+          batch = { done, weight: weights[index], total };
+          currentModel.value = model;
+          if (!(await downloadModel(model))) break;
+          done += weights[index];
+        }
+      } finally { batch = null; currentModel.value = null; }
     };
 
     async function cancelDownload() {
@@ -590,6 +619,7 @@ Return ONLY the JSON, no explanation.`;
       downloadAll,
       downloadRows,
       downloadTotal,
+      currentPart,
       cancelDownload,
       autoFillInputs,
       executeSkill,
@@ -608,7 +638,7 @@ Return ONLY the JSON, no explanation.`;
 .skill-panel {
   display: grid;
   gap: var(--bz-space-4);
-  margin-bottom: var(--bz-space-5);
+  margin-bottom: var(--bz-space-6);
   padding: var(--bz-space-4);
   border: 1px solid var(--bz-border);
   border-radius: var(--bz-r);
@@ -762,7 +792,7 @@ Return ONLY the JSON, no explanation.`;
 }
 
 .execution-results {
-  margin-top: var(--bz-space-5);
+  margin-top: var(--bz-space-6);
 }
 
 .skill-result-code {

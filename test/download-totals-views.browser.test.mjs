@@ -163,6 +163,66 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
   } finally { await browser.close(); }
 });
 
+// One Download fetches every part in turn. The card counts the whole download in one figure that never starts again at
+// 0% when the next part begins, and names the part it fetches now. Its panels are a section apart.
+test('the workflow runner counts its whole download in one figure and names the part it fetches', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await mount(browser, 'skills/SkillRunner', 1440, 'default', { from: '/src/skills/mediaProduction.js', name: 'podcastStudio' });
+    let media = 0;
+    await page.route('**/pipelines/prefetch', route => { page.prefetched++; return route.fulfill({ status: 202, json: { pipeline_id: 'media-1' } }); });
+    await page.route('**/downloads/status/*', route => route.fulfill({ json: { status: 'downloading', total_progress: media } }));
+    await page.evaluate(() => {
+      const heard = new Set();
+      window.electronAPI.onDownloadProgress = handler => { heard.add(handler); return () => heard.delete(handler); };
+      window.electronAPI.downloadModel = (_address, filename) => new Promise(resolve => {
+        window.languageHalf = () => heard.forEach(handler => handler(null, { filename, percent: 0.5 }));
+        window.languageDone = () => { window.languageModelSaved = true; resolve(true); };
+      });
+      window.electronAPI.checkModel = async () => !!window.languageModelSaved;
+    });
+    const card = page.locator('.bz-download-requirement');
+    await card.locator('.bz-download-requirement__total').waitFor();
+    const gaps = await page.evaluate(() => {
+      const probe = document.body.appendChild(Object.assign(document.createElement('div'), { style: 'margin-bottom: var(--bz-space-6)' }));
+      const section = getComputedStyle(probe).marginBottom; probe.remove();
+      return { section, panel: getComputedStyle(document.querySelector('.model-requirements.skill-panel')).marginBottom };
+    });
+    assert.equal(gaps.panel, gaps.section, 'the runner\'s panels are a section apart');
+    const figure = async () => Number((await card.locator('.bz-download-requirement__head .bz-download-requirement__percent').innerText()).replace('%', ''));
+    const current = card.locator('.bz-download-requirement__current');
+    await card.getByRole('button', { name: 'Download', exact: true }).click();
+    await page.waitForFunction(() => window.languageHalf);
+    await page.evaluate(() => window.languageHalf());
+    await page.waitForFunction(() => Number(document.querySelector('.bz-download-requirement__head .bz-download-requirement__percent')?.textContent.replace('%', '')) > 0);
+    const half = await figure();
+    assert.equal(await current.innerText(), 'Now: Language model');
+    assert.ok(half > 0 && half < 50, `half the language model is a share of the whole download, read ${half}%`);
+    await page.evaluate(() => window.languageDone());
+    await current.filter({ hasText: 'Voice model' }).waitFor();
+    await page.waitForTimeout(300);
+    const started = await figure();
+    assert.ok(started >= half * 2 - 1, `the next part starts where the language model left the figure, not at 0%: read ${started}% after ${half}%`);
+    media = 50;
+    await page.waitForFunction(seen => Number(document.querySelector('.bz-download-requirement__head .bz-download-requirement__percent')?.textContent.replace('%', '')) > seen, started, { timeout: 10000 });
+    assert.ok(await figure() < 100, 'half the voice model is not the whole download');
+    assert.equal(await card.locator('.bz-download-requirement__current').count(), 1, 'one part named at a time');
+    await page.close();
+  } finally { await browser.close(); }
+});
+
+// A total that is a lower bound says so, and the space sentence below it reads the same figure the same way.
+test('a card whose total is a lower bound says the space it needs is a lower bound too', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await mount(browser, 'DownloadRequirement', 1440, 'default', null, { items: [{ name: 'Qwen/Qwen-Image-2.1-Turbo', category: 'image', bytes: 30e9 }, { name: 'org/extra', category: 'image' }], needBytes: 30e9, needKnown: false, freeBytes: 12e9 });
+    const card = page.locator('.bz-download-requirement');
+    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), 'At least 30 GB');
+    assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs at least 30 GB; 12 GB is free on this computer. Free up space to download.');
+    await page.close();
+  } finally { await browser.close(); }
+});
+
 test('a field photo read on this device shows what the vision model takes, and a download that cannot fit', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {

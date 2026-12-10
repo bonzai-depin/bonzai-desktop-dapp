@@ -24,6 +24,7 @@
     </ul>
     <p v-if="noSpace" class="bz-download-requirement__space" role="status">{{ spaceText }}</p>
     <progress v-if="active" class="bz-download-requirement__progress" :value="percent" max="100" :aria-label="heading" />
+    <p v-if="active && currentText" class="bz-download-requirement__current">{{ currentText }}</p>
     <ul v-if="active && tasks.length" class="bz-download-requirement__list bz-download-requirement__tasks">
       <li v-for="(task, index) in taskEntries" :key="task.name || index">
         <span class="material-symbols-outlined bz-download-requirement__crate" aria-hidden="true">inventory_2</span>
@@ -61,6 +62,8 @@ const props = defineProps({
   needKnown: { type: Boolean, default: true },
   // Free space on the model disk: a download that cannot fit says so instead of starting.
   freeBytes: { type: Number, default: null },
+  // The part being fetched now, named beneath the one figure for the whole download: { name, category, part }.
+  current: { type: Object, default: null },
 });
 defineEmits(['download', 'cancel']);
 const { t, number } = useI18n();
@@ -83,10 +86,18 @@ const totalBytes = computed(() => entries.value.length ? (rowsKnown.value ? rowB
 const totalKnown = computed(() => entries.value.length ? rowsKnown.value : props.needKnown);
 const needSize = computed(() => totalBytes.value > 0 ? downloadSize(totalBytes.value, number) : '');
 const totalText = computed(() => needSize.value && (totalKnown.value ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
-const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && Math.max(totalBytes.value, props.needBytes) > props.freeBytes);
+// The figure the free space is held against, and whether it is a lower bound: the total's own when it is the larger.
+const spaceBytes = computed(() => Math.max(totalBytes.value, props.needBytes));
+const spaceKnown = computed(() => spaceBytes.value === totalBytes.value ? totalKnown.value : props.needKnown);
+const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && spaceBytes.value > props.freeBytes);
 const blocked = computed(() => props.disabled || noSpace.value);
-// The same figure noSpace compared, beside the free space, told apart from it.
-const spaceText = computed(() => t('rcDownloads.noSpace', spaceSizes(Math.max(totalBytes.value, props.needBytes), props.freeBytes, number) || { size: needSize.value, free: '' }));
+// The same figure noSpace compared, beside the free space, told apart from it. A lower bound reads as one, as the
+// total above it does: "At least 30 GB" and "Needs at least 30 GB".
+const spaceText = computed(() => t(spaceKnown.value ? 'rcDownloads.noSpace' : 'rcDownloads.noSpaceAtLeast', spaceSizes(spaceBytes.value, props.freeBytes, number) || { size: needSize.value, free: '' }));
+const currentText = computed(() => {
+  const row = props.current && downloadItems([props.current], props.category)[0];
+  return row ? t('rcDownloads.currentPart', { part: rowLabel({ ...row, count: 1 }) }) : '';
+});
 </script>
 
 <style scoped>
@@ -147,6 +158,7 @@ const spaceText = computed(() => t('rcDownloads.noSpace', spaceSizes(Math.max(to
 .bz-download-requirement__tasks .bz-download-requirement__status { grid-column: 2; grid-row: 2; text-align: start; }
 .bz-download-requirement__tasks { max-height: calc(var(--bz-space-8) * 3 - var(--bz-space-3)); overflow: auto; }
 .bz-download-requirement__progress { display: block; width: 100%; height: calc(var(--bz-space-1) * 1.5); margin-top: var(--bz-space-4); border: 0; accent-color: var(--download-accent); border-radius: var(--bz-radius-pill); overflow: hidden; }
+.bz-download-requirement__current { margin: var(--bz-space-3) 0 0; max-width: var(--bz-measure); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 .bz-download-requirement__progress::-webkit-progress-bar { background: var(--bz-raised); }
 .bz-download-requirement__progress::-webkit-progress-value { background: var(--download-accent); }
 @container (max-width: 440px) {
