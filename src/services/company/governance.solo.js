@@ -132,6 +132,12 @@ export async function gateAction(companyId, charter, action, ctx = {}) {
   // whatever the team's veto modes let other work do.
   const mode = requiresOwnerApproval(action) || (ctx.sentenceBorn && actOfAction(action)) ? VETO_MODES.APPROVE : vetoModeFor(charter, cls);
 
+  // Two records of the company disagree on a value this action carries, or the owner chose another: the team waits
+  // and says why, whatever the veto mode. The step can be corrected without the value.
+  const { registerWait } = await import("./companyRegister.js");
+  const waits = await registerWait(companyId, action);
+  if (waits) return { pass: false, mode, cls, correctable: true, error: waits.reason, register: waits.fact };
+
   if (mode === VETO_MODES.AUTO) return { pass: true, mode, cls };
   if (mode === VETO_MODES.NOTIFY) return { pass: true, notify: true, mode, cls };
 

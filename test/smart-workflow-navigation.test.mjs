@@ -31,7 +31,7 @@ test('native workflows expose task execution controls rather than inactive goal 
  for (const studio of [{view:'studio'},{value:'studio'}]) {
   const channels=[studio,{key:'strategy',view:'mission'},{key:'brief',view:'command'}];
   const utilities=workspaceNavigation(channels,{},charter).filter(item=>item.utility);
-  assert.deepEqual(utilities.map(item=>item.value),['org','issues','activity','connectors','charter']);
+  assert.deepEqual(utilities.map(item=>item.value),['org','issues','activity','register','connectors','charter']);
   assert.equal(workspaceNavigation(channels,{},charter)[0].value,'studio');
   for (const key of ['mission','command','chat','requests','team-exchanges','strategy','brief','unknown']) {
    assert.equal(resolveWorkspaceDestination(key,channels).value,'studio',key);

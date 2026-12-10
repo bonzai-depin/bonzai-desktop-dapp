@@ -25,6 +25,7 @@ import { approvalSentence } from "../../services/company/approvalPresentation.js
 import { visibleText } from "../../shared/visibleText.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyMaintenanceWeek from "./CompanyMaintenanceWeek.vue";
+import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 import SecondStep from "./SecondStep.vue";
 
 /**
@@ -143,6 +144,7 @@ function sentence(l) {
       findings_at_sales: ui("{count} constat(s) proposé(s) à l’équipe qui vend, sans réponse du client", p),
       findings_sold: ui("{count} constat(s) vendu(s) : travaux repris sur leur intervention", p),
       work_received: ui("{count} travaux acceptés par un client, transmis par une autre équipe : à prendre en charge", p),
+      facts_disputed: ui("{count} fait(s) sur lesquels vos dossiers ne s’accordent pas : l’équipe attend votre choix", p),
       reports_proposed: ui("{count} rapport(s) mensuel(s) prêt(s) pour vos clients", p),
       reports_published: ui("{count} rapport(s) mensuel(s) publié(s) sur la page du client", p),
       week_proposed: ui("{count} intervention(s) proposée(s) pour la semaine du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
@@ -620,7 +622,11 @@ async function decide(l, decision) {
             </div>
             <SecondStep v-if="armed === 'week'" :busy="busy" :label="ui('Retirer ces créneaux du planning')" @confirm="undoWeek" @cancel="armed = ''" />
           </div>
-          <ul>
+          <!-- Two records disagree: each fact is one question, answered here for every team. -->
+          <div v-else-if="l.code === 'facts_disputed'" class="brief-questions">
+            <CompanyRegisterQuestion v-for="r in l.refs" :key="r.id + r.values.map((v) => v.value).join('|')" :company-id="companyId" :fact="r" @answered="load" />
+          </div>
+          <ul v-if="l.code !== 'facts_disputed'">
             <li v-for="r in l.refs" :key="r.id" class="brief-item">
               <button class="brief-ref" @click="openRef(r)">
                 <strong>{{ refLabel(r) }}</strong>

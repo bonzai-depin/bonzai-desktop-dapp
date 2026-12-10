@@ -10,6 +10,7 @@ import * as clientReports from "./gmaoClientReports.js";
 import * as quoteDrafts from "./gmaoQuoteDrafts.js";
 import * as quoteApprovals from "./gmaoQuoteApprovals.js";
 import { received } from "./companySales.js";
+import * as register from "./companyRegister.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -38,6 +39,9 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   const line = (code, rows, params = {}, ref = orderRef) => (rows.length ? [{ code, count: rows.length, params, refs: rows.slice(0, 50).map(ref) }] : []);
   const sections = { arrived: [], done: [], decide: [], unplaced: [], watch: [] };
 
+  // Two records of the company disagree on a fact this team holds: one question, and nothing uses either value meanwhile.
+  const clientName = clientId ? db.prepare("SELECT name FROM gmao_clients WHERE id=?").get(clientId)?.name || null : null;
+  sections.decide.push(...register.briefLine(companyId, { client: clientName, now }));
   // Accepted work another team handed over is the first thing to decide: until a work order exists, nobody carries it out.
   if (!clientId)
     sections.decide.push(...line("work_received", received(companyId), {}, (h) => ({ type: "handover", id: h.id, label: `${h.customer} · ${h.subject}`.slice(0, 160), team: h.team, ...(h.workOrderId ? { workOrderId: h.workOrderId, workOrderNumber: h.workOrderNumber } : {}), customer: h.customer, scope: String(h.scope || "").slice(0, 600), amountCents: h.amountCents, proof: h.evidenceReference, handedAt: h.handedAt })));

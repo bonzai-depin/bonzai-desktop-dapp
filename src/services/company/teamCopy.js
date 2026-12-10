@@ -43,6 +43,7 @@ export function lineSentence(ui, l) {
       results_saved: ui("{count} résultat(s) enregistré(s)", p),
       records_filed: ui("{count} enregistrement(s) classé(s) depuis vos documents", p),
       approvals_waiting: ui("{count} action(s) de l’équipe attendent votre accord", p),
+      facts_disputed: ui("{count} fait(s) sur lesquels vos dossiers ne s’accordent pas : l’équipe attend votre choix", p),
       questions_waiting: ui("{count} question(s) de l’équipe attendent votre réponse", p),
       goals_to_confirm: ui("{count} objectif(s) à confirmer comme atteint(s) ou non", p),
       proposals_ready: ui("{count} proposition(s) prête(s) à confirmer · {kind}", p),

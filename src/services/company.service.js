@@ -421,6 +421,10 @@ export async function approveAction(id, pendingId, scope = 'once') {
   const charter = await _loadCharter(id);
   const pending = (await gov.pending(id)).find(item => item.id === pendingId);
   if (!pending) throw new Error('This action is no longer waiting for approval.');
+  // Records that came to disagree since the action was asked for hold it: the owner answers the question first.
+  const { registerWait } = await import('./company/companyRegister.js');
+  const waits = await registerWait(id, pending.action);
+  if (waits) throw new Error(waits.reason);
   // "For this task" is checked before the task is claimed: a payment, a message, a publication, a deletion or
   // anything that leaves the device or cannot be undone is allowed once.
   if (scope === 'task') {

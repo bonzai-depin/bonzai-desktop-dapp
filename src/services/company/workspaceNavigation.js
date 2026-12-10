@@ -13,7 +13,7 @@ export const workspaceViews = [
   ['command', 'Chat', 'chat_bubble'],
   ['issues', 'Backlog', 'checklist'], ['activity', 'Activity', 'graphic_eq'],
   ['approvals', 'Inbox', 'inbox'], ['deliverables', 'Results', 'folder_open'],
-  ['org', 'Team', 'groups'], ['mission', 'Mission', 'flag'],
+  ['org', 'Team', 'groups'], ['mission', 'Mission', 'flag'], ['register', 'Company register', 'menu_book'],
   ['connectors', 'Tools', 'extension'], ['charter', 'Team settings', 'settings'],
   ['billing', 'Billing', 'receipt_long'], ['purchasing', 'Purchasing', 'shopping_bag'],
 ].map(([value, label, icon]) => ({ key: value, value, label, icon }));
@@ -130,7 +130,8 @@ export function workspaceNavigation(channels, state = {}, charter = {}) {
   const inbox = { ...viewByValue('approvals'), section: 'approvals',
     ...(workflow ? { label: 'Review', icon: 'fact_check' } : {}),
     badge: workflow ? workflowReviewApprovals(state, charter).length + workflowReviewTasks(state, charter).length : reviewCount(state) + workflowReviewTasks(state, charter).length };
-  const teamViews = (workflow ? ['org', 'issues', 'activity', 'connectors', 'charter'] : ['org', 'mission', 'issues', 'command', 'activity', 'connectors', 'charter']).map(value => ({
+  // The register is the company's, not the team's work: every team reads it, from the dock behind the work.
+  const teamViews = (workflow ? ['org', 'issues', 'activity', 'register', 'connectors', 'charter'] : ['org', 'mission', 'issues', 'command', 'activity', 'register', 'connectors', 'charter']).map(value => ({
     ...viewByValue(value), section: value, utility: true,
   }));
   const settings = { ...(maintenance ? maintenanceDestination('settings') : viewByValue('charter')), key: 'settings', label: 'Operations settings', section: 'settings' };

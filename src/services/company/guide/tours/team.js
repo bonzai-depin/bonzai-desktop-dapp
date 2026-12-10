@@ -9,6 +9,14 @@ export default {
       { target: "org-members", title: "Une carte par membre", text: "Son rôle, son réglage et le nombre de tâches qui l’attendent. Le bouton de lecture lui fait prendre tout de suite la tâche suivante." },
     ],
   },
+  "register": {
+    steps: [
+      { target: "register-head", title: "Un registre pour toute l’entreprise", text: "Le nombre de faits tirés des fiches de vos équipes. Le code les lit dans les dossiers ; aucun modèle n’en écrit." },
+      { target: "register-disputes", title: "Quand deux dossiers ne s’accordent pas", text: "Les deux valeurs restent, avec leur source. Choisissez la bonne : d’ici là, aucune équipe n’utilise l’une ou l’autre." },
+      { target: "register-filter", title: "Trier et chercher", text: "Affichez un seul type de fiche, ou tapez un nom, une adresse, un numéro." },
+      { target: "register-list", title: "Chaque valeur et sa source", text: "Sous chaque valeur : l’équipe, la fiche et la date de sa dernière modification." },
+    ],
+  },
   "mission": {
     steps: [
       { target: "mission-objective", title: "La mission", text: "L’objectif général de l’équipe. Le coordinateur s’en sert pour organiser le travail." },

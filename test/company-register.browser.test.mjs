@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+// Every team reads one register of the company, built from the records its teams keep. Each value says which
+// team's record holds it and when that record last changed. When two records disagree, both values stay, the
+// owner is asked once (in the register and in the brief of each team that holds one), and the team waits until
+// they choose: the owner's name goes with the choice.
+const url = process.env.BONZAI_UI_URL;
+const shots = process.env.BONZAI_SHOTS_DIR;
+const day = (iso) => Date.parse(`${iso}T09:00:00Z`);
+const src = (team, kind, at) => ({ teamId: team.toLowerCase(), team, kind, id: `${kind}-${team}`, at: day(at) });
+const disputed = {
+  key: 'customer|hotel du parc|address', kind: 'customer', subject: 'Hôtel du Parc', subjectKey: 'hotel du parc', fact: 'address', status: 'disputed', value: null, at: day('2026-12-09'), teams: ['maintenance', 'ventes'],
+  values: [
+    { value: '4 boulevard Général de Gaulle, 97200 Fort-de-France', sources: [src('Maintenance', 'client', '2026-12-08')] },
+    { value: '12 rue des Palmiers, 97200 Fort-de-France', sources: [src('Ventes', 'client', '2026-12-09')] },
+  ],
+};
+const facts = () => [
+  structuredClone(disputed),
+  { key: 'customer|hotel du parc|email', kind: 'customer', subject: 'Hôtel du Parc', subjectKey: 'hotel du parc', fact: 'email', status: 'agreed', value: 'accueil@hotelduparc.example', at: day('2026-12-09'), teams: ['maintenance', 'ventes'], values: [{ value: 'accueil@hotelduparc.example', sources: [src('Maintenance', 'client', '2026-12-08'), src('Ventes', 'client', '2026-12-09')] }] },
+  { key: 'site|hotel du parc/batiment b|commune', kind: 'site', subject: 'Bâtiment B (Hôtel du Parc)', subjectKey: 'hotel du parc/batiment b', fact: 'commune', status: 'single', value: 'Fort-de-France', at: day('2026-11-20'), teams: ['maintenance'], values: [{ value: 'Fort-de-France', sources: [src('Maintenance', 'site', '2026-11-20')] }] },
+  { key: 'supplier|clim pro|email', kind: 'supplier', subject: 'Clim Pro Antilles', subjectKey: 'clim pro antilles', fact: 'email', status: 'answered', value: 'achats@climpro.example', answer: { value: 'achats@climpro.example', by: 'Mme Hoarau', at: day('2026-12-02') }, at: day('2026-12-01'), teams: ['achats', 'maintenance'], values: [{ value: 'achats@climpro.example', sources: [src('Achats', 'supplier', '2026-12-01')] }, { value: 'ventes@climpro.example', sources: [src('Maintenance', 'supplier', '2026-10-14')] }] },
+  { key: 'term|contrat 2026|ends', kind: 'term', subject: 'Contrat de maintenance 2026', subjectKey: 'contrat de maintenance 2026', fact: 'ends', status: 'single', value: '2026-12-31', at: day('2026-01-05'), teams: ['maintenance'], values: [{ value: '2026-12-31', sources: [src('Maintenance', 'contract', '2026-01-05')] }] },
+  { key: 'decider|achats:mme hoarau|approves', kind: 'decider', subject: 'Mme Hoarau', subjectKey: 'achats:mme hoarau', fact: 'approves', status: 'single', value: 'purchases_direction', at: day('2026-11-02'), teams: ['achats'], values: [{ value: 'purchases_direction', sources: [{ teamId: 'achats', team: 'Achats', kind: 'purchasing_policy', id: 'achats', at: day('2026-11-02') }] }] },
+];
+
+async function mount(page, { theme = 'dark', locale = 'en', view = 'register' } = {}) {
+  await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+  await page.goto(`${url}/src/assets/tokens.css`);
+  await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
+  await page.evaluate(async ({ facts, locale, view, now }) => {
+    localStorage.removeItem('bz.owner.name');
+    const calls = (window.fixture = { calls: [], facts }).calls;
+    // The register as the main process gives it; an answer turns the disputed fact into the owner's choice.
+    const methods = {
+      register: () => ({ facts: window.fixture.facts, disputed: window.fixture.facts.filter((f) => f.status === 'disputed').length, teams: 3 }),
+      registerAnswer: (input) => {
+        const f = window.fixture.facts.find((x) => x.key === input.key);
+        Object.assign(f, { status: 'answered', value: input.value, answer: { value: input.value, by: input.answeredBy, at: now } });
+        return f;
+      },
+      brief: () => {
+        const open = window.fixture.facts.filter((f) => f.status === 'disputed');
+        return { generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ['team'], empty: false, outcome: { domain: 'team', days: 30, goals: { active: 1, met: 0, late: 0, none: false }, blockers: [] },
+          sections: { arrived: [], done: [], unplaced: [], watch: [], decide: open.length ? [{ code: 'facts_disputed', count: open.length, params: {}, refs: open.map((f) => ({ type: 'fact', id: f.key, label: f.subject, kind: f.kind, fact: f.fact, values: f.values })) }] : [] } };
+      },
+      rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
+    };
+    window.electronAPI = { db: { team: { brief: async (companyId, method, input) => { calls.push([method, input]); return structuredClone(methods[method](input)); }, onChanged: () => () => {} } } };
+    const source = await fetch('/src/components/company/CompanyRegister.vue').then((r) => r.text());
+    const vue = source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1];
+    const { createApp, h } = await import(vue);
+    const { i18n, createI18nPlugin } = await import('/src/i18n/index.js');
+    i18n.setLocale(locale);
+    window.fixture.i18n = i18n;
+    const { default: View } = await import(view === 'brief' ? '/src/components/company/CompanyBrief.vue' : '/src/components/company/CompanyRegister.vue');
+    const props = view === 'brief' ? { companyId: 'ventes', tasks: [], roles: ['CEO'] } : { companyId: 'ventes' };
+    createApp({ render: () => h(View, props) }).use(createI18nPlugin()).mount('#app');
+  }, { facts: facts(), locale, view, now: day('2026-12-10') });
+}
+
+test('the register shows every fact with its source and date, and a disagreement waits for the owner’s choice', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await mount(page);
+    const head = page.locator('.register-figures');
+    await page.waitForFunction(() => [...document.querySelectorAll('.register-figures b')].map((b) => b.textContent.trim()).join(',') === '6,1,3');
+
+    // The disagreement: both values, each under the team and record that hold it, and the date that record changed.
+    const question = page.locator('.register-question').first();
+    await question.getByText('Your records give 2 values. Which one is right? Until you choose, the team uses none of them.').waitFor();
+    await question.getByText('Maintenance · customer record · December 8, 2026').waitFor();
+    await question.getByText('Ventes · customer record · December 9, 2026').waitFor();
+    const keep = question.getByRole('button', { name: 'Keep this value' });
+    assert.equal(await keep.isDisabled(), true, 'nothing is chosen yet');
+    await question.getByText('12 rue des Palmiers, 97200 Fort-de-France').click();
+    assert.equal(await keep.isDisabled(), true, 'the owner’s name goes with the choice');
+    await question.getByLabel('Your name, for the log').fill('Wilhem');
+    await keep.click();
+    await page.waitForFunction(() => window.fixture.calls.some(([m]) => m === 'registerAnswer'));
+    const [, answer] = (await page.evaluate(() => window.fixture.calls)).find(([m]) => m === 'registerAnswer');
+    assert.deepEqual(answer, { key: 'customer|hotel du parc|address', value: '12 rue des Palmiers, 97200 Fort-de-France', answeredBy: 'Wilhem' });
+    await page.getByText('Chosen by Wilhem on December 10, 2026').waitFor();
+    assert.equal(await page.locator('.register-question').count(), 0, 'answered, the question is gone');
+
+    // An agreed value cites every record that holds it; the owner's earlier choice says who chose and when.
+    const email = page.locator('.register-subject').filter({ hasText: 'Hôtel du Parc' }).locator('.register-fact').filter({ hasText: 'accueil@hotelduparc.example' });
+    await email.getByText('Maintenance · customer record · December 8, 2026').waitFor();
+    await email.getByText('Ventes · customer record · December 9, 2026').waitFor();
+    // The owner's earlier choice cites the record that holds it; the record that still says otherwise is named apart.
+    const chosen = page.locator('.register-subject').filter({ hasText: 'Clim Pro Antilles' });
+    await chosen.getByText('Chosen by Mme Hoarau on December 2, 2026').waitFor();
+    assert.match((await chosen.locator('.register-value').first().innerText()).replace(/\s+/g, ' '), /^achats@climpro\.example Achats · supplier record · December 1, 2026 Chosen by/);
+    await chosen.locator('.register-value--other').getByText('Another record still says ventes@climpro.example').waitFor();
+    await chosen.locator('.register-value--other').getByText('Maintenance · supplier record · October 14, 2026').waitFor();
+    // The app's own codes are said as words.
+    await page.getByText('purchases, including above the management threshold').waitFor();
+
+    // One kind at a time, or a search on a name, an address or a number.
+    await page.getByRole('button', { name: /^Supplier/ }).click();
+    assert.deepEqual(await page.locator('.register-subject h4').allInnerTexts(), ['Clim Pro Antilles']);
+    await page.getByRole('button', { name: /^All/ }).click();
+    await page.getByLabel('Search a name, an address, a number').fill('palmiers');
+    assert.deepEqual(await page.locator('.register-subject h4').allInnerTexts(), ['Hôtel du Parc']);
+    await page.getByLabel('Search a name, an address, a number').fill('zzz');
+    await page.getByText('No fact matches.').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('two records that disagree make one question in the brief, answered there for every team', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await mount(page, { view: 'brief' });
+    const line = page.locator('.brief-line').filter({ hasText: 'your records disagree on' });
+    await line.getByText(/fact your records disagree on: the team waits for your choice/).waitFor();
+    assert.equal(await line.count(), 1, 'one question');
+    await line.locator('.brief-line__head').click();
+    const question = line.locator('.register-question');
+    await question.getByText('Hôtel du Parc · Address').waitFor();
+    await question.getByText('4 boulevard Général de Gaulle, 97200 Fort-de-France').click();
+    await question.getByLabel('Your name, for the log').fill('Wilhem');
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 1000 });
+        await page.screenshot({ path: `${shots}/register-brief-question-${theme}-${width}.png`, fullPage: true });
+      }
+    }
+    await question.getByRole('button', { name: 'Keep this value' }).click();
+    await page.waitForFunction(() => !document.querySelector('.register-question'));
+    assert.equal(await page.locator('.brief-line').filter({ hasText: 'your records disagree on' }).count(), 0, 'the brief no longer asks');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('the register reads well in dark and light, wide and narrow, in every language', { skip: !url, timeout: 150000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const page = await browser.newPage({ viewport: { width, height: 1000 } }), errors = [];
+      page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+      await mount(page, { theme });
+      await page.locator('.register-question').waitFor();
+      await page.waitForTimeout(800);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/register-${theme}-${width}.png`, fullPage: true });
+      for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
+        await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+        await page.waitForFunction(() => !document.querySelector('.register')?.innerText.includes('Keep this value')).catch(async () => assert.fail(`${locale}: ${await page.locator('.register').innerText()}`));
+        const text = (await page.locator('.register').innerText()).replace(/Hôtel du Parc|Clim Pro Antilles|Mme Hoarau|Maintenance|Fort-de-France|Contrat de maintenance 2026/g, '');
+        assert.doesNotMatch(text, /\b(?:Customer|Supplier|Address|Keep this value|Your records|customer record|Facts|To decide|Teams|Search|December|Who decides|Chosen by|Another record)\b/, `${locale}: every word of the register is in the owner's language`);
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

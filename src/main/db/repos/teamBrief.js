@@ -2,6 +2,7 @@ import { get } from "../connection.js";
 import * as intake from "./companyIntake.js";
 import * as standing from "./teamStanding.js";
 import * as trades from "./teamTrades.js";
+import * as register from "./companyRegister.js";
 import { TEAM_ACTIONS } from "../../../shared/teamRules.js";
 import { takeSentence } from "../../../shared/teamSentence.js";
 
@@ -69,6 +70,8 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
       action: { type: String(action.type || a.cls || ""), ...(typeof action.recordId === "string" ? { recordId: action.recordId } : {}), ...(input ? { input } : {}) } };
   };
   sections.decide.push(...line("approvals_waiting", approvals, approvalRef));
+  // Two records of the company disagree on a fact this team holds: the owner chooses, and nothing uses either value meanwhile.
+  sections.decide.push(...register.briefLine(companyId, { now }));
   sections.decide.push(...line("questions_waiting", tasks("status NOT IN ('done','cancelled') AND json_extract(execution,'$.agent.status')='waiting_owner'"), taskRef));
   const goals = read("id, title", "goals WHERE company_id=? AND status='active' AND json_extract(outcome,'$.status')='pending_review'", "ORDER BY updated_at DESC LIMIT 50", companyId);
   sections.decide.push(...line("goals_to_confirm", goals, (g) => ({ type: "goal", id: g.id, label: String(g.title).slice(0, 160) })));

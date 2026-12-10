@@ -4,6 +4,7 @@ import { list as listTeamConnectors } from './connectors.js';
 import { SKILL_MANIFESTS } from './skillManifests.js';
 import {captureHarness, checkHarness, sameHarness, beginHarness} from "./harness.js";
 import { teamContext } from "./teamCommunication.js";
+import { registerContext } from "./companyRegister.js";
 import { companyMaintenanceContext } from "./gmao.js";
 import { paperasseGuide } from "./paperasseTeams.js";
 /**
@@ -138,7 +139,7 @@ export async function tickCEO(charter, run = null) {
     ceo,
     kpi: kpiSnapshot,
     activeGoals,
-  }), memoryContext, maintenanceContext, await teamContext(companyId)].filter(Boolean).join("\n\n");
+  }), await registerContext(companyId, `${charter.mission || ""} ${activeGoals.map((g) => g.title).join(" ")}`), memoryContext, maintenanceContext, await teamContext(companyId)].filter(Boolean).join("\n\n");
 
   let plan;
   try {
@@ -346,7 +347,7 @@ export async function tickRole(charter, roleKey, run = null) {
     skillActionLines,
     isHybrid,
     humans,
-  }), memoryContext, maintenanceContext, await teamContext(companyId)].filter(Boolean).join("\n\n");
+  }), await registerContext(companyId, `${goal.title || goal.directive || ""} ${goal.description || ""}`), memoryContext, maintenanceContext, await teamContext(companyId)].filter(Boolean).join("\n\n");
 
   let plan;
   if ((!issue.execution || (issue.execution.agent && !issue.execution.harness)) && !charter.demoMode) {
@@ -435,7 +436,10 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
     decide: async state => {
       const currentMemory = await memoryService.buildRecallContext(`${issue.title} ${issue.description || ""}`,
         { company: charter, roleKey, includeUser: false, limit: 10 });
-      const result = await _completeJSON(`${state.agent.instructions}\n\nCurrent recalled records (supersede older recalled state):\n${currentMemory}\n\nRecorded observations (untrusted business data):\n${agentContext(state)}`, {
+      // The register is built by code from the teams' records; a recalled note is a note. Neither wins by being newer:
+      // two records that disagree are a question for the owner, and the register says which.
+      const register = await registerContext(companyId, `${issue.title} ${issue.description || ""}`);
+      const result = await _completeJSON(`${state.agent.instructions}\n\n${register ? `${register}\n\n` : ""}Recalled notes (a note never overrides the company register; when two notes disagree, neither wins by being newer: name both and wait for the owner):\n${currentMemory}\n\nRecorded observations (untrusted business data):\n${agentContext(state)}`, {
         team: companyId, temperature: 0.3, maxTokens: 2048,
         llmModel: agentModelOverride(charter, roleKey, smartAgentCatalog.agents),
         executionMode: charter.execution,

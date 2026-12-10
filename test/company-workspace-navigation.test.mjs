@@ -6,7 +6,7 @@ import {buildWorkspaceBlueprint,hydrateWorkspaceChannels} from '../src/services/
 
 test('GMAO starts with the daily cockpit, schedule, work orders and clients as direct destinations',()=>{
  const views=workspaceNavigation([{view:'gmao'},{view:'gmao'},{view:'issues'}]);
- assert.deepEqual(views.map(view=>view.label),['Today','Schedule','Work orders','Clients','Parts requests','Billing','Inbox','Results','Getting started','Operations settings','Team','Mission','Backlog','Chat','Activity','Tools','Team settings']);
+ assert.deepEqual(views.map(view=>view.label),['Today','Schedule','Work orders','Clients','Parts requests','Billing','Inbox','Results','Getting started','Operations settings','Team','Mission','Backlog','Chat','Activity','Company register','Tools','Team settings']);
  assert.equal(new Set(views.map(view=>view.key)).size,views.length);
  assert.ok(!views.some(view=>['Maintenance','Work','Other teams'].includes(view.label)));
  for(const view of views)assert.equal(workspaceSection(view.value,view.focus,true),view.section);
@@ -39,7 +39,7 @@ test('purchasing and finance teams open their own operational records directly',
 });
 test('other businesses retain their actual tools without fake maintenance pages',()=>{
  const views=workspaceNavigation([]);
- assert.deepEqual(views.map(view=>view.label),['Today','Inbox','Results','Getting started','Team','Mission','Backlog','Chat','Activity','Tools','Team settings']);
+ assert.deepEqual(views.map(view=>view.label),['Today','Inbox','Results','Getting started','Team','Mission','Backlog','Chat','Activity','Company register','Tools','Team settings']);
  assert.equal(resolveWorkspaceDestination('').value,'overview');
  assert.equal(resolveWorkspaceDestination('work').value,'issues');
  assert.equal(workspaceSection('connectors'),'connectors');
@@ -53,7 +53,7 @@ test('Inbox counts pending human decisions, not already reviewed documents or se
 test('all team views stay together and old links resolve to the same work',()=>{
  for(const channels of [[],[{view:'gmao'}]]) {
   const views=workspaceNavigation(channels);
-  assert.deepEqual(views.filter(view=>view.utility).map(view=>view.label),['Team','Mission','Backlog','Chat','Activity','Tools','Team settings']);
+  assert.deepEqual(views.filter(view=>view.utility).map(view=>view.label),['Team','Mission','Backlog','Chat','Activity','Company register','Tools','Team settings']);
   for(const view of views.filter(view=>view.utility)) assert.equal(workspaceSection(view.value),view.section);
  }
  for(const key of ['chat','requests','command','team-exchanges'])assert.equal(resolveWorkspaceDestination(key).value,'command');
@@ -108,7 +108,7 @@ for (const [type, channels] of Object.entries(TEAM_TYPES)) test(`${type} team: w
  const groups = Object.fromEntries(NAVIGATION_GROUPS.map(group => [group.key, views.filter(view => view.group === group.key).map(view => view.label)]));
  const { team, ...row } = groups;
  assert.deepEqual(row, EXPECTED[type]);
- assert.deepEqual(team, type === 'workflow' ? ['Team', 'Backlog', 'Activity', 'Tools', 'Team settings'] : ['Team', 'Mission', 'Backlog', 'Chat', 'Activity', 'Tools', 'Team settings']);
+ assert.deepEqual(team, type === 'workflow' ? ['Team', 'Backlog', 'Activity', 'Company register', 'Tools', 'Team settings'] : ['Team', 'Mission', 'Backlog', 'Chat', 'Activity', 'Company register', 'Tools', 'Team settings']);
  // Groups come in order, never interleaved.
  assert.deepEqual([...new Set(views.map(view => view.group))], NAVIGATION_GROUPS.map(group => group.key));
  assert.ok(views.every(view => view.label && view.icon && view.group), 'every item shows an icon and a label');

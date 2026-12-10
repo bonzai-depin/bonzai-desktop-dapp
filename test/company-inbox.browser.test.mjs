@@ -60,7 +60,9 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
    Object.assign(dashboard.value.store,{refreshActive:store.refreshActive,approve:store.approve,reject:store.reject});
   });
   const nav=page.getByRole('navigation',{name:'Team workspace'});
-  await nav.waitFor();assert.equal(await nav.getByRole('button').count(),17);
+  await nav.waitFor();assert.equal(await nav.getByRole('button').count(),18);
+  // Every team reads the company register from its dock.
+  await nav.getByRole('button',{name:'Company register',exact:true}).waitFor();
   await nav.getByRole('button',{name:'Getting started',exact:true}).waitFor();
   await nav.getByRole('button',{name:'Today',exact:true}).click();
   assert.equal(await page.getByRole('heading',{name:'Today',exact:true}).count(),1,'Today opens the operational cockpit');

@@ -22,6 +22,7 @@ export const VIEW_DESCRIPTIONS = Object.freeze({
   deliverables: "Ce que l’équipe a produit : documents, rapports et fichiers prêts à l’emploi.",
   org: "Les membres de l’équipe, leur rôle et ce qu’ils font.",
   mission: "La mission de l’équipe et les objectifs qu’elle poursuit.",
+  register: "Ce que vos équipes savent de vos clients, sites, contacts, fournisseurs et conditions, chaque valeur avec son dossier et sa date.",
   connectors: "Les outils et services auxquels l’équipe a accès.",
   charter: "Le nom, les règles, les membres et les limites de l’équipe ; son export et sa suppression.",
   billing: "Devis, factures et paiements des clients.",

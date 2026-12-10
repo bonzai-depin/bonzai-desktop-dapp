@@ -21,6 +21,7 @@ import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyProposal from "./CompanyProposal.vue";
 import SecondStep from "./SecondStep.vue";
 import CompanyRenderingPurchases from "./CompanyRenderingPurchases.vue";
+import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 
 /**
  * The page every team opens on, maintenance apart (it has its own, built on the same pieces): a
@@ -476,6 +477,10 @@ const examples = computed(() => (hasTrade.value
               <p class="brief-sub">{{ ui("Vous avez approuvé ces actions {count} fois de suite sans rien changer. Vous pouvez les laisser se faire sans vous demander : elles restent dans l’équipe, s’annulent ici, et la permission se retire à tout moment.", { count: l.count }) }}</p>
               <label class="brief-field"><span>{{ ui("Votre nom, pour le journal") }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
               <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim()" @click="enable(l)">{{ ui("Laisser faire sans demander") }}</button></div>
+            </div>
+            <!-- Two records disagree: each fact is one question, answered here for every team. -->
+            <div v-else-if="l.code === 'facts_disputed'" class="brief-questions">
+              <CompanyRegisterQuestion v-for="r in l.refs" :key="r.id + r.values.map((v) => v.value).join('|')" :company-id="companyId" :fact="r" @answered="load" />
             </div>
             <template v-else-if="l.code === 'rule_breach'">
               <ul><li v-for="r in l.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><small v-if="r.missing">{{ missingText(r) }}</small></button></li></ul>
