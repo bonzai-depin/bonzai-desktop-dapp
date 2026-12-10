@@ -42,8 +42,12 @@ test('training setup and help views work through sidebar clicks at desktop and n
     await page.locator('.harness-view').evaluate(el=>el.scrollTop=el.scrollHeight);
     assert.equal(await page.locator('.harness-view').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     await go('Licenses'); await page.locator('.bz-license').waitFor();
-    await page.getByRole('searchbox',{name:'Search models'}).fill('FLUX');
-    await page.getByRole('button',{name:/License details for FLUX/}).click();
+    // A model the catalog holds today, read from flagship.js, never a name that can leave it (FLUX did): the first
+    // media model, named as its license row names it, without its quantization.
+    const model=await page.evaluate(async()=>{const {MODEL_REQUIREMENTS}=await import('/src/skills/flagship.js');return Object.values(MODEL_REQUIREMENTS).find(m=>m.type!=='llm'&&m.name)?.name.replace(/\sQ[0-9A-Z_]+$/,'');});
+    assert.ok(model,'the catalog holds a media model');
+    await page.getByRole('searchbox',{name:'Search models'}).fill(model);
+    await page.getByRole('button',{name:`License details for ${model}`,exact:true}).click();
     await page.locator('.bz-license__detail').waitFor();
     await page.getByRole('searchbox',{name:'Search models'}).fill('no-model-with-this-name');
     await page.locator('.bz-license__empty').waitFor();

@@ -51,6 +51,8 @@ test('compact authentication controls retain accessible labels', () => {
   const app = read('src/App.vue')
   assert.match(app, /bz-sidebar__auth-icon/)
   assert.match(app, /bz-sidebar__auth-label/)
-  assert.match(app, /:title="i18n\.t\('connection\.title'\)"/)
+  // Compact, its label is hidden: the button keeps its accessible name, and its tip, not a native title, names it.
+  assert.match(app, /:aria-label="i18n\.t\('connection\.title'\)"/)
+  assert.match(app, /v-tip="sidebarCompact \? \{ name: i18n\.t\('connection\.title'\)/)
   assert.match(app, /\.bz-sidebar__auth-label \{ display: none; \}/)
 })
