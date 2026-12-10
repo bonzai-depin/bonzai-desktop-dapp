@@ -127,6 +127,10 @@ test('a slot purchase awaiting confirmation outlives a restart, blocks another a
     assert.equal(await status.getByRole('link').getAttribute('href'), `${chain.explorer}/tx/${hash(1)}`);
     assert.ok(await review.isDisabled(), 'no second purchase while one is unconfirmed');
     assert.equal(await described(review), 'Check the submitted transaction before another purchase.');
+    // What to do if it never confirms is in the line's tip: the wallet that sent it can speed it up or cancel it.
+    const said = status.locator('.agent-slot-status');
+    assert.equal(await described(said), 'If it stays pending, speed it up or cancel it in your wallet, then check again here.');
+    assert.equal(await said.getAttribute('tabindex'), '0', 'the tip is reached by keyboard');
     // Still on its way: it stays pending, and says so.
     await button(page, 'Check confirmation').click();
     await page.getByRole('alert').filter({ hasText: 'Still awaiting confirmation. Do not purchase again.' }).waitFor();
@@ -135,6 +139,7 @@ test('a slot purchase awaiting confirmation outlives a restart, blocks another a
     await page.evaluate((h) => { window.chain.receipts[h] = { hash: h, status: 1 }; }, hash(1));
     await button(page, 'Check confirmation').click();
     await status.filter({ hasText: 'Slot minted. Find your slots to attach it.' }).waitFor();
+    assert.equal(await described(said), '', 'a settled purchase needs no tip');
     assert.equal(await button(page, 'Check confirmation').count(), 0);
     assert.equal(await page.getByRole('alert').count(), 0);
     assert.ok(!(await review.isDisabled()));

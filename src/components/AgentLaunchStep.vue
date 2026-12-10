@@ -19,7 +19,7 @@
             <button class="bz-btn" :class="lead === 'buy' ? 'bz-btn--primary' : 'bz-btn--secondary'" :disabled="!!off.buy" v-tip="off.buy || $t('agentScreen.launchBuyTip')" @click="buySlot">{{ $t('agentScreen.launchBuy') }}</button>
             <button class="bz-btn bz-btn--ghost" :disabled="!!off.busy" v-tip="off.busy || $t('agentScreen.launchCancelTip')" @click="sale = null">{{ $t('agentScreen.launchCancel') }}</button>
           </div>
-          <p v-if="purchase" role="status"><a :href="`${explorer}/tx/${purchase.hash}`" target="_blank" rel="noopener noreferrer" v-tip="$t('agentScreen.launchTxTip')">{{ $t('agentScreen.launchTxLink') }}</a> · {{ $t(purchaseStatus) }}</p>
+          <p v-if="purchase" role="status"><a :href="`${explorer}/tx/${purchase.hash}`" target="_blank" rel="noopener noreferrer" v-tip="$t('agentScreen.launchTxTip')">{{ $t('agentScreen.launchTxLink') }}</a> · <span class="agent-slot-status" :tabindex="purchasePending ? 0 : null" v-tip="purchasePending ? $t('agentScreen.launchTxPendingTip') : ''">{{ $t(purchaseStatus) }}</span></p>
           <button v-if="purchasePending" class="bz-btn bz-btn--ghost" :disabled="!!off.busy" v-tip="off.busy || $t('agentScreen.launchCheckTip')" @click="checkSlot">{{ $t('agentScreen.launchCheck') }}</button>
           <p v-if="searched && !slots.length">{{ $t('agentScreen.launchNoSlots') }}</p>
         </template>
