@@ -192,6 +192,19 @@ test('every figure on a card for 120.4 GB and 3.4 GB reads 123.8 GB, and so does
   assert.doesNotMatch(roleplay, /downloadSize\(/, 'no figure in Roleplay is read on its own');
 });
 
+// The 3D view's card for the image model it paints with: its rows come from missingFromPlan. A part the plan does not
+// size says so in words, and the owner's damaged copy is said on its row, as on every other card.
+test('the painting model\'s rows say "Size not known" for a part the plan does not size, and "Damaged" for a damaged copy', async () => {
+  const { missingFromPlan } = await import('../src/services/sceneAssets.service.js');
+  const items = missingFromPlan({ ok: false, repos: [{ repo: 'Qwen/Qwen-Image-2.1-Turbo', ok: false, missing: 2 }],
+    required_files: [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', ok: false, expected_size: 3e9, damaged: true }] });
+  const html = await render({ category: 'image', items });
+  assert.match(html, />Size not known</);
+  assert.match(html, /3\.0 GB/);
+  assert.match(html, /Damaged; download again/);
+  assert.doesNotMatch(html, /qwen/i, 'the rows name their parts, not the model');
+});
+
 // One byte free reads as nothing free, in words.
 test('a card with under 1 kB free says no space is free', async () => {
   const crumbs = await render({ category: 'image', items: [{ name: 'model.gguf', label: 'Model', bytes: 2e9 }], freeBytes: 1 });

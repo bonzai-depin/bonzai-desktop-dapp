@@ -11,7 +11,7 @@
 import axios from 'axios';
 import { paintAll, looksLikeScene, paintingAt, paintingSeconds, notePace, chosenResolution, PAINT_RESOLUTIONS } from '../components/gen3d/generatedAssets.js';
 import { routeFlaskRequest } from './inferenceRouter.service.js';
-import { fileBytes } from '../utils/downloadPresentation.js';
+import { planRows } from '../utils/downloadPresentation.js';
 
 const DATABASE = 'bonzai-3d-generated', STORE = 'assets';
 let opening = null;
@@ -47,11 +47,13 @@ function blobOf(base64, type = 'image/webp') {
 /** The pipeline that paints for a scene, as the media service names it. */
 export const PAINT_PIPELINE = 'image_turbo';
 
-/** What a pipeline plan says is not on this device yet: model repositories and single files, the GGUF among them. */
+/**
+ * What a pipeline plan says is not on this device yet: model repositories and single files, the GGUF among them,
+ * read as every Download Required card reads a plan (planRows). Each carries its pinned size, null when the plan has
+ * none (the card then says "Size not known"), and is marked damaged when the owner's copy is.
+ */
 export function missingFromPlan(plan) {
-  const repos = (Array.isArray(plan?.repos) ? plan.repos : []).filter(repo => repo && (repo.ok === false || (Array.isArray(repo.missing) ? repo.missing.length : Number(repo.missing) || 0) > 0)).map(repo => ({ name: String(repo.repo ?? ''), category: 'image', bytes: Number.isFinite(repo.bytes) ? repo.bytes : null }));
-  const files = (Array.isArray(plan?.required_files) ? plan.required_files : []).filter(file => file && file.ok !== true).map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category: 'image', bytes: fileBytes(file) }));
-  const missing = [...repos, ...files].filter(item => item.name);
+  const missing = planRows(plan, 'image').map(row => ({ name: row.repo || row.name, category: 'image', bytes: row.bytes, ...(row.damaged ? { damaged: true } : {}) }));
   // Not ready and nothing named: the model itself is what is missing.
   return missing.length || plan?.ok ? missing : [{ name: '', category: 'image' }];
 }

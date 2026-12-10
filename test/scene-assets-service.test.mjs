@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PAINT_PIPELINE, PAINT_WAIT, awaitingPaint, fetchPaintingModel, missingFromPlan, paintResolution, paintScene, paintingAsk, paintingModelStatus, paintingWait, requestPainting } from '../src/services/sceneAssets.service.js';
 import { notePace } from '../src/components/gen3d/generatedAssets.js';
+import { planRows } from '../src/utils/downloadPresentation.js';
 
 // What this device kept before a resolution could be chosen: a quarter of an hour for one painting, and the 512 px
 // painting that took it 280 s. The workspace reads its settings from here, as it does in the app.
@@ -50,10 +51,18 @@ const NOTHING_HERE = { ok: false, repos: [{ repo: 'Qwen/Qwen-Image-2.1-Turbo', o
   required_files: [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', path: '/models/qwen-image-2.1-turbo-q4_k_m.gguf', exists: false, ok: false }, { name: 'qwen-image-2.1-lora.safetensors', path: '/models/qwen-image-2.1-lora.safetensors', exists: true, ok: true }] };
 
 test('painting names everything the turbo image model still needs, the GGUF among it', () => {
-  assert.deepEqual(missingFromPlan(NOTHING_HERE), [{ name: 'Qwen/Qwen-Image-2.1-Turbo', category: 'image' }, { name: 'qwen-image-2.1-turbo-q4_k_m.gguf', category: 'image' }]);
+  // A part the plan does not size has no size: its row on the card says "Size not known", never a figure.
+  assert.deepEqual(missingFromPlan(NOTHING_HERE), [{ name: 'Qwen/Qwen-Image-2.1-Turbo', category: 'image', bytes: null }, { name: 'qwen-image-2.1-turbo-q4_k_m.gguf', category: 'image', bytes: null }]);
+  // Read as every Download Required card reads a plan: the pinned sizes, an older answer's 0 as unknown, and the
+  // owner's damaged copy said so on its row.
+  const sized = { ok: false, repos: [{ repo: 'Qwen/Qwen-Image-2.1-Turbo', ok: false, missing: 2, bytes: 5e9 }, { repo: 'a/older', ok: false, missing: 1, bytes: 0 }],
+    required_files: [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', ok: false, expected_size: 3e9, damaged: true }] };
+  assert.deepEqual(missingFromPlan(sized), [{ name: 'Qwen/Qwen-Image-2.1-Turbo', category: 'image', bytes: 5e9 }, { name: 'a/older', category: 'image', bytes: null },
+    { name: 'qwen-image-2.1-turbo-q4_k_m.gguf', category: 'image', bytes: 3e9, damaged: true }]);
+  assert.deepEqual(missingFromPlan(sized).map(({ name, bytes }) => [name, bytes]), planRows(sized, 'image').map(row => [row.repo || row.name, row.bytes]));
   // A file that is there but cut short is not there.
   assert.deepEqual(missingFromPlan({ ok: false, repos: [{ repo: 'Qwen/Qwen-Image-2.1-Turbo', ok: true, missing: [] }], required_files: [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', exists: true, ok: false, reason: 'size_mismatch:10!=20' }] }),
-    [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', category: 'image' }]);
+    [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', category: 'image', bytes: null }]);
   assert.deepEqual(missingFromPlan({ ok: true, repos: [{ repo: 'a/b', ok: true, missing: 0 }], required_files: [{ path: 'x.gguf', ok: true }] }), []);
   // Not ready and nothing named is still not ready: the requirement is shown, not dropped.
   assert.deepEqual(missingFromPlan({ ok: false }), [{ name: '', category: 'image' }]);
