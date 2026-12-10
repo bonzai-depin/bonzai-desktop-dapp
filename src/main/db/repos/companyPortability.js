@@ -202,6 +202,8 @@ export function importBundle(bundle, options = {}) {
         if (table === 'company_automation_runs' && row.status === 'running') { row.status = 'interrupted'; row.finished_at = Date.now(); }
         if (table === 'issue_attempts' && row.status === 'running') { row.status = 'interrupted'; row.finished_at = Date.now(); }
         if (table === 'pending_approvals' && row.status === 'pending') { row.status = 'expired'; row.reject_reason = 'Review task inputs and request fresh approval after restore.'; }
+        // "Allowed for this task" is earned again in the copy too: the grant stays in the trail, revoked.
+        if (table === 'pending_approvals' && row.scope === 'task' && row.grant_id == null) row.scope = 'revoked';
         if (table === 'issues') {
           const execution = parse(row.execution);
           if (execution?.steps) {

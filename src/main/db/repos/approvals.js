@@ -11,6 +11,7 @@ import { eq, and, desc } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
 import { pendingApprovals } from "../schema/companies.js";
+import { grantCovers, taskGrantClass } from "../../../shared/taskGrants.js";
 
 export function enqueue(companyId, { cls, action, role, requestedBy, issueId = null, stepId = null }) {
   const { orm, db } = get();
@@ -48,7 +49,8 @@ export function pending(companyId) {
 
 /**
  * The owner allows a waiting action. `scope` "task" also lets the same task's role run this kind of action again
- * without asking (see useTaskGrant); the caller decides whether the action may be allowed so. Anything else is once.
+ * without asking (see useTaskGrant). Only work on the task-grant allowlist can be allowed so, whatever the caller
+ * asks: a payment, a signature, an order or a move into a final state is refused here, in the main process.
  */
 export function approve(companyId, pendingId, scope = "once") {
   const { orm, db } = get();
@@ -57,6 +59,7 @@ export function approve(companyId, pendingId, scope = "once") {
   if (!row) throw new Error("pending action not found");
   if (row.status !== "pending") throw new Error(`already ${row.status}`);
   if (scope === "task" && !row.issue_id) throw new Error("Only an action of a task can be allowed for its task.");
+  if (scope === "task" && taskGrantClass(JSON.parse(row.action)) === null) throw new Error("This action can only be allowed once.");
   orm.update(pendingApprovals)
     .set({ status: "approved", decidedAt: Date.now(), scope: scope === "task" ? "task" : "once" })
     .where(eq(pendingApprovals.id, pendingId)).run();
@@ -64,17 +67,19 @@ export function approve(companyId, pendingId, scope = "once") {
 }
 
 /**
- * A later step of a task the owner allowed "for this task": same task, same role, same kind of action as an
- * approval granted with scope "task". The run is recorded as its own approved row naming that grant, so the trail
- * shows each run and who allowed it. Null when no grant holds, or when the step already has another approval.
+ * A later step of a task the owner allowed "for this task": same task, same role, same kind of action and the same
+ * class of arguments as an approval granted with scope "task" (see shared/taskGrants.js). An action off the
+ * allowlist, or one moving a record into a final state, never runs on a grant, even one written straight into the
+ * table. The run is recorded as its own approved row naming that grant, so the trail shows each run and who allowed
+ * it. Null when no grant holds, or when the step already has another approval.
  */
 export function useTaskGrant(companyId, { issueId, stepId, cls, action, role = null, requestedBy = null }) {
-  if (!issueId || !stepId || !action?.type) return null;
+  if (!issueId || !stepId || !action?.type || taskGrantClass(action) === null) return null;
   const { db } = get();
   return db.transaction(() => {
-    const grant = db.prepare(`SELECT id FROM pending_approvals WHERE company_id = ? AND issue_id = ? AND status = 'approved'
-      AND scope = 'task' AND grant_id IS NULL AND json_extract(action, '$.type') = ? AND role IS ? ORDER BY decided_at LIMIT 1`)
-      .get(companyId, issueId, action.type, role ?? null);
+    const grant = db.prepare(`SELECT id, action FROM pending_approvals WHERE company_id = ? AND issue_id = ? AND status = 'approved'
+      AND scope = 'task' AND grant_id IS NULL AND json_extract(action, '$.type') = ? AND role IS ? ORDER BY decided_at`)
+      .all(companyId, issueId, action.type, role ?? null).find((row) => grantCovers(JSON.parse(row.action), action));
     if (!grant) return null;
     const json = JSON.stringify(action);
     const existing = db.prepare("SELECT * FROM pending_approvals WHERE company_id = ? AND issue_id = ? AND step_id = ?").get(companyId, issueId, stepId);

@@ -6,6 +6,8 @@ import { EXTERNAL_ACTIONS } from "../src/services/company/governance.solo.js";
 import { OPERATIONAL_ACTIONS } from "../src/services/company/operationalActions.js";
 import { SKILL_MANIFESTS } from "../src/services/company/skillManifests.js";
 import { runFixture } from "./helpers/company-fixture.mjs";
+import { TASK_GRANTABLE, taskGrantClass } from "../src/shared/taskGrants.js";
+import { actionReach } from "../src/services/company/approvalCard.js";
 
 // The owner decides a waiting action from its card alone: what it does in one sentence of their language, its exact
 // arguments, whether it can be undone and what leaves the device. A card that hides one of these is a decision made
@@ -83,3 +85,30 @@ test("a rendering purchase is a payment card like any other: allowed once, its f
 
 test("allowed for its task, internal and reversible work runs again without asking, and nothing else does", { timeout: 120000 }, () =>
   runFixture("test/fixtures/company/approval-scope.js", /Approval scope passed/));
+
+test("only kinds of work named on the task-grant list can be allowed for a task, and none of them pays, signs, orders or leaves", () => {
+  const known = new Set(Object.values(sources).flat().map((action) => action.type));
+  for (const type of TASK_GRANTABLE) {
+    assert.ok(known.has(type), `${type} is a real action`);
+    assert.equal(actionReach({ type }), "here", `${type} stays on this device`);
+    assert.equal(onceAct({ type }), null, `${type} pays, sends, publishes or deletes nothing`);
+    assert.doesNotMatch(type.split(".").pop(), /^(?:pay|sign|issue|approve|accept|select|publish|send|delete|refund|transfer|report|record|reconcile|withdraw|charge|complete)/i, type);
+  }
+  // Everything else is asked every time, whatever its verb reads like.
+  for (const type of known) if (!TASK_GRANTABLE.includes(type)) assert.equal(allowsForTask({ type }), false, type);
+  for (const type of ["purchasing.issueOrder", "team.reportOutcome", "maintenance.signIntervention", "gmao.updateQuote", "purchasing.approveRequest", "purchasing.preparePayment", "purchasing.recordPayment", "billing.recordPayment", "grants.reconcilePayment", "purchasing.selectQuote", "hire"])
+    assert.equal(taskGrantClass({ type }), null, type);
+  // A move into a final or committing state, a committing kind or flag is never covered, even on a listed type.
+  for (const action of [
+    { type: "gmao.transitionWorkOrder", params: { status: "completed" } }, { type: "gmao.transitionWorkOrder", params: { status: "restored" } },
+    { type: "gmao.transitionWorkOrder", params: { status: "on_site", serviceAcceptance: true } }, { type: "gmao.updateStatus", status: "cancelled" },
+    { type: "sales.saveRecord", input: { type: "opportunity", stage: "accepted" } }, { type: "sales.saveRecord", input: { stage: "lost" } },
+    { type: "casework.saveRecord", input: { kind: "signature" } }, { type: "maintenance.saveRecord", input: { kind: "shutdown" } },
+    { type: "maintenance.saveRecord", input: { kind: "field_report", confirmed: true } },
+  ]) assert.equal(taskGrantClass(action), null, JSON.stringify(action));
+  // The class tells one move from another.
+  assert.notEqual(taskGrantClass({ type: "gmao.transitionWorkOrder", params: { status: "acknowledged" } }), taskGrantClass({ type: "gmao.transitionWorkOrder", params: { status: "en_route" } }));
+});
+
+test("a task grant never covers money, signatures, orders or a final state, main refuses it too, and a restored copy earns it again", { timeout: 120000 }, () =>
+  runFixture("test/fixtures/company/task-grant-allowlist.js", /Task grant allowlist passed/));

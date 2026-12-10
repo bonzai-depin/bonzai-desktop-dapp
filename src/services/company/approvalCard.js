@@ -15,6 +15,7 @@ import { actOfAction, EXTERNAL_ACTIONS } from "./governance.solo.js";
 import { OPERATIONAL_ACTIONS } from "./operationalActions.js";
 import { SKILL_MANIFESTS } from "./skillManifests.js";
 import { operationText } from "../../i18n/operations.js";
+import { taskGrantClass } from "../../shared/taskGrants.js";
 
 // A service is named as it names itself, in every language.
 const SERVICES = {
@@ -77,12 +78,11 @@ export function onceAct(action = {}) {
 }
 
 /**
- * Whether "Allow for this task" may be offered: work that stays on this device and can be changed afterwards.
- * Never an act the governance reads in the type's words either, so a task born from the owner's sentence still
- * waits for each payment, message, publication or deletion.
+ * Whether "Allow for this task" may be offered: only a kind of work named in the task-grant allowlist
+ * (src/shared/taskGrants.js), with arguments that commit nothing. The main process enforces the same list.
  */
 export function allowsForTask(action = {}) {
-  return !onceAct(action) && !actOfAction(action) && actionReach(action) === "here" && !FINAL.has(action.type);
+  return taskGrantClass(action) !== null && !onceAct(action) && !actOfAction(action) && actionReach(action) === "here" && !FINAL.has(action.type);
 }
 
 function argsOf(action, locale, teams, gmao) {
