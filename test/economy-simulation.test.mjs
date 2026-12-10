@@ -23,15 +23,13 @@ test("every collected fee has exactly one destination, without counting GMV or l
           r.tradingBeneficiaries +
           r.treasury +
           r.holderRewards +
-          r.providerPool +
-          r.liquidityReserve,
+          r.providerPool,
       );
     }
 });
 test("no monetization is inferred merely from free downloads", () => {
   const s = simulateEconomy({
     workflowConversion: 0,
-    unlockConversion: 0,
     mintConversion: 0,
     tradingPerActive: 0,
   });
@@ -39,10 +37,9 @@ test("no monetization is inferred merely from free downloads", () => {
   assert.equal(s.total.feeRevenue, 0);
   assert.ok(s.total.acquisitionCost > 0);
 });
-test("retention applies to prior activated cohorts, and each license is sold only once", () => {
-  const s = simulateEconomy({ retention: 0, workspacePaymentsEnabled: 1 });
+test("retention applies to prior activated cohorts", () => {
+  const s = simulateEconomy({ retention: 0 });
   for (const r of s.rows) near(r.active, r.newActive);
-  near(s.total.licenses, s.total.newActive * s.assumptions.unlockConversion);
 });
 test("baseline and missed distribution do not silently claim the target was achieved", () => {
   const s = simulateEconomy({ baselineDownloads: 200000, attainment: 0.5 });
@@ -77,7 +74,7 @@ test("approved capture is 20% of workflow spending and 20% of the 1% trading fee
     near(r.worker + r.creators, r.workflowGMV * 0.7);
     near(r.tradingRewards, r.tradingFees * 0.1);
     near(r.tradingBeneficiaries + r.tradingTreasury + r.tradingRewards, r.tradingFees);
-    near(r.treasury + r.creators + r.tradingBeneficiaries + r.holderRewards + r.providerPool + r.liquidityReserve, r.feeRevenue);
+    near(r.treasury + r.creators + r.tradingBeneficiaries + r.holderRewards + r.providerPool, r.feeRevenue);
     assert.ok(r.worker > 0);
     assert.ok(r.creators > 0);
   }
@@ -97,29 +94,21 @@ test("the user budget supports only 1000 illustrative paid downloads at $2 each"
   assert.ok(s.rows[0].referralTarget > s.rows[0].referralCapacity);
 });
 
-test("October recurring spending covers only the remaining 13 days, while one-time purchases are counted once", () => {
-  const { rows, assumptions: p } = simulateEconomy({
-      workspacePaymentsEnabled: 1,
-    }),
+test("October recurring spending covers only the remaining 13 days", () => {
+  const { rows, assumptions: p } = simulateEconomy(),
     oct = rows[0];
   near(oct.workflowGMV, (oct.payers * p.workflowSpend * 13) / 31);
   near(oct.tradingVolume, (oct.active * p.tradingPerActive * 13) / 31);
-  near(oct.licenseReceipts, oct.newActive * p.unlockConversion * p.unlockPrice);
   assert.equal(rows[1].periodFraction, 1);
 });
 
-test("temporary free workspace access produces no license revenue or assumed legacy liquidity allocation", () => {
-  assert.equal(simulateEconomy().total.licenseReceipts, 0);
-  const paid = simulateEconomy({ workspacePaymentsEnabled: 1 });
-  assert.ok(paid.total.licenseReceipts > 0);
-  assert.equal(paid.total.liquidityReserve, 0);
-  const reserved = simulateEconomy({
-    workspacePaymentsEnabled: 1,
-    workspaceLiquidityShare: 0.5,
-  });
-  near(reserved.total.liquidityReserve, paid.total.licenseReceipts / 2);
-  near(
-    paid.total.treasury - reserved.total.treasury,
-    reserved.total.liquidityReserve,
-  );
+// AGENTS.md: no workspace license is required. The model has no workspace sale to count, and a scenario that prices
+// one is refused rather than read as revenue.
+test("no workspace is sold, so no scenario counts a workspace sale", () => {
+  const s = simulateEconomy();
+  for (const key of ["licenses", "licenseReceipts", "liquidityReserve"]) assert.equal(key in s.total, false, key);
+  for (const key of ["unlockConversion", "unlockPrice", "workspacePaymentsEnabled", "workspaceLiquidityShare"]) {
+    assert.equal(key in s.assumptions, false, key);
+    assert.throws(() => simulateEconomy({ [key]: 1 }), /Unknown assumption/);
+  }
 });

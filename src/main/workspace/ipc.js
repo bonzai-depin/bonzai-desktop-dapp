@@ -9,8 +9,8 @@ export function workspaceLicense() {
 export function registerWorkspaceIpc() {
   ipcMain.handle('workspace:demoOpen', (_event, id) => ensureDemoDeliverables(id));
   ipcMain.handle('workspace:status', () => ({...workspaceLicense().status(), configured: true}));
-  // Retain IPC compatibility without opening an obsolete paid checkout.
-  for (const channel of ['checkout', 'verify', 'backup', 'restore']) {
+  // No workspace is sold: there is no checkout or receipt to verify.
+  for (const channel of ['backup', 'restore']) {
     ipcMain.handle(`workspace:${channel}`, () => workspaceLicense().status());
   }
 }

@@ -15,12 +15,8 @@ export const ECONOMY_DEFAULTS = Object.freeze({
   workflowConversion: 0.03,
   workflowSpend: 25,
   contributionCoverage: 1,
-  unlockConversion: 0.01,
-  unlockPrice: 75,
   mintConversion: 0.01,
   mintSpend: 2,
-  workspacePaymentsEnabled: 0,
-  workspaceLiquidityShare: 0,
   tradingPerActive: 10,
   vaultFeeShare: 1,
   paidShare: 1000 / 990000,
@@ -51,7 +47,6 @@ const fractions = [
   "retention",
   "workflowConversion",
   "contributionCoverage",
-  "unlockConversion",
   "mintConversion",
   "paidShare",
   "creatorShare",
@@ -59,10 +54,12 @@ const fractions = [
   "referralShare",
   "inviteConversion",
   "landingConversion",
-  "workspaceLiquidityShare",
   "vaultFeeShare",
 ];
 export function simulateEconomy(input = {}) {
+  // No workspace is sold, so a scenario cannot price one: an assumption the model does not have is refused.
+  for (const key of Object.keys(input))
+    if (!(key in ECONOMY_DEFAULTS)) throw new Error(`Unknown assumption: ${key}`);
   const p = { ...ECONOMY_DEFAULTS, ...input };
   for (const [key, value] of Object.entries(p))
     if (!Number.isFinite(value) || value < 0)
@@ -70,8 +67,6 @@ export function simulateEconomy(input = {}) {
   for (const key of fractions)
     if (p[key] > 1) throw new Error(`${key} must be between 0 and 1`);
   if (p.attainment > 2) throw new Error("Attainment must be at most 200%");
-  if (![0, 1].includes(p.workspacePaymentsEnabled))
-    throw new Error("Workspace payments must be disabled (0) or enabled (1)");
   if (![0, 1].includes(p.approvedCapture))
     throw new Error("Capture policy must be former policy (0) or approved policy (1)");
   if (
@@ -114,11 +109,6 @@ export function simulateEconomy(input = {}) {
     const workflowTreasury = workflowGMV * (p.approvedCapture ? 0.2 : 0.0125 + 0.0025 * p.contributionCoverage);
     const workflowRewards = p.approvedCapture ? workflowGMV * 0.1 : workflowTreasury;
     const workflowOtherStakeholders = 0;
-    // The current app allows temporary free workspace access. Its checkout is
-    // distinct from BonzaiUnlock, so no legacy 50/50 split is silently applied.
-    const licenses =
-        newActive * p.unlockConversion * p.workspacePaymentsEnabled,
-      licenseReceipts = licenses * p.unlockPrice;
     const mints = active * p.mintConversion * p.mintSpend * periodFraction;
     const tradingVolume = active * p.tradingPerActive * periodFraction,
       tradingFees = tradingVolume * 0.01 * p.vaultFeeShare;
@@ -129,11 +119,9 @@ export function simulateEconomy(input = {}) {
     const treasury =
       workflowTreasury +
       tradingTreasury +
-      mints * 0.8 +
-      licenseReceipts * (1 - p.workspaceLiquidityShare);
+      mints * 0.8;
     const holderRewards = (workflowRewards ?? 0) + tradingRewards + mints * 0.1;
-    const providerPool = mints * 0.1,
-      liquidityReserve = licenseReceipts * p.workspaceLiquidityShare;
+    const providerPool = mints * 0.1;
     const creatorPlacements = Math.ceil(
       (downloads * p.creatorShare) / p.creatorDownloads,
     );
@@ -148,8 +136,7 @@ export function simulateEconomy(input = {}) {
     const feeRevenue =
       workflowGMV * (p.approvedCapture ? 0.3 + 0.025 * p.contributionCoverage : 0.025 + 0.025 * p.contributionCoverage) +
       tradingFees +
-      mints +
-      licenseReceipts;
+      mints;
     rows.push({
       month,
       days,
@@ -167,8 +154,6 @@ export function simulateEconomy(input = {}) {
       workflowTreasury,
       workflowRewards,
       workflowOtherStakeholders,
-      licenses,
-      licenseReceipts,
       mints,
       tradingVolume,
       tradingFees,
@@ -178,7 +163,6 @@ export function simulateEconomy(input = {}) {
       treasury,
       holderRewards,
       providerPool,
-      liquidityReserve,
       feeRevenue,
       creatorPlacements,
       partners,
@@ -208,8 +192,6 @@ export function simulateEconomy(input = {}) {
         "creators",
         "workflowTreasury",
         "workflowOtherStakeholders",
-        "licenses",
-        "licenseReceipts",
         "mints",
         "tradingVolume",
         "tradingFees",
@@ -218,7 +200,6 @@ export function simulateEconomy(input = {}) {
         "treasury",
         "holderRewards",
         "providerPool",
-        "liquidityReserve",
         "feeRevenue",
         "acquisitionCost",
         "treasuryAfterAcquisition",

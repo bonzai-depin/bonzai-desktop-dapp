@@ -1084,7 +1084,6 @@ async function refreshStoredMailbox(companyId,connectorId,stored,credential) {
 }
 
 async function performConnectorRequest(request, refreshed = false) {
-  (await import("./main/workspace/ipc.js")).workspaceLicense().assert();
   const { companyId, connectorId, connectorKind, accountIdentifier: requestAccount, url, method = "GET", headers = {}, body, idempotencyKey } = request || {};
   const { stored, credential } = readConnectorCredential(companyId, connectorId);
   const kind = stored.kind || connectorKind;

@@ -32,3 +32,16 @@ test('old payment flags cannot reinstate the removed workspace paywall',()=>{
   assert.doesNotThrow(()=>locked.assert());
  }finally{fs.rmSync(directory,{recursive:true,force:true});}
 });
+
+// AGENTS.md: no workspace license is required. Nothing in the app opens a checkout, verifies a receipt, or holds a
+// connector request on a licence.
+test('the app opens no workspace checkout, verifies no receipt and holds no connector request on a licence', () => {
+  const read = file => fs.readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  const bridge = read('preload.js').match(/workspace: Object\.fromEntries\((\[[^\]]*\])/)[1];
+  assert.doesNotMatch(bridge, /checkout|verify/);
+  assert.doesNotMatch(read('main/workspace/ipc.js'), /['`]checkout['`]|['`]verify['`]|workspace:(checkout|verify)/);
+  const main = read('main.js');
+  const start = main.indexOf('async function performConnectorRequest');
+  assert.ok(start > 0);
+  assert.doesNotMatch(main.slice(start, main.indexOf('\n}\n', start)), /workspaceLicense/);
+});

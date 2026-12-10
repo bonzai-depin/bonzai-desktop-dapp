@@ -34,9 +34,6 @@ was not supplied.
 | `firstLaunch`, `activation` | 75%, 40% | Download → first launch → useful result |
 | `retention` | 65% | Prior active users retained into the next month |
 | `workflowConversion`, `workflowSpend` | 3%, $25 | Active users buying remote workflows and monthly spending per payer |
-| `workspacePaymentsEnabled` | 0 | Current temporary free access produces no workspace sales |
-| `unlockConversion`, `unlockPrice` | 1%, $75 | Hypothetical future purchase conversion and USD price; neither is a live price claim |
-| `workspaceLiquidityShare` | 0% | Optional future reserve from workspace receipts; no legacy 50/50 split is assumed |
 | `mintConversion`, `mintSpend` | 1%, $2 | Monthly active users minting and fees per minter, in USD equivalents |
 | `tradingPerActive` | $10 | Monthly trading volume per active user, not spending or fee revenue |
 | `vaultFeeShare` | 100% | Share of pool fees earned by protocol-owned active liquidity; lower this when other liquidity providers participate |
@@ -79,9 +76,8 @@ projected revenue. A higher cash budget does not automatically generate traffic.
   10% treasury and 10% holder rewards. Volume is not revenue.
 - Content mint fees use the default 80% treasury / 20% pool split; the pool's
   default half-share creates 10% holder and 10% provider allocations.
-- Workspace receipts, if explicitly enabled in a scenario, are separate from
-  token fees. The current workspace authority is not `BonzaiUnlock`. An editable
-  future reserve does not implement an onchain or payment-processor split.
+- No workspace is sold, and a scenario cannot price one: an assumption the model
+  does not have is refused.
 - Reward allocations are accounting liabilities, not proof that every beneficiary
   is eligible, has claimed, or can convert the token into dollars.
 
@@ -93,4 +89,4 @@ within their acquisition month; intra-month timing is simplified. Changes in
 adoption assumptions do not constitute evidence that a market exists.
 
 Tests verify both policies, allocation conservation, disabled monetization, cohort retention,
-one-time license counting, partial October, budget constraints and invalid input.
+partial October, budget constraints, invalid input and the absence of workspace sales.
