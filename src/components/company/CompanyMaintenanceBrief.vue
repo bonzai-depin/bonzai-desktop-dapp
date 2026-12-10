@@ -630,7 +630,7 @@ async function decide(l, decision, reason) {
           </ol>
           <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" @open-cited="openCited" />
           <CompanySourced v-if="h.summary" class="brief-handed__summary" :text="h.summary" :sent="h.sent" @open="openCited" />
-          <CompanyContextSent v-if="h.sent" :sent="h.sent" />
+          <CompanyContextSent v-if="h.sent" :sent="h.sent" @open="openCited" />
           <p v-if="h.state !== 'done' && h.state !== 'cancelled' && teamPaused" class="brief-sub">{{ ui("L’équipe est en pause : la tâche attendra sa reprise.") }}</p>
           <div class="brief-actions">
             <button v-if="h.approval" class="bz-btn bz-btn--primary" @click="emit('open-review')">{{ ui("Voir ce qui attend votre accord") }}</button>

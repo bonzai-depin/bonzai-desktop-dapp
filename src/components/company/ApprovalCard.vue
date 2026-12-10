@@ -21,7 +21,7 @@
     <!-- A draft a model prepared cites the records its values come from, or says none does. -->
     <CompanySourced v-if="sent" :numbers="sources" :sent="sent" @open="$emit('open-cited', $event)" />
     <!-- What the model was given when it prepared this action: the owner opens it from the draft. -->
-    <CompanyContextSent v-if="sent" :sent="sent" />
+    <CompanyContextSent v-if="sent" :sent="sent" @open="$emit('open-cited', $event)" />
     <slot />
     <footer class="approval-card__decide">
       <p v-for="line in missingText" :key="line" class="approval-card__missing" role="status">{{ line }}</p>

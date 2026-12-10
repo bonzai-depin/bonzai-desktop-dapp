@@ -469,7 +469,7 @@ const examples = computed(() => (hasTrade.value
           <p class="brief-handed__head"><strong>{{ visibleText(h.issue.title) }}</strong><span class="brief-chip">{{ roleName(h.issue.assigneeRole) }}</span><span class="brief-chip brief-handed__state">{{ stateLabel(h.state) }}</span></p>
           <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" @open-cited="emit('open-cited', $event)" />
           <CompanySourced v-if="h.summary" class="brief-handed__summary" :text="h.summary" :sent="h.sent" @open="emit('open-cited', $event)" />
-          <CompanyContextSent v-if="h.sent" :sent="h.sent" />
+          <CompanyContextSent v-if="h.sent" :sent="h.sent" @open="emit('open-cited', $event)" />
           <div class="brief-actions">
             <button v-if="h.approval" class="bz-btn bz-btn--primary" @click="emit('open-view', 'approvals')">{{ ui("Voir ce qui attend votre accord") }}</button>
             <button class="bz-btn bz-btn--ghost" @click="emit('open-result', h.issue.id)">{{ ui("Ouvrir la tâche") }}</button>

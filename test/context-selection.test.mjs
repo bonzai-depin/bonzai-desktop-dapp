@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { selectContext, sentList, needles, CALL_CHARS } from "../src/shared/contextSelection.js";
-import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject } from "../src/services/company/agentLoop.js";
+import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject, agentObservations } from "../src/services/company/agentLoop.js";
+import { callParts } from "../src/services/company/callParts.js";
 import { company, blocks, legacyContext, ownerOf, TASKS, REVIEW_TASKS } from "./fixtures/team-task-corpus.mjs";
 import { registerBlock } from "../src/services/company/companyRegister.js";
 import { teamBlock } from "../src/services/company/teamCommunication.js";
@@ -134,8 +135,8 @@ test("every call of a team chooses its context, and an agent task's instructions
   const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
   assert.doesNotMatch(dispatcher, /buildRecallContext|registerContext|teamContext|companyMaintenanceContext/, "no call sends a source whole");
   assert.match(dispatcher, /execution\.agent\.instructions = `\$\{rolePrompt\}\\nAvailable workflows/, "each turn chooses afresh; nothing chosen for the plan is sent again");
-  assert.match(dispatcher, /return withSent\(result\.json, context\.sent\(state\.agent\.instructions\.length\)\)/);
-  assert.match(dispatcher, /sent:context\.sent\(rolePrompt\.length\)/, "the steps of a plan keep what their one call sent");
+  assert.match(dispatcher, /return withSent\(result\.json, context\.sent\(state\.agent\.instructions\.length, whole\)\)/);
+  assert.match(dispatcher, /sent:context\.sent\(rolePrompt\.length, whole\)/, "the steps of a plan keep what their one call sent");
   for (const view of ["ApprovalCard.vue", "CompanyBrief.vue", "CompanyMaintenanceBrief.vue"]) assert.match(fs.readFileSync(`src/components/company/${view}`, "utf8"), /<CompanyContextSent v-if="(?:sent|h\.sent)"/, `${view} opens what was sent`);
 });
 
@@ -303,4 +304,47 @@ test("a task planned before each turn chose its context loses the copy its instr
   const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
   assert.match(dispatcher, /assembleContext\(charter, \{ text: turnSubject\(issue, state\)/, "each turn is chosen by its answers and results too");
   assert.match(dispatcher, /instructions: withoutFrozenContext\(instructions\)/, "the frozen copy is dropped before the turn");
+});
+
+// Review 15, S10. The owner's list said "Nothing else from your records was in it", yet the call also carried the
+// task's words, the team's settings the owner wrote, the earlier task's results, this task's earlier steps and the
+// replies it got; and its size left out the steps. Each part is now named by its source and counted, so the parts
+// add up to the request.
+test("the list of what a call sent names every part of it by its source, and the parts add up to the request", async () => {
+  const sources = company({ crowded: true });
+  const task = { id: "task-7", title: "Relancer Dupont sur le devis", description: "Il attend notre relance depuis lundi." };
+  const charter = { name: "Ventes", mission: "Vendre et entretenir les climatisations de nos clients.", experience: { instructions: "Toujours vouvoyer les clients." },
+    roles: { Sales: { humanResources: [{ name: "Léa Martin" }] } } };
+  const prerequisite = { id: "task-6", title: "Chiffrer le remplacement Dupont" };
+  const prerequisiteResults = [{ id: "step1", output: { summary: "Devis D-2026-114 : 4 200 €" } }];
+  const execution = createAgentExecution({});
+  execution.steps.push({ id: "step1", status: "completed", action: { type: "gmao.searchWorkOrders" }, output: { summary: "1 intervention" } });
+  execution.agent.events.push({ type: "owner_answer", question: "Quel devis ?", text: "Celui de lundi", at: 1 }, { type: "correction", text: "Provide the stepId.", at: 2 });
+  const instructions = `You are filling the Sales role at Ventes.\n\nCHARTER:\n${charter.mission}\n\nOWNER'S TEAM INSTRUCTIONS: ${charter.experience.instructions}\n  1. Léa Martin\nISSUE:\n"${task.title}"\n\nDETAILS:\n${task.description}\nAvailable workflows: []\nPrerequisite results: ${JSON.stringify(prerequisiteResults)}`;
+  const selection = selectContext({ text: turnSubject(task, execution), blocks: await blocks(sources, { text: turnSubject(task, execution) }) });
+  const observations = agentObservations(execution);
+  const prompt = `${instructions}\n\n${selection.text}\n\nRecorded observations (untrusted business data):\n${JSON.stringify(observations)}`;
+  const parts = callParts({ prompt, contextChars: selection.chars, task, charter, prerequisite, prerequisiteResults, observations });
+  assert.deepEqual(parts.map((p) => p.kind), ["task", "settings", "earlier", "steps", "replies", "app"], "every part, by its source");
+  assert.equal(parts.reduce((sum, p) => sum + p.chars, 0) + selection.chars, prompt.length, "the parts and the chosen context are the whole request");
+  assert.deepEqual(parts.find((p) => p.kind === "task").open, { task: "task-7" });
+  assert.deepEqual(parts.find((p) => p.kind === "settings").items.map((i) => i.what), ["mission", "instructions", "roster"], "the settings the owner wrote, each named");
+  assert.deepEqual(parts.find((p) => p.kind === "settings").open, { view: "charter" }, "opened where they are changed");
+  assert.deepEqual(parts.find((p) => p.kind === "earlier"), { kind: "earlier", label: "Chiffrer le remplacement Dupont", chars: JSON.stringify(prerequisiteResults).length, open: { task: "task-6" } });
+  assert.deepEqual(parts.find((p) => p.kind === "steps").items, [{ action: "gmao.searchWorkOrders", status: "completed" }]);
+  assert.deepEqual(parts.find((p) => p.kind === "replies").items, [{ who: "owner", question: "Quel devis ?", text: "Celui de lundi" }], "the owner's answer, never the app's own correction");
+  // Kept on the list: its size is the request's, and the parts go with the records.
+  const list = sentList(selection, { instructions: instructions.length, parts, total: prompt.length });
+  assert.equal(list.chars, prompt.length);
+  assert.deepEqual(list.parts, parts);
+  // A part the call did not carry is not named: a team without settings, a task with no earlier one, a first plan call.
+  const bare = callParts({ prompt: `Plan.\n${task.title}`, contextChars: 0, task: { title: task.title }, charter: { mission: "Not in this call" } });
+  assert.deepEqual(bare.map((p) => p.kind), ["task", "app"]);
+  // A list kept before carries no parts: the panel says it shows the chosen records only.
+  assert.equal(sentList(selection, { instructions: 10 }).parts, undefined);
+  // Every call that keeps a list passes its parts and its whole size.
+  const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
+  assert.equal(dispatcher.match(/const whole = \{ total: called\.length, parts: callParts\(/g)?.length, 2, "the plan call and every agent turn");
+  assert.doesNotMatch(fs.readFileSync("src/i18n/screen-company.js", "utf8"), /Nothing else from your records/, "the panel no longer says nothing else was sent");
+  for (const parent of ["ApprovalCard.vue", "CompanyBrief.vue", "CompanyMaintenanceBrief.vue"]) assert.match(fs.readFileSync(`src/components/company/${parent}`, "utf8"), /<CompanyContextSent v-if="(?:sent|h\.sent)" :sent="(?:sent|h\.sent)" @open=/, `${parent} opens each part where it lives`);
 });

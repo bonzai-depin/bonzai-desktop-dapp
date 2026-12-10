@@ -2213,6 +2213,8 @@ export default {
       if (target?.source) return openRegisterSource(target.source);
       if (target?.record) return openOperationalRecord(target.record);
       if (target?.intake) return openCompanyIntake(target.intake);
+      // A task a request carried (its own, or the earlier one whose results it used): its row in the Backlog.
+      if (target?.task) return openOperationalTask(target.task);
       if (!target?.view) return;
       registerQuery.value = target.view === 'register' ? String(target.query || '') : '';
       await openChannelByKey(target.view);

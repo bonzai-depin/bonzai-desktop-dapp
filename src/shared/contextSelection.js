@@ -431,7 +431,7 @@ export function selectContext({ text = "", blocks = [], budget = CONTEXT_CHARS, 
  * why it was chosen and, in the record's own words, what it holds (a fact's values, a note's text). The
  * prompt's own wording is not kept: it is the app's, not the owner's.
  */
-export function sentList(selection, { call = "step", at = Date.now(), instructions = 0 } = {}) {
+export function sentList(selection, { call = "step", at = Date.now(), instructions = 0, parts = null, total = null } = {}) {
   const cut = (v, n) => (v == null || v === "" ? undefined : String(v).slice(0, n));
   // Each item keeps its number, its date and how it opens, so an answer citing [n] shows source n dated and
   // openable; a register fact that disagrees with another record keeps that exception.
@@ -445,5 +445,8 @@ export function sentList(selection, { call = "step", at = Date.now(), instructio
     more: selection.unsent.more ? { count: selection.unsent.more.count, kind: selection.unsent.more.kind, names: selection.unsent.more.names.slice(0, 20).map((n) => cut(n, 120)) } : undefined,
   } : undefined;
   // Stored as JSON on the step: a field an item does not have is left out, not written empty.
-  return JSON.parse(JSON.stringify({ call, at, chars: selection.chars + instructions, instructions, offered: selection.offered, items, more: Math.max(0, selection.sent.length - items.length), dropped: selection.dropped, unsent }));
+  // Review 15, S10: every other part of the call, named by its source (src/services/company/callParts.js), and the
+  // call's whole size. A list kept before carries neither: it shows the chosen context only, and says so.
+  const whole = Array.isArray(parts) && Number.isFinite(Number(total)) ? { parts, chars: Number(total) } : { chars: selection.chars + instructions };
+  return JSON.parse(JSON.stringify({ call, at, ...whole, instructions, offered: selection.offered, items, more: Math.max(0, selection.sent.length - items.length), dropped: selection.dropped, unsent }));
 }

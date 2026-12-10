@@ -48,7 +48,8 @@ import { allowsAutonomousPlanning, automationPolicy, isAutonomousWorkflowTask, i
 import { CREATE_ACTION_GUIDE, CREATE_PIPELINES, executeCreation } from "./createCapabilities.js";
 import { loadSmartAgents, smartAgentCatalog } from "../smartAgentCatalog.js";
 import { createTaskExecution, runTaskExecution, executionOutcome } from './taskExecution.js';
-import { createAgentExecution, runAgentLoop, agentContext, AGENT_PROTOCOL, withSent, withoutFrozenContext, turnSubject } from './agentLoop.js';
+import { createAgentExecution, runAgentLoop, agentObservations, AGENT_PROTOCOL, withSent, withoutFrozenContext, turnSubject } from './agentLoop.js';
+import { callParts } from './callParts.js';
 import { SUPPORTED_CONNECTOR_ACTIONS } from './connectorExecutors.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
 import { executeCompanyWorkflow } from './workflowExecution.js';
@@ -360,7 +361,8 @@ Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`;
     const prompt = [rolePrompt, context.text].filter(Boolean).join("\n\n");
     const roleLLM = agentModelOverride(charter, roleKey, smartAgentCatalog.agents);
     const roleGateway = charter.roles?.[roleKey]?.gateway || "openclaw";
-    const result = await _completeJSON(`${prompt}\n\n${roleTail}`, {
+    const called = `${prompt}\n\n${roleTail}`;
+    const result = await _completeJSON(called, {
       team: companyId,
       temperature: 0.6,
       maxTokens: 1536,
@@ -377,7 +379,10 @@ Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`;
     });
     plan = result.json;
     // The plan's steps came from this one call: the list of what it sent goes with them.
-    issue = await issues.saveExecution(companyId, issue.id, {...createTaskExecution(plan?.actions),harness,sent:context.sent(rolePrompt.length)}, issue.executionRevision || 0);
+    // Every part of the call, named by its source and counted (review 15, S10).
+    const whole = { total: called.length, parts: callParts({ prompt: called, contextChars: context.selection.chars, task: issue, charter,
+      agentInstructions: smartAgentCatalog.agents.find(agent => agent.id === resolved.companion)?.instructions, prerequisite, prerequisiteResults: goal.prerequisiteResults }) };
+    issue = await issues.saveExecution(companyId, issue.id, {...createTaskExecution(plan?.actions),harness,sent:context.sent(rolePrompt.length, whole)}, issue.executionRevision || 0);
     await _logLLMTrace(companyId, roleKey, "tickRole", result.raw, result.json, result.durationMs);
   } catch (err) {
     out.error++;
@@ -410,6 +415,13 @@ Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`;
   return executeIssuePlan(charter, issue, resolved.companion, allowed, null, run);
 }
 
+// The earlier task's results an agent task's instructions carry, as they were written there.
+function frozenResults(instructions) {
+  const at = String(instructions || "").lastIndexOf("\nPrerequisite results: ");
+  if (at < 0) return [];
+  try { const read = JSON.parse(instructions.slice(at + "\nPrerequisite results: ".length)); return Array.isArray(read) ? read : []; } catch { return []; }
+}
+
 async function executeIssuePlan(charter, issue, companion, allowed, approval = null, run = null) {
   const companyId = charter.id;
   const previousResults = new Set(issue.execution.steps.filter(step => step.status === 'completed').map(step => step.id));
@@ -429,6 +441,8 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
     return run ? run.check() : checkHarness(harness);
   };
   const execute = issue.execution.agent ? runAgentLoop : runTaskExecution;
+  // The earlier task whose results the instructions carry: named on the owner's list of what each turn sent.
+  const earlier = issue.parentIssueId ? await issues.get(companyId, issue.parentIssueId).catch(() => null) : null;
   // A task planned before each turn chose its own context still carries the copy it froze: dropped here, once, and
   // saved without it at the turn's first checkpoint (review 15, S8).
   const instructions = issue.execution.agent?.instructions;
@@ -439,10 +453,11 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       // Each turn chooses its context afresh: what the task names, their records, the rules that apply and the
       // notes that speak of them. The register is built by code from the teams' records; a recalled note is a
       // note, and neither wins by being newer: two records that disagree are a question for the owner.
-      const observed = agentContext(state);
+      const observations = agentObservations(state), observed = JSON.stringify(observations);
       // Chosen by the task and by what its answers and steps have said since (review 15, S8).
       const context = await assembleContext(charter, { text: turnSubject(issue, state), roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue), reserve: state.agent.instructions.length + observed.length + 64 });
-      const result = await _completeJSON(`${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${observed}`, {
+      const called = `${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${observed}`;
+      const result = await _completeJSON(called, {
         team: companyId, temperature: 0.3, maxTokens: 2048,
         llmModel: agentModelOverride(charter, roleKey, smartAgentCatalog.agents),
         executionMode: charter.execution,
@@ -450,7 +465,10 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       });
       // What this turn sent, kept with the step, question or answer it produced. Set by code under a key the
       // model's JSON cannot hold.
-      return withSent(result.json, context.sent(state.agent.instructions.length));
+      // Every part of the call, named by its source and counted (review 15, S10).
+      const whole = { total: called.length, parts: callParts({ prompt: called, contextChars: context.selection.chars, task: issue, charter, agentInstructions: smartAgentCatalog.agents.find(agent => agent.id === companion)?.instructions,
+        prerequisite: earlier, prerequisiteResults: frozenResults(state.agent.instructions), observations }) };
+      return withSent(result.json, context.sent(state.agent.instructions.length, whole));
     },
     execution: {...issue.execution,...(agent ? { agent } : {}),harness:plannedHarness},
     approval,

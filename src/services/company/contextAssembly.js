@@ -60,5 +60,6 @@ export async function assembleContext(charter, { text = "", roleKey = null, allo
   ]);
   // The call's own instructions and observations count in its budget (review 15, S6): the context takes what they leave.
   const selection = selectContext({ text: said, blocks: blocks.filter(Boolean), budget: CONTEXT_CHARS, reserve: Math.max(0, Math.min(CALL_CHARS, Number(reserve) || 0)) });
-  return { text: selection.text, selection, sent: (instructions = 0) => sentList(selection, { call, instructions }) };
+  // `whole`: the call's other parts and its whole size (callParts.js), so the owner's list names and counts all of it.
+  return { text: selection.text, selection, sent: (instructions = 0, whole = {}) => sentList(selection, { call, instructions, ...whole }) };
 }

@@ -17,12 +17,16 @@ function compact(value, depth = 0) {
     .slice(0, 40).map(([key, item]) => [key, compact(item, depth + 1)]));
   return value;
 }
-export function agentContext(execution) {
-  return JSON.stringify({
+/** What a turn records for the model: its steps' receipts and the last events. The owner's list names both (callParts.js). */
+export function agentObservations(execution) {
+  return {
     receipts: execution.steps.map((step, index) => ({ id: step.id, action: step.action.type, status: step.status,
       output: index >= execution.steps.length - 6 ? boundedResult(step.output) : { id: step.output?.id || step.output?.result?.id, summary: step.output?.summary }, error: step.error, safeToRevise: step.safeToRevise })),
     events: execution.agent.events.slice(-8).map(event => compact(event)),
-  });
+  };
+}
+export function agentContext(execution) {
+  return JSON.stringify(agentObservations(execution));
 }
 
 // Review 15, S8. Before 950c7eb a task's saved instructions held a copy of the register, the maintenance records and
