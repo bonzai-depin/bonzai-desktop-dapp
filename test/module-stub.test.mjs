@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { moduleExports, moduleStub } from './helpers/module-stub.mjs';
 
-// Review 36, D7: the stand-in a browser test serves for one of the app's modules (test/helpers/module-stub.mjs). It
+// The stand-in a browser test serves for one of the app's modules (test/helpers/module-stub.mjs). It
 // has every name the module exports, those it gathers with `export * from` included; a stand-in for a name the module
 // does not have fails as it is made; and a call to an export no test stood in for fails the test that made it, even
 // where the code under test caught the error.
@@ -26,6 +26,22 @@ test('a stand-in has every name the module exports, and one the module does not 
   assert.match(stub, /export default undefined;/);
   assert.equal(stub.match(/export const own\b/g).length, 1, 'the test\'s own stand-in, once');
   await assert.rejects(moduleStub(`${DIR}/gather.js`, 'export const fromPart = 1;'), /gather\.js does not export fromPart/);
+});
+
+test('a default the module declares as a function is stood in for by one that refuses the call; any other is undefined', async () => {
+  // Code that calls a default no test stood in for is told so and the test fails, as for a named export, instead of
+  // a TypeError about undefined that the code under test may catch and hide.
+  for (const file of ['callable.js', 'inline.js']) {
+    const stub = await import(`data:text/javascript,${encodeURIComponent(await moduleStub(`${DIR}/${file}`, ''))}`);
+    globalThis.__moduleStubMisses = [];
+    assert.equal(typeof stub.default, 'function', file);
+    assert.throws(() => stub.default(), new RegExp(`${file.replace('.', '\\.')}: default is not stood in for in this test`));
+    assert.deepEqual(globalThis.__moduleStubMisses, [{ path: `${DIR}/${file}`, name: 'default' }]);
+  }
+  delete globalThis.__moduleStubMisses;
+  // A number, and a default re-exported from another module: what it is is not read, so it stays undefined.
+  assert.match(await moduleStub(`${DIR}/parts.js`, ''), /export default undefined;/);
+  assert.match(await moduleStub(`${DIR}/gather.js`, ''), /export default undefined;/);
 });
 
 test('a call to an export not stood in for is refused, and kept even when the caller catches it', async () => {

@@ -8,7 +8,7 @@ import { init, parse } from 'es-module-lexer';
 // says it was not stood in for. An export added to the module is never missing from its stand-in, where it would stop
 // the page loading ("does not provide an export named …") in whichever run first loads a module that imports it.
 //
-// Review 36: what a module exports through `export * from` is read from the module it names, so a stand-in for one
+// What a module exports through `export * from` is read from the module it names, so a stand-in for one
 // that gathers others has all their names; a stand-in the test gives for a name the module does not export is a typo
 // or a stale test, and fails as the stand-in is made; and a call to an export the test did not stand in for is
 // recorded, and fails the test when it ends, even where the code under test caught the error it threw.
@@ -54,6 +54,19 @@ export async function moduleExports(path) {
   return namesOf(url, await readFile(url, 'utf8'), new Set());
 }
 
+// Whether the module's own default is a function: one it declares as `export default function`, `class` or an arrow,
+// or a name it exports as its default that it declares as a function, a class or an arrow. A default it re-exports
+// from another module, or any other value, is not read.
+function defaultIsFunction(source) {
+  if (/export\s+default\s+(?:async\s+)?(?:function|class)\b/.test(source)) return true;
+  if (/export\s+default\s+(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(source)) return true;
+  const named = source.match(/export\s+default\s+([A-Za-z_$][\w$]*)\s*(?:;|\n|$)/)?.[1]
+    || source.match(/export\s*\{[^}]*?\b([A-Za-z_$][\w$]*)\s+as\s+default\b[^}]*\}(?!\s*from)/)?.[1];
+  if (!named) return false;
+  const name = named.replace(/\$/g, '\\$');
+  return new RegExp(`(?:function\\*?|class)\\s+${name}\\b|(?:const|let|var)\\s+${name}\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>|[A-Za-z_$][\\w$]*\\s*=>)`).test(source);
+}
+
 export async function moduleStub(path, body) {
   await init;
   const exported = await moduleExports(path);
@@ -62,15 +75,16 @@ export async function moduleStub(path, body) {
   if (unknown.length) throw new Error(`${path} does not export ${unknown.join(', ')}: the test stands in for what the module does not have`);
   const rest = exported.filter((name) => !given.includes(name));
   // A call is kept on the page (__moduleStubMisses) and reported to the test (__moduleStubMiss), then refused.
-  const missed = (name) => `() => {
+  const refused = (name) => `{
   const miss = ${JSON.stringify({ path, name })};
   (globalThis.__moduleStubMisses ||= []).push(miss);
   try { globalThis.__moduleStubMiss?.(miss.path, miss.name); } catch {}
   throw new Error(${JSON.stringify(`${path}: ${name} is not stood in for in this test`)});
-};`;
-  return [body, ...rest.map((name) => name === 'default'
-    ? 'export default undefined;'
-    : `export const ${name} = ${missed(name)}`)].join('\n');
+}`;
+  // A default that is a function is one that refuses the call, as a named export is; any other default is undefined.
+  const callable = rest.includes('default') && defaultIsFunction(await readFile(fileOf(path), 'utf8'));
+  return [body, ...rest.map((name) => name !== 'default' ? `export const ${name} = () => ${refused(name)};`
+    : callable ? `export default function () ${refused(name)}` : 'export default undefined;')].join('\n');
 }
 
 // The calls to exports no test stood in for, reported by the pages that made them, until the test that made them ends.
