@@ -19,8 +19,8 @@ const MINT_SLOTS = new ethers.Interface(BonzaiSmartAgentsABI).getFunction('mintS
  */
 export function slotKind(row) {
   if (row?.purpose) return row.purpose === SLOT_PURCHASE ? 'slot' : 'other';
-  if (!slotCollection() || row?.to?.toLowerCase() !== slotCollection()) return 'other';
-  if (row.selector) return row.selector.toLowerCase() === MINT_SLOTS ? 'slot' : 'other';
+  if (!slotCollection() || typeof row?.to !== 'string' || row.to.toLowerCase() !== slotCollection()) return 'other';
+  if (typeof row.selector === 'string' && row.selector) return row.selector.toLowerCase() === MINT_SLOTS ? 'slot' : 'other';
   return 'unknown';
 }
 const slotPurchases = () => listTransactions(economyChain()).filter(row => slotKind(row) !== 'other');

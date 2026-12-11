@@ -278,3 +278,21 @@ test('a purchase in the wallet\'s hands holds only its account, and the owner ma
   for (const id of [late, hash(before + 1)]) receipts.set(id, { hash: id, status: 1 });
   await checkSlotPurchases();
 });
+
+// Review 36, D3: one row whose addresses were not text, or a null, threw in the slot purchases, so the launch step
+// could neither show a purchase nor buy one. Rows that cannot be read are skipped; the purchases around them still
+// show, block and settle.
+test('a journal row that cannot be read neither throws nor hides the slot purchases around it', async () => {
+  const rows = JSON.parse(saved.get(KEY) || '[]');
+  const good = { chainId: String(chainId), originalHash: hash(81), hash: hash(81), from: wallet, to: collection, status: 'pending', nonce: 81, createdAt: Date.now(), purpose: 'agentSlot', agentId: 'mira' };
+  saved.set(KEY, JSON.stringify([null, 3, { ...good, originalHash: hash(82), hash: hash(82), from: 12 }, { ...good, originalHash: hash(83), hash: hash(83), to: 9, purpose: undefined }, { ...good, originalHash: hash(84), hash: hash(84), purpose: undefined, selector: 5 }, good, ...rows]));
+  assert.equal(pendingSlotPurchase(wallet)?.originalHash, hash(81), 'the readable purchase shows and blocks');
+  assert.equal(slotPurchaseFor('mira', wallet)?.originalHash, hash(81));
+  await assert.rejects(mintAgentSlot(await readSlotSale(wallet), { agentId: 'mira' }), error => error.confirmationPending && error.transactionHash === hash(81));
+  receipts.set(hash(81), { hash: hash(81), status: 1 });
+  await checkSlotPurchases();
+  assert.equal(stored(hash(81))?.status, 'confirmed', 'and settles');
+  assert.equal(pendingSlotPurchase(wallet), null);
+  // Read alone, what a row is for never throws either.
+  assert.deepEqual([null, undefined, 4, {}, { to: 9 }, { to: collection, selector: 7 }].map(slotKind), ['other', 'other', 'other', 'other', 'other', 'unknown']);
+});

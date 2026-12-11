@@ -1,5 +1,17 @@
 const KEY = "bonzai.protocol.transactions.v1";
 const volatile = new Map();
+const HASH = /^0x[\da-f]{64}$/i;
+const textOrNone = (value) => value == null || typeof value === "string";
+// A row this device can read. Storage is the owner's, and another version or a hand edit can leave anything there: a
+// null, a number, a row whose addresses are not text. Those are skipped, never thrown on, so the rows around them
+// still show and still guard a payment (review 36). An address may be absent (a contract creation has no `to`).
+const readable = (r) =>
+  !!r && typeof r === "object" && !Array.isArray(r) &&
+  typeof r.chainId === "string" && typeof r.originalHash === "string" && HASH.test(r.originalHash) &&
+  typeof r.hash === "string" && typeof r.status === "string" &&
+  textOrNone(r.from) && textOrNone(r.to) && textOrNone(r.selector);
+/** The rows this device can read, newest first: on one chain and sent by one account when given. A row that cannot
+ * be read is skipped; it is not written back at the next record. */
 export function listTransactions(chainId, wallet) {
   let saved = [];
   try {
@@ -8,7 +20,7 @@ export function listTransactions(chainId, wallet) {
     /* retain in-memory receipts */
   }
   const rows = new Map(
-    (Array.isArray(saved) ? saved : []).map((r) => [
+    (Array.isArray(saved) ? saved : []).filter(readable).map((r) => [
       `${r.chainId}:${r.originalHash}`,
       r,
     ]),
@@ -18,9 +30,9 @@ export function listTransactions(chainId, wallet) {
     .filter(
       (r) =>
         (!chainId || r.chainId === String(chainId)) &&
-        (!wallet || r.from?.toLowerCase() === wallet.toLowerCase()),
+        (!wallet || (typeof wallet === "string" && r.from?.toLowerCase() === wallet.toLowerCase())),
     )
-    .sort((a, b) => b.createdAt - a.createdAt);
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
 }
 // The function a transaction called: the first four bytes of its calldata, or none for a plain transfer.
 const selectorOf = (data) =>
@@ -80,7 +92,7 @@ export async function assertNoPendingPayment(
   isPayment = () => true,
 ) {
   const targets = new Set(
-    destinations.filter(Boolean).map((a) => a.toLowerCase()),
+    destinations.filter((a) => typeof a === "string" && a).map((a) => a.toLowerCase()),
   );
   for (const row of listTransactions(chainId, wallet).filter(
     (r) => r.status === "pending" && targets.has(r.to?.toLowerCase()) && isPayment(r),

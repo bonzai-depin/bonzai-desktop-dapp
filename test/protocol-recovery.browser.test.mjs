@@ -155,9 +155,13 @@ test("each transaction receipt says its status in the owner's language", { skip:
       const { CONFIG } = await import("/src/config/web3.config.js");
       const chainId = String(CONFIG.contributionEconomy.chainId);
       const statuses = ["pending", "confirmed", "reverted", "replaced", "cancelled"];
-      localStorage.setItem("bonzai.protocol.transactions.v1", JSON.stringify(statuses.map((status, index) => ({
+      // Rows this device cannot read, among them (review 36): a null, a number, an address that is not text, a hash
+      // that is none. They are skipped, and the owner's receipts around them still show.
+      const unreadable = [null, 4, { chainId, from: 7, status: "pending", originalHash: "0x" + "8".repeat(64), hash: "0x" + "8".repeat(64), createdAt: 20 },
+        { chainId, from: wallet, status: "pending", originalHash: "0x" + "9".repeat(64), hash: null, createdAt: 20 }];
+      localStorage.setItem("bonzai.protocol.transactions.v1", JSON.stringify([...unreadable, ...statuses.map((status, index) => ({
         chainId, from: wallet, status, originalHash: "0x" + String(index + 1).repeat(64), hash: "0x" + String(index + 1).repeat(64), createdAt: 10 - index,
-      }))));
+      }))]));
       const source = await fetch("/src/components/ProtocolRecovery.vue").then((r) => r.text());
       const { createApp } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
       // The catalog the view imports, at its exact URL.
@@ -169,6 +173,7 @@ test("each transaction receipt says its status in the owner's language", { skip:
     await page.locator("summary", { hasText: "Transaction Receipts" }).click();
     const said = () => page.locator(".recovery-row > span").evaluateAll((spans) => spans.map((span) => span.firstChild.textContent.trim()));
     await page.locator(".recovery-row").nth(4).waitFor();
+    assert.equal(await page.locator(".recovery-row").count(), 5, "every readable receipt, and nothing else");
     assert.deepEqual(await said(), ["Awaiting confirmation", "Confirmed", "Failed on the network", "Replaced in the wallet", "Cancelled in the wallet"]);
     await page.evaluate(() => window.catalog.setLocale("fr"));
     await page.waitForFunction(() => document.querySelector(".recovery-row > span")?.textContent.includes("En attente"));
