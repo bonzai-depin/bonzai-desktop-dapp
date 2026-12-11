@@ -1,6 +1,7 @@
 // The team's screen around a new maintenance team's first steps: the invitation to a guided tour stays offered, but
 // quieter, so the first step is the screen's one filled button (DESIGN.md: one primary action per context). On a
 // screen without first steps, the invitation's Start is filled as before. Fixture data only.
+import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';

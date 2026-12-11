@@ -7,6 +7,7 @@
 // empty horizon around it. A click now picks the thing, the surface or the surroundings; what is made for it stands
 // where the old one stood and is written into the scene's own source, so the history entry, and whatever is
 // exported or minted from it, carries the edit. An edit that fails or is stopped changes nothing.
+import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';

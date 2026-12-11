@@ -1,6 +1,7 @@
 // The 3D viewer on its two renderers, in a real browser: WebGPU drawing nodes and WebGL drawing GLSL.
 // BONZAI_UI_URL=http://localhost:5173 node --test --test-concurrency=1 test/gpu-rendering.browser.test.mjs
 // Tests that need a WebGPU adapter are skipped, with a note, on a machine that has none.
+import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

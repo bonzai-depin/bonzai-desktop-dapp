@@ -6,6 +6,7 @@
 // What this guards: a Scout Mech had been planned and was being written when the window refreshed. Nothing was left
 // of it: no entry in the history, no object in the scene, and the model went on writing an answer for nobody. Whatever
 // task is running has to be in its history, and what it had reached has to be gone on from.
+import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';

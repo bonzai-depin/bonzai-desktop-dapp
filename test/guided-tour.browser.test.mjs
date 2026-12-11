@@ -1,4 +1,5 @@
 // The tour engine and the tooltip on a fixture page, in a real browser: what a person meets.
+import "./helpers/local-host.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";

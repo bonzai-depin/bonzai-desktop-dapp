@@ -5,6 +5,7 @@
 // What this guards: a level with a long plan left a 16k context about 4k tokens to be written in. The scene stopped
 // mid-line, the retry was asked with the same prompt and more text, and the generation ended on
 // "Only 4092 output tokens fit in the loaded 16384-token context". A generation must not end for want of room.
+import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';

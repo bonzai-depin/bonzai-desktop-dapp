@@ -2,6 +2,7 @@
 // The form opens that one day once, with the document it is read on and the name of who records it; the offer and
 // signature days stay locked, and once recorded the invoice day is locked too and says who recorded it (review 5, 9).
 // Fixture data only.
+import "./helpers/local-host.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";

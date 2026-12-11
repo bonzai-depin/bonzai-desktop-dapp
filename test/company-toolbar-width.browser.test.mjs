@@ -1,6 +1,7 @@
 // The Smart Workflows toolbar stays on one line at every width the window allows: what gives way is folded to its
 // icon or moved into a menu, never cut at the edge. At 720 px an old narrow-screen rule made the team navigation
 // zero wide and pushed "New workflow" past the right edge. Fixture teams only.
+import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';

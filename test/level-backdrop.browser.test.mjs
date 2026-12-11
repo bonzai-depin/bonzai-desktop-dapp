@@ -1,5 +1,6 @@
 // A level and what surrounds it, in a real browser: the level is finished as it was before it had surroundings.
 // BONZAI_UI_URL=http://localhost:5173 node --test --test-concurrency=1 test/level-backdrop.browser.test.mjs
+import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';

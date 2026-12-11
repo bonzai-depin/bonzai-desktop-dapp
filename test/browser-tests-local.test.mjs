@@ -58,14 +58,14 @@ test('a server address given with a trailing slash is read without it by a test 
   }
 });
 
-test('a browser test that uses a shared helper loads it at its top, where the address is read', () => {
-  const late = [];
+// Every browser test, not only those of the company views: 81 of them read the address themselves, so a server given
+// with a trailing slash still ran them inside the whole app. A test that loads the helper only inside its body cleans
+// the address after its own first line has read it, so the import stands with the file's first imports.
+test('every browser test loads a shared helper at its top, where the address is read', () => {
+  const without = [];
   for (const name of readdirSync(dir).filter((file) => file.endsWith('.browser.test.mjs'))) {
     const text = readFileSync(join(dir, name), 'utf8');
-    if (!/BONZAI_UI_URL/.test(text)) continue;
-    // Loaded only inside a test's body, the helper cleans the address after the test has already read it.
-    if (/await import\(\s*["']\.\/helpers\/(?:local-host|served-deps)\.mjs["']\s*\)/.test(text) && !/^import [^;]*["']\.\/helpers\/(?:local-host|served-deps)\.mjs["']/m.test(text)) late.push(name);
+    if (!/^import [^;\n]*["']\.\/helpers\/(?:local-host|served-deps)\.mjs["']/m.test(text)) without.push(name);
   }
-  assert.deepEqual(late, [], 'import the helper at the top of the file');
+  assert.deepEqual(without, [], "import './helpers/local-host.mjs' with the file's first imports");
 });
-
