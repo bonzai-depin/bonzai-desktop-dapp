@@ -232,7 +232,9 @@ async function roomIn(page) {
     const conversation = box(document.querySelector('.chat-messages-container'));
     const last = box([...document.querySelectorAll('.chat-message')].pop());
     return { conversation: conversation.height, top: conversation.top, last: { top: last.top, bottom: last.bottom },
-      composer: box(document.querySelector('.chat-input')).bottom, stage: box(document.querySelector('.roleplay-stage')).bottom, window: innerHeight };
+      composer: box(document.querySelector('.chat-input')).bottom, stage: box(document.querySelector('.roleplay-stage')).bottom, window: innerHeight,
+      // Where the field ends and the send button starts: the field has its own end, the button does not cover it.
+      fieldEnd: box(document.querySelector('.roleplay-composer__input')).right, sendStart: box(document.querySelector('.roleplay-composer__side:last-child .bz-btn')).left };
   });
 }
 // The app's frame as main.js and App.vue draw it at 800 px wide: the compact sidebar, the activity strip, and the
@@ -626,6 +628,7 @@ test('a reply being made, a medium that failed and the composer read in French, 
       assert.ok(room.conversation >= floor, `the conversation keeps ${floor} px at ${viewport.width}: ${JSON.stringify(room)}`);
       assert.ok(room.composer <= room.stage && room.composer <= room.window, `the composer is in the window at ${viewport.width}: ${JSON.stringify(room)}`);
       assert.ok(room.last.top >= room.top && room.last.bottom <= room.window, `the latest reply is in the window at ${viewport.width}: ${JSON.stringify(room)}`);
+      assert.ok(room.sendStart - room.fieldEnd >= 4, `the field ends before the send button at ${viewport.width}: ${JSON.stringify(room)}`);
     }
     // A long conversation scrolls inside its frame; the page does not grow with it.
     await page.setViewportSize({ width: 1280, height: 1000 });
@@ -667,6 +670,7 @@ test('at the app’s smallest window the latest reply and the composer share the
     assert.ok(room.conversation >= 200, `the conversation keeps 200 px: ${JSON.stringify(room)}`);
     assert.ok(room.composer <= room.window, `the composer is in the window: ${JSON.stringify(room)}`);
     assert.ok(room.last.top >= room.top && room.last.bottom <= room.window, `the latest reply is in the window: ${JSON.stringify(room)}`);
+    assert.ok(room.sendStart - room.fieldEnd >= 4, `the field ends before the send button: ${JSON.stringify(room)}`);
     // The page's title gives way only to a chat, and only at this height.
     assert.equal(await page.locator('.bz-page-header').isVisible(), false);
     await page.setViewportSize({ width: 1280, height: 1000 });

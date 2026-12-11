@@ -9398,6 +9398,9 @@ hr {
 .chat-input .roleplay-composer__input,
 .chat-input .roleplay-composer__input:focus,
 .chat-input .roleplay-composer__input:active {
+  /* The field ends at its own column, before the send button, whatever reset the page has. */
+  box-sizing: border-box;
+  width: 100%;
   height: 44px;
   background: var(--bz-canvas);
   color: var(--bz-fg);
