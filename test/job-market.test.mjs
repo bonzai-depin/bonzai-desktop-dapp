@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MARKET_ACTIONS, MARKET_LIMITS, NAMED_MODEL_LIMIT, SELLING_ACTIONS, marketConfigured, marketLimit, marketServes, roleMarketActions, workerRunAllowed } from '../src/shared/jobMarket.js';
+import { MARKET_ACTIONS, NAMED_MODEL_LIMIT, SELLING_ACTIONS, marketConfigured, marketServes, roleMarketActions, workerRunAllowed } from '../src/shared/jobMarket.js';
 import { MEDIA_WORKFLOW_IDS } from '../src/skills/mediaProduction.js';
 
 // Fixture addresses only.
@@ -25,26 +25,27 @@ test('only a media production team is ever served by the market; a records team 
   assert.deepEqual([...MARKET_ACTIONS].sort(), ['smartAgent.acceptJob', 'smartAgent.runWorker', 'smartAgent.submitResult', 'smartAgent.withdrawEarnings']);
 });
 
-test('what the market cannot buy is said, never proposed, and only where the market exists', async () => {
-  // Speech captions: no provider transcribes speech, and a request carries only about thirty seconds of sound. Paid viewer requests:
-  // no settlement. A named model: a job cannot name its model.
-  assert.equal(marketLimit({ templateId: 'video-captioning-v1.0.0' }, configured), MARKET_LIMITS['video-captioning']);
-  assert.equal(marketLimit({ charter: { template: { id: 'live-streaming-v1.0.0' } } }, configured), MARKET_LIMITS['live-streaming']);
-  assert.match(MARKET_LIMITS['video-captioning'], /parole/);
-  // Said as it is: a request can carry sound, about thirty seconds of it (2 MiB); what is missing is a transcription.
-  assert.match(MARKET_LIMITS['video-captioning'], /transcrit la parole/);
-  assert.match(MARKET_LIMITS['video-captioning'], /trente secondes/);
-  assert.doesNotMatch(MARKET_LIMITS['video-captioning'], /ne peut pas transporter/);
-  const { operationText } = await import('../src/i18n/operations.js');
-  assert.match(operationText(MARKET_LIMITS['video-captioning'], 'en'), /no provider transcribes speech, and a request carries only about thirty seconds/);
-  for (const locale of ['es', 'ja', 'ko', 'ru', 'zh']) assert.match(operationText(MARKET_LIMITS['video-captioning'], locale), /2 (MiB|МиБ)/, `${locale}: the same sentence`);
+test('what the market cannot buy is said where the owner meets it, and nothing is kept for teams no one can form', async () => {
+  // A job cannot name its model: said beside the model's fit, where the owner chooses one, in their language.
   assert.match(NAMED_MODEL_LIMIT, /nommer son modèle/);
-  for (const templateId of ['video-captioning-v1.0.0', 'live-streaming-v1.0.0']) {
-    assert.equal(marketLimit({ templateId }, unset), null, `${templateId}: no market wording where there is no market`);
-    assert.equal(marketServes({ templateId }, configured), false, `${templateId} gets no proposal`);
+  const { operationText } = await import('../src/i18n/operations.js');
+  const english = operationText(NAMED_MODEL_LIMIT, 'en');
+  assert.match(english, /a job cannot name/);
+  for (const locale of ['es', 'ja', 'ko', 'ru', 'zh']) {
+    const said = operationText(NAMED_MODEL_LIMIT, locale);
+    assert.ok(said && said !== NAMED_MODEL_LIMIT && said !== english, `${locale}: said in its language (${said})`);
   }
-  for (const id of MEDIA_WORKFLOW_IDS) assert.equal(marketLimit({ templateId: id }, configured), null, id);
-  assert.equal(marketLimit({ templateId: 'maintenance' }, configured), null);
+  assert.match(readFileSync('src/components/company/CompanyModelFit.vue', 'utf8'), /\$ui\(NAMED_MODEL_LIMIT\)/);
+  // Review 49. Two more sentences, on speech captions and on paid viewer requests, were keyed on "video-captioning"
+  // and "live-streaming". Those are companion skills, never a team's template: every skill that is not a media
+  // production is formed as a records team, which the market does not serve. No owner could read them, so nothing
+  // of them is kept. A limit a media team meets is written through the catalog, keyed on that team's template.
+  const market = await import('../src/shared/jobMarket.js');
+  assert.deepEqual(Object.keys(market).filter((name) => /limit/i.test(name)), ['NAMED_MODEL_LIMIT']);
+  for (const templateId of ['video-captioning-v1.0.0', 'live-streaming-v1.0.0']) assert.equal(marketServes({ templateId }, configured), false, `${templateId} gets no proposal`);
+  assert.doesNotMatch(readFileSync('src/components/company/CompanyDashboard.vue', 'utf8'), /marketLimit|team-agent-market__limit/);
+  const copy = readFileSync('src/i18n/operations-copy.json', 'utf8');
+  assert.doesNotMatch(copy, /sous-titres de la parole ne s’achètent pas|demandes payantes du public ne sont pas proposées/, 'no sentence waits in the catalog for a team that cannot exist');
 });
 
 test('a role sells nothing until the selling test exists, and buys only the batch the owner funded', () => {

@@ -160,7 +160,6 @@
         </div>
         <CompanyHiredSpecialists :company-id="charter.id" data-tour="org-specialists" @open-market="hiring = marketReady" />
         <section v-if="marketReady && hiring" class="team-agent-market" data-tour="org-market">
-          <p v-if="marketLimitText" class="team-agent-market__limit">{{ $ui(marketLimitText) }}</p>
           <AgentWorkersPanel :company-id="charter.id" data-tour="market-offers" @request-agent-action="requestAgentJobAction" />
           <SmartAgentJobsPanel :company-id="charter.id" :charter="charter" data-tour="market-jobs" @request-agent-action="requestAgentJobAction" />
         </section>
@@ -1208,7 +1207,7 @@ import { requestSmartAgentJobAction } from '../../services/company.service.js';
 import { loadSmartAgents, smartAgentCatalog, SMART_AGENT_CREATE_CAPABILITIES } from "../../services/smartAgentCatalog.js";
 import CompanyTaskReview from './CompanyTaskReview.vue';
 import { awaitsReview } from '../../shared/receivedResults.js';
-import { marketServes, marketLimit } from '../../shared/jobMarket.js';
+import { marketServes } from '../../shared/jobMarket.js';
 import CompanyWorkflowProgress from "./CompanyWorkflowProgress.vue";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import CompanyMission from "./CompanyMission.vue";
@@ -1317,7 +1316,6 @@ export default {
     // The paid job market: reached from the organisation view, and only where it is configured.
     // Hiring sends the team's work to a provider: never offered to a team that keeps records about people or companies.
     const marketReady = computed(() => marketServes({ templateId: props.charter.template?.id, charter: props.charter })), hiring = ref(false);
-    const marketLimitText = computed(() => marketLimit({ charter: props.charter }));
     watch(() => props.charter.id, () => { hiring.value = false; });
     const store = companyStore;
 
@@ -2705,7 +2703,7 @@ export default {
 
     return {
       workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, viewRow, shownGroups, moreViews, moreCount, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
-      inboxReview, inboxWorkspace, openCompanyIntake, reviewReceived, awaitsReview, marketReady, marketLimitText, hiring, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
+      inboxReview, inboxWorkspace, openCompanyIntake, reviewReceived, awaitsReview, marketReady, hiring, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, registerQuery, openCited, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
       isFullscreen,

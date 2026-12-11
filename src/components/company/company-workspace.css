@@ -251,7 +251,6 @@
 .company-workspace .company-channel-head.bz-page-header.bz-page-header > .company-channel-head__copy { min-height:52px; padding-left:72px; }
 .company-workspace .company-channel-head.bz-page-header.bz-page-header .bz-title-icon { width:52px;height:52px;font-variation-settings:"FILL" 0,"wght" 200,"GRAD" 0,"opsz" 24; }
 .company-workspace .team-agent-market { display:grid;gap:32px;min-width:0; }
-.company-workspace .team-agent-market__limit { margin:0;max-width:72ch;color:var(--bz-fg-mid);font-size:var(--bz-type-body);line-height:var(--bz-leading-body); }
 @media(max-width:600px){
   .company-workspace .company-channel-head.bz-page-header.bz-page-header { padding:16px 0; margin-bottom:20px; }
   .company-workspace .company-channel-head.bz-page-header.bz-page-header > .company-channel-head__copy { min-height:44px;padding-left:60px; }

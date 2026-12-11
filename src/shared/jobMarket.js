@@ -36,19 +36,8 @@ export function marketServes(team, config = CONFIG) {
 }
 
 /**
- * What the market cannot buy, said in the product instead of proposed. Speech captions need a
- * transcription no provider offers, and more sound than a request carries (2 MiB, about thirty seconds); a paid viewer request has no
- * settlement; and a job cannot name the model it runs on.
+ * What the market cannot buy, said where a model is chosen instead of proposed: a job cannot name the model it runs on.
+ * The sentences once kept for speech captions and paid viewer requests were keyed on templates no team carries
+ * (review 49): a limit a media team meets comes back through the catalog, keyed on that team's template.
  */
-export const MARKET_LIMITS = Object.freeze({
-  "video-captioning": "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne transcrit la parole, et une demande ne transporte qu’environ trente secondes de son (2 Mio).",
-  "live-streaming": "Les demandes payantes du public ne sont pas proposées : le marché n’a aucun règlement pour elles.",
-});
 export const NAMED_MODEL_LIMIT = "Un passage payant sur un modèle précis ne s’achète pas sur le marché : une mission ne peut pas nommer son modèle.";
-
-/** The sentence saying what the market cannot buy for this team, or null (always null where the market is not configured). */
-export function marketLimit(team, config = CONFIG) {
-  if (!marketConfigured(config)) return null;
-  const template = String(team?.templateId || team?.charter?.template?.id || "").replace(/-v\d+(?:\.\d+)*$/, "");
-  return MARKET_LIMITS[template] || null;
-}
