@@ -13,7 +13,7 @@
       "untipped": 11,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 108,
+      "uncatalogued": 55,
       "dynamic": 0,
       "legacy": 57,
       "bulma": 0
@@ -40,7 +40,7 @@
       "untipped": 6,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 20,
+      "uncatalogued": 10,
       "dynamic": 3,
       "legacy": 0,
       "bulma": 0
@@ -49,7 +49,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 2,
-      "uncatalogued": 46,
+      "uncatalogued": 23,
       "dynamic": 0,
       "legacy": 26,
       "bulma": 0
@@ -94,7 +94,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 16,
+      "uncatalogued": 9,
       "dynamic": 2,
       "legacy": 8,
       "bulma": 0
@@ -121,7 +121,7 @@
       "untipped": 21,
       "titles": 18,
       "unnamed": 8,
-      "uncatalogued": 58,
+      "uncatalogued": 55,
       "dynamic": 5,
       "legacy": 0,
       "bulma": 30
@@ -130,7 +130,7 @@
       "untipped": 25,
       "titles": 7,
       "unnamed": 5,
-      "uncatalogued": 103,
+      "uncatalogued": 101,
       "dynamic": 0,
       "legacy": 1,
       "bulma": 0
@@ -139,7 +139,7 @@
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2,
+      "uncatalogued": 1,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 1
@@ -157,19 +157,10 @@
       "untipped": 6,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 37,
+      "uncatalogued": 35,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 1
-    },
-    "src/components/LlmModelPickerModal.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
     },
     "src/components/Markets.vue": {
       "untipped": 8,
@@ -193,19 +184,10 @@
       "untipped": 9,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 79,
+      "uncatalogued": 78,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 7
-    },
-    "src/components/ModelLicenses.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
     },
     "src/components/NetworkSettings.vue": {
       "untipped": 10,
@@ -247,34 +229,7 @@
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 47,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
-    "src/components/ProtocolRecovery.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
-    "src/components/ProviderRewards.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
-    "src/components/RewardsView.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
+      "uncatalogued": 27,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -285,15 +240,6 @@
       "unnamed": 0,
       "uncatalogued": 0,
       "dynamic": 2,
-      "legacy": 0,
-      "bulma": 0
-    },
-    "src/components/RoleplayView.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
       "legacy": 0,
       "bulma": 0
     },
@@ -310,7 +256,7 @@
       "untipped": 3,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 49,
+      "uncatalogued": 42,
       "dynamic": 0,
       "legacy": 7,
       "bulma": 0
@@ -319,7 +265,7 @@
       "untipped": 16,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 56,
+      "uncatalogued": 42,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -328,7 +274,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 26,
+      "uncatalogued": 13,
       "dynamic": 0,
       "legacy": 13,
       "bulma": 0
@@ -351,24 +297,6 @@
       "legacy": 0,
       "bulma": 0
     },
-    "src/components/chat/AgentTeamServices.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
-    "src/components/chat/ChatWorkflowResult.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
     "src/components/chat/CodeBlock.vue": {
       "untipped": 1,
       "titles": 1,
@@ -378,20 +306,11 @@
       "legacy": 0,
       "bulma": 0
     },
-    "src/components/chat/PublicAgentSession.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
     "src/components/company/CompanyAccountingExport.vue": {
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 55,
+      "uncatalogued": 28,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -400,7 +319,7 @@
       "untipped": 4,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 59,
+      "uncatalogued": 30,
       "dynamic": 0,
       "legacy": 31,
       "bulma": 0
@@ -409,7 +328,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 10,
+      "uncatalogued": 5,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -418,7 +337,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 4,
+      "uncatalogued": 2,
       "dynamic": 0,
       "legacy": 4,
       "bulma": 0
@@ -427,16 +346,16 @@
       "untipped": 13,
       "titles": 2,
       "unnamed": 2,
-      "uncatalogued": 414,
+      "uncatalogued": 212,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
     },
     "src/components/company/CompanyBrief.vue": {
-      "untipped": 25,
+      "untipped": 18,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 238,
+      "uncatalogued": 125,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -445,7 +364,7 @@
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 54,
+      "uncatalogued": 27,
       "dynamic": 0,
       "legacy": 30,
       "bulma": 0
@@ -454,7 +373,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 24,
+      "uncatalogued": 12,
       "dynamic": 0,
       "legacy": 17,
       "bulma": 0
@@ -463,25 +382,25 @@
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 56,
+      "uncatalogued": 29,
       "dynamic": 26,
       "legacy": 0,
       "bulma": 0
     },
     "src/components/company/CompanyConnectors.vue": {
-      "untipped": 4,
-      "titles": 1,
+      "untipped": 0,
+      "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 44,
+      "uncatalogued": 21,
       "dynamic": 0,
-      "legacy": 30,
+      "legacy": 29,
       "bulma": 0
     },
     "src/components/company/CompanyContractPricing.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 26,
+      "uncatalogued": 13,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -490,25 +409,25 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 32,
+      "uncatalogued": 16,
       "dynamic": 0,
       "legacy": 21,
       "bulma": 0
     },
     "src/components/company/CompanyDashboard.vue": {
-      "untipped": 11,
+      "untipped": 10,
       "titles": 5,
       "unnamed": 12,
-      "uncatalogued": 245,
+      "uncatalogued": 116,
       "dynamic": 0,
-      "legacy": 103,
+      "legacy": 88,
       "bulma": 37
     },
     "src/components/company/CompanyDeliverableLibrary.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 32,
+      "uncatalogued": 16,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -517,7 +436,7 @@
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 86,
+      "uncatalogued": 43,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -526,7 +445,7 @@
       "untipped": 0,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 8,
+      "uncatalogued": 4,
       "dynamic": 0,
       "legacy": 6,
       "bulma": 0
@@ -535,7 +454,7 @@
       "untipped": 6,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 44,
+      "uncatalogued": 22,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -544,7 +463,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 48,
+      "uncatalogued": 24,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -553,7 +472,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 26,
+      "uncatalogued": 13,
       "dynamic": 0,
       "legacy": 16,
       "bulma": 0
@@ -562,7 +481,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 42,
+      "uncatalogued": 21,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -571,7 +490,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 25,
+      "uncatalogued": 17,
       "dynamic": 0,
       "legacy": 9,
       "bulma": 45
@@ -580,7 +499,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 74,
+      "uncatalogued": 37,
       "dynamic": 0,
       "legacy": 34,
       "bulma": 1
@@ -589,7 +508,7 @@
       "untipped": 36,
       "titles": 5,
       "unnamed": 0,
-      "uncatalogued": 849,
+      "uncatalogued": 425,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -598,16 +517,16 @@
       "untipped": 7,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 94,
+      "uncatalogued": 47,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 1
     },
     "src/components/company/CompanyGoalRoom.vue": {
-      "untipped": 4,
-      "titles": 2,
+      "untipped": 3,
+      "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 47,
+      "uncatalogued": 33,
       "dynamic": 0,
       "legacy": 16,
       "bulma": 0
@@ -616,7 +535,7 @@
       "untipped": 11,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 147,
+      "uncatalogued": 78,
       "dynamic": 0,
       "legacy": 91,
       "bulma": 0
@@ -625,25 +544,25 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 4,
+      "uncatalogued": 2,
       "dynamic": 0,
       "legacy": 2,
       "bulma": 0
     },
     "src/components/company/CompanyInbox.vue": {
-      "untipped": 5,
+      "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 81,
+      "uncatalogued": 38,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
     },
     "src/components/company/CompanyIntake.vue": {
-      "untipped": 27,
+      "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 173,
+      "uncatalogued": 90,
       "dynamic": 69,
       "legacy": 0,
       "bulma": 0
@@ -652,7 +571,7 @@
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 98,
+      "uncatalogued": 49,
       "dynamic": 0,
       "legacy": 72,
       "bulma": 5
@@ -661,7 +580,7 @@
       "untipped": 1,
       "titles": 1,
       "unnamed": 1,
-      "uncatalogued": 74,
+      "uncatalogued": 39,
       "dynamic": 0,
       "legacy": 40,
       "bulma": 0
@@ -670,7 +589,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 77,
+      "uncatalogued": 39,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -679,16 +598,16 @@
       "untipped": 15,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 142,
+      "uncatalogued": 71,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
     },
     "src/components/company/CompanyMaintenanceBrief.vue": {
-      "untipped": 37,
+      "untipped": 15,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 306,
+      "uncatalogued": 149,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -697,7 +616,7 @@
       "untipped": 4,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 66,
+      "uncatalogued": 33,
       "dynamic": 33,
       "legacy": 0,
       "bulma": 0
@@ -706,16 +625,16 @@
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 12,
+      "uncatalogued": 6,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
     },
     "src/components/company/CompanyMaintenanceWeek.vue": {
-      "untipped": 5,
+      "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 42,
+      "uncatalogued": 17,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -733,7 +652,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 22,
+      "uncatalogued": 11,
       "dynamic": 0,
       "legacy": 11,
       "bulma": 0
@@ -742,7 +661,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 8,
+      "uncatalogued": 4,
       "dynamic": 0,
       "legacy": 6,
       "bulma": 0
@@ -751,7 +670,7 @@
       "untipped": 3,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 33,
+      "uncatalogued": 17,
       "dynamic": 0,
       "legacy": 18,
       "bulma": 0
@@ -760,7 +679,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 14,
+      "uncatalogued": 7,
       "dynamic": 0,
       "legacy": 7,
       "bulma": 0
@@ -769,7 +688,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 14,
+      "uncatalogued": 7,
       "dynamic": 0,
       "legacy": 8,
       "bulma": 0
@@ -787,7 +706,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 63,
+      "uncatalogued": 32,
       "dynamic": 21,
       "legacy": 0,
       "bulma": 0
@@ -796,7 +715,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 12,
+      "uncatalogued": 6,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -805,7 +724,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 29,
+      "uncatalogued": 15,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -814,7 +733,7 @@
       "untipped": 10,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 250,
+      "uncatalogued": 128,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -823,7 +742,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 6,
+      "uncatalogued": 3,
       "dynamic": 0,
       "legacy": 4,
       "bulma": 1
@@ -832,7 +751,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 16,
+      "uncatalogued": 8,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -841,7 +760,7 @@
       "untipped": 8,
       "titles": 0,
       "unnamed": 1,
-      "uncatalogued": 111,
+      "uncatalogued": 57,
       "dynamic": 45,
       "legacy": 0,
       "bulma": 0
@@ -850,7 +769,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 18,
+      "uncatalogued": 9,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -859,7 +778,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 40,
+      "uncatalogued": 16,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -868,7 +787,7 @@
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 29,
+      "uncatalogued": 15,
       "dynamic": 11,
       "legacy": 0,
       "bulma": 0
@@ -877,7 +796,7 @@
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 74,
+      "uncatalogued": 37,
       "dynamic": 21,
       "legacy": 0,
       "bulma": 0
@@ -886,16 +805,16 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 10,
+      "uncatalogued": 5,
       "dynamic": 3,
       "legacy": 0,
       "bulma": 0
     },
     "src/components/company/CompanyTaskReview.vue": {
-      "untipped": 2,
+      "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 54,
+      "uncatalogued": 20,
       "dynamic": 0,
       "legacy": 22,
       "bulma": 0
@@ -904,7 +823,7 @@
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 18,
+      "uncatalogued": 9,
       "dynamic": 12,
       "legacy": 0,
       "bulma": 0
@@ -922,7 +841,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 16,
+      "uncatalogued": 8,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -931,7 +850,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 12,
+      "uncatalogued": 6,
       "dynamic": 0,
       "legacy": 9,
       "bulma": 0
@@ -940,7 +859,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 42,
+      "uncatalogued": 21,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -949,7 +868,7 @@
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 56,
+      "uncatalogued": 28,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -967,7 +886,7 @@
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 56,
+      "uncatalogued": 28,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -976,7 +895,7 @@
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 22,
+      "uncatalogued": 11,
       "dynamic": 0,
       "legacy": 14,
       "bulma": 0
@@ -985,7 +904,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 4,
+      "uncatalogued": 2,
       "dynamic": 0,
       "legacy": 7,
       "bulma": 0
@@ -994,7 +913,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 48,
+      "uncatalogued": 24,
       "dynamic": 0,
       "legacy": 34,
       "bulma": 0
@@ -1003,7 +922,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 22,
+      "uncatalogued": 11,
       "dynamic": 0,
       "legacy": 17,
       "bulma": 1
@@ -1012,7 +931,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 52,
+      "uncatalogued": 26,
       "dynamic": 0,
       "legacy": 15,
       "bulma": 0
@@ -1030,7 +949,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 50,
+      "uncatalogued": 25,
       "dynamic": 21,
       "legacy": 0,
       "bulma": 0
@@ -1039,7 +958,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 24,
+      "uncatalogued": 12,
       "dynamic": 8,
       "legacy": 0,
       "bulma": 1
@@ -1048,7 +967,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 12,
+      "uncatalogued": 6,
       "dynamic": 5,
       "legacy": 0,
       "bulma": 0
@@ -1057,7 +976,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2,
+      "uncatalogued": 1,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -1066,7 +985,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2,
+      "uncatalogued": 1,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -1075,7 +994,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 26,
+      "uncatalogued": 13,
       "dynamic": 0,
       "legacy": 13,
       "bulma": 0
@@ -1084,7 +1003,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 20,
+      "uncatalogued": 10,
       "dynamic": 0,
       "legacy": 15,
       "bulma": 0
@@ -1143,38 +1062,11 @@
       "legacy": 0,
       "bulma": 0
     },
-    "src/components/roleplay/HeartbeatStudio.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
-    "src/components/roleplay/RelationshipJourney.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
-    "src/components/roleplay/RoleplayMediaProgress.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 0
-    },
     "src/components/skills/BrowseAgents.vue": {
       "untipped": 9,
       "titles": 5,
       "unnamed": 27,
-      "uncatalogued": 67,
+      "uncatalogued": 66,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -1210,7 +1102,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2,
+      "uncatalogued": 1,
       "dynamic": 4,
       "legacy": 0,
       "bulma": 0
@@ -1243,7 +1135,7 @@
       "bulma": 53
     },
     "src/components/skills/VideoCaptioningSkill.vue": {
-      "untipped": 2,
+      "untipped": 1,
       "titles": 0,
       "unnamed": 0,
       "uncatalogued": 0,
@@ -1279,5 +1171,5 @@
       "bulma": 0
     }
   },
-  "bridge": 2583
+  "bridge": 2559
 }
