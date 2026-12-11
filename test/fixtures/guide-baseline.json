@@ -1234,13 +1234,13 @@
       "bulma": 0
     },
     "src/components/skills/RoleplayChat.vue": {
-      "untipped": 20,
+      "untipped": 17,
       "titles": 0,
-      "unnamed": 16,
-      "uncatalogued": 65,
+      "unnamed": 10,
+      "uncatalogued": 46,
       "dynamic": 0,
       "legacy": 6,
-      "bulma": 332
+      "bulma": 254
     },
     "src/components/skills/VideoCaptioningSkill.vue": {
       "untipped": 2,

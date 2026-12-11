@@ -94,7 +94,8 @@ const rows = {
   exportCompanion: ['Export companion', '导出伙伴', '컴패니언 내보내기', 'コンパニオンを書き出す', 'Exportar compañero', 'Exporter le compagnon', 'Экспортировать компаньона'],
   exportCompanionTip: ['Saves {name} and the portrait to a file you can import later.', '将 {name} 及其肖像保存为文件，之后可以再导入。', '{name}과(와) 초상화를 나중에 가져올 수 있는 파일로 저장합니다.', '{name} と肖像を、後で読み込めるファイルに保存します。', 'Guarda a {name} y su retrato en un archivo que puedes importar después.', 'Enregistre {name} et son portrait dans un fichier à importer plus tard.', 'Сохраняет {name} и портрет в файл, который можно импортировать позже.'],
   deleteCompanion: ['Delete companion', '删除伙伴', '컴패니언 삭제', 'コンパニオンを削除', 'Eliminar compañero', 'Supprimer le compagnon', 'Удалить компаньона'],
-  deleteCompanionTip: ['Removes {name} from your companions on this device, at once. Saved chats are not deleted.', '立即从本设备的伙伴中移除 {name}。已保存的对话不会被删除。', '이 기기의 컴패니언에서 {name}을(를) 바로 제거합니다. 저장된 대화는 삭제되지 않습니다.', 'このデバイスのコンパニオンから {name} をすぐに削除します。保存した会話は削除されません。', 'Quita a {name} de tus compañeros en este dispositivo, al instante. Los chats guardados no se eliminan.', 'Retire {name} de vos compagnons sur cet appareil, immédiatement. Les conversations enregistrées ne sont pas supprimées.', 'Сразу удаляет {name} из компаньонов на этом устройстве. Сохранённые чаты не удаляются.'],
+  deleteCompanionTip: ['Removes {name} from your companions on this device, once you confirm. Saved chats are not deleted.', '确认后从本设备的伙伴中移除 {name}。已保存的对话不会被删除。', '확인하면 이 기기의 컴패니언에서 {name}을(를) 제거합니다. 저장된 대화는 삭제되지 않습니다.', '確認すると、このデバイスのコンパニオンから {name} を削除します。保存した会話は削除されません。', 'Quita a {name} de tus compañeros en este dispositivo cuando lo confirmes. Los chats guardados no se eliminan.', 'Retire {name} de vos compagnons sur cet appareil, après confirmation. Les conversations enregistrées ne sont pas supprimées.', 'После подтверждения удаляет {name} из компаньонов на этом устройстве. Сохранённые чаты не удаляются.'],
+  deleteCompanionAsk: ['Delete {name}? Their saved chats stay on this device. This cannot be undone.', '删除 {name}？其已保存的对话会保留在本设备上。此操作无法撤销。', '{name}을(를) 삭제할까요? 저장된 대화는 이 기기에 남습니다. 되돌릴 수 없습니다.', '{name} を削除しますか？保存した会話はこのデバイスに残ります。元に戻せません。', '¿Eliminar a {name}? Sus chats guardados se quedan en este dispositivo. No se puede deshacer.', 'Supprimer {name} ? Ses conversations enregistrées restent sur cet appareil. C’est irréversible.', 'Удалить {name}? Сохранённые чаты останутся на этом устройстве. Это нельзя отменить.'],
   portrait: ['Generate portrait', '生成肖像', '초상화 만들기', '肖像を作成', 'Generar retrato', 'Générer le portrait', 'Создать портрет'],
   portraitAgain: ['Regenerate portrait', '重新生成肖像', '초상화 다시 만들기', '肖像を作り直す', 'Regenerar retrato', 'Régénérer le portrait', 'Пересоздать портрет'],
   portraitTip: ['Paints a portrait of {name} with the image model on this device.', '用本设备上的图像模型为 {name} 绘制肖像。', '이 기기의 이미지 모델로 {name}의 초상화를 그립니다.', 'このデバイスの画像モデルで {name} の肖像を描きます。', 'Pinta un retrato de {name} con el modelo de imagen de este dispositivo.', 'Peint un portrait de {name} avec le modèle d’image de cet appareil.', 'Рисует портрет {name} моделью изображений на этом устройстве.'],
@@ -102,6 +103,9 @@ const rows = {
   playVoiceTip: ['Plays {name}’s voice.', '播放 {name} 的声音。', '{name}의 목소리를 재생합니다.', '{name} の声を再生します。', 'Reproduce la voz de {name}.', 'Fait entendre la voix de {name}.', 'Проигрывает голос {name}.'],
 
   // Saved chats and scenarios
+  deleteSession: ['Delete session', '删除会话', '세션 삭제', 'セッションを削除', 'Eliminar sesión', 'Supprimer la session', 'Удалить сеанс'],
+  deleteSessionTip: ['Deletes this session with {name} from this device, once you confirm. Export it first to keep a copy.', '确认后从本设备删除与 {name} 的这次会话。如需保留副本，请先导出。', '확인하면 이 기기에서 {name}와(과)의 이 세션을 삭제합니다. 사본을 남기려면 먼저 내보내세요.', '確認すると、このデバイスから {name} とのこのセッションを削除します。控えを残すには先に書き出してください。', 'Elimina esta sesión con {name} de este dispositivo cuando lo confirmes. Expórtala antes para conservar una copia.', 'Supprime cette session avec {name} de cet appareil, après confirmation. Exportez-la d’abord pour en garder une copie.', 'После подтверждения удаляет этот сеанс с {name} с этого устройства. Чтобы сохранить копию, сначала экспортируйте его.'],
+  deleteSessionAsk: ['Delete this session with {name}? This cannot be undone.', '删除与 {name} 的这次会话？此操作无法撤销。', '{name}와(과)의 이 세션을 삭제할까요? 되돌릴 수 없습니다.', '{name} とのこのセッションを削除しますか？元に戻せません。', '¿Eliminar esta sesión con {name}? No se puede deshacer.', 'Supprimer cette session avec {name} ? C’est irréversible.', 'Удалить этот сеанс с {name}? Это нельзя отменить.'],
   importSessions: ['Import sessions', '导入对话', '세션 가져오기', 'セッションを読み込む', 'Importar sesiones', 'Importer des sessions', 'Импортировать сессии'],
   importSessionsTip: ['Adds the chats in a BonzAI export file.', '添加 BonzAI 导出文件中的对话。', 'BonzAI 내보내기 파일의 대화를 추가합니다.', 'BonzAI のエクスポートファイルにある会話を追加します。', 'Añade los chats de un archivo exportado de BonzAI.', 'Ajoute les conversations d’un fichier exporté de BonzAI.', 'Добавляет чаты из файла экспорта BonzAI.'],
   exportSessions: ['Export sessions', '导出对话', '세션 내보내기', 'セッションを書き出す', 'Exportar sesiones', 'Exporter les sessions', 'Экспортировать сессии'],
@@ -154,6 +158,46 @@ const rows = {
   sendQueued: ['Your companion is still replying: this message waits its turn.', '你的伙伴还在回复：这条消息会排队等待。', '컴패니언이 아직 답하는 중입니다. 이 메시지는 차례를 기다립니다.', 'コンパニオンはまだ返信中です。このメッセージは順番を待ちます。', 'Tu compañero aún está respondiendo: este mensaje espera su turno.', 'Votre compagnon répond encore : ce message attend son tour.', 'Компаньон ещё отвечает: сообщение подождёт своей очереди.'],
   sendSetup: ['The scene is being set up.', '正在布置场景。', '장면을 준비하는 중입니다.', 'シーンを準備しています。', 'Se está preparando la escena.', 'La scène se prépare.', 'Сцена готовится.'],
   sendEmpty: ['Write a message or add an image first.', '请先写消息或添加图片。', '먼저 메시지를 쓰거나 이미지를 추가하세요.', '先にメッセージを書くか、画像を追加してください。', 'Escribe un mensaje o añade una imagen primero.', 'Écrivez un message ou ajoutez une image d’abord.', 'Сначала напишите сообщение или добавьте изображение.'],
+
+  // The companion carousel, the roster's cards and the saved sessions (setup)
+  companionSelector: ['Companion selector', '伙伴选择器', '컴패니언 선택기', 'コンパニオン選択', 'Selector de compañeros', 'Sélecteur de compagnons', 'Выбор компаньона'],
+  carousel: ['carousel', '轮播', '캐러셀', 'カルーセル', 'carrusel', 'carrousel', 'карусель'],
+  previousCompanion: ['Previous companion', '上一个伙伴', '이전 컴패니언', '前のコンパニオン', 'Compañero anterior', 'Compagnon précédent', 'Предыдущий компаньон'],
+  previousCompanionTip: ['Shows the companion before this one in your roster.', '显示名单中的上一个伙伴。', '명단에서 이전 컴패니언을 보여 줍니다.', '名簿で一つ前のコンパニオンを表示します。', 'Muestra el compañero anterior de tu lista.', 'Affiche le compagnon précédent de votre liste.', 'Показывает предыдущего компаньона в списке.'],
+  nextCompanion: ['Next companion', '下一个伙伴', '다음 컴패니언', '次のコンパニオン', 'Compañero siguiente', 'Compagnon suivant', 'Следующий компаньон'],
+  nextCompanionTip: ['Shows the next companion in your roster.', '显示名单中的下一个伙伴。', '명단에서 다음 컴패니언을 보여 줍니다.', '名簿で次のコンパニオンを表示します。', 'Muestra el siguiente compañero de tu lista.', 'Affiche le compagnon suivant de votre liste.', 'Показывает следующего компаньона в списке.'],
+  companionRoster: ['Companion roster', '伙伴名单', '컴패니언 명단', 'コンパニオン名簿', 'Lista de compañeros', 'Liste des compagnons', 'Список компаньонов'],
+  rosterEmpty: ['No companions yet. Import a companion or create a smart agent in Agents.', '还没有伙伴。导入一个伙伴，或在“智能体”中创建智能体。', '아직 컴패니언이 없습니다. 컴패니언을 가져오거나 에이전트에서 스마트 에이전트를 만드세요.', 'まだコンパニオンがいません。コンパニオンを読み込むか、エージェントでスマートエージェントを作成してください。', 'Aún no hay compañeros. Importa uno o crea un agente inteligente en Agentes.', 'Aucun compagnon pour l’instant. Importez-en un ou créez un agent intelligent dans Agents.', 'Компаньонов пока нет. Импортируйте компаньона или создайте умного агента в разделе «Агенты».'],
+  companionChosen: ['Selected companion', '已选伙伴', '선택한 컴패니언', '選択中のコンパニオン', 'Compañero seleccionado', 'Compagnon choisi', 'Выбранный компаньон'],
+  companionReady: ['Ready to join your story', '准备加入你的故事', '이야기에 함께할 준비가 되었습니다', 'あなたの物語に参加できます', 'Listo para unirse a tu historia', 'Prêt à rejoindre votre histoire', 'Готов присоединиться к вашей истории'],
+  chosen: ['Selected', '已选择', '선택됨', '選択中', 'Seleccionado', 'Choisi', 'Выбран'],
+  choose: ['Choose companion', '选择伙伴', '컴패니언 선택', 'コンパニオンを選ぶ', 'Elegir compañero', 'Choisir ce compagnon', 'Выбрать компаньона'],
+  addToCompany: ['Add to company', '加入公司', '회사에 추가', '会社に追加', 'Añadir a la empresa', 'Ajouter à l’entreprise', 'Добавить в компанию'],
+  issueTipUnnamed: ['Issue this companion’s token with Uniswap V4 liquidity.', '发行这个伙伴的代币，附带 Uniswap V4 流动性。', 'Uniswap V4 유동성과 함께 이 컴패니언의 토큰을 발행합니다.', 'Uniswap V4 の流動性とともに、このコンパニオンのトークンを発行します。', 'Emite el token de este compañero con liquidez en Uniswap V4.', 'Émet le jeton de ce compagnon avec une liquidité Uniswap V4.', 'Выпускает токен этого компаньона с ликвидностью Uniswap V4.'],
+  audience: ['Augment your conversation', '扩展你的对话', '대화 확장하기', '会話を広げる', 'Amplía tu conversación', 'Enrichir votre conversation', 'Расширьте разговор'],
+  unknownScenario: ['Unknown scenario', '未知场景', '알 수 없는 시나리오', '不明なシナリオ', 'Escenario desconocido', 'Scénario inconnu', 'Неизвестный сценарий'],
+  messageCount: ['{count} message | {count} messages', '{count} 条消息 | {count} 条消息', '메시지 {count}개 | 메시지 {count}개', '{count} 件のメッセージ | {count} 件のメッセージ', '{count} mensaje | {count} mensajes', '{count} message | {count} messages', 'Сообщений: {count} | Сообщений: {count}'],
+  relationshipTrack: ['Relationship track', '关系路线', '관계 트랙', '関係トラック', 'Ruta de relación', 'Parcours relationnel', 'Линия отношений'],
+  resume: ['Resume', '继续', '이어하기', '再開', 'Reanudar', 'Reprendre', 'Продолжить'],
+  noSessions: ['No saved session with {name} yet. Start a roleplay or import one.', '还没有与 {name} 保存的会话。开始一次角色扮演或导入一个。', '{name}와(과) 저장된 세션이 아직 없습니다. 롤플레이를 시작하거나 가져오세요.', '{name} との保存済みセッションはまだありません。ロールプレイを始めるか、読み込んでください。', 'Aún no hay sesiones guardadas con {name}. Empieza un juego de rol o importa uno.', 'Aucune session enregistrée avec {name} pour l’instant. Lancez un jeu de rôle ou importez-en un.', 'Сохранённых сеансов с {name} пока нет. Начните ролевую игру или импортируйте сеанс.'],
+
+  // The chat's header
+  settingScene: ['Setting the scene…', '正在布置场景…', '장면을 준비하는 중…', 'シーンを準備中…', 'Preparando la escena…', 'Mise en place de la scène…', 'Подготовка сцены…'],
+  starting: ['Starting…', '正在开启…', '시작하는 중…', '開始中…', 'Iniciando…', 'Démarrage…', 'Запуск…'],
+  awayOn: ['Out of Office on', '离开模式已开启', '부재 모드 켜짐', '不在モード オン', 'Modo ausente activado', 'Mode absence activé', 'Режим отсутствия включён'],
+  awayOff: ['Out of Office off', '离开模式已关闭', '부재 모드 꺼짐', '不在モード オフ', 'Modo ausente desactivado', 'Mode absence désactivé', 'Режим отсутствия выключен'],
+  end: ['End', '结束', '종료', '終了', 'Terminar', 'Terminer', 'Завершить'],
+  missedMessages: ['{count} message while you were away | {count} messages while you were away', '你离开期间有 {count} 条消息 | 你离开期间有 {count} 条消息', '자리를 비운 사이 메시지 {count}개 | 자리를 비운 사이 메시지 {count}개', '不在中のメッセージ {count} 件 | 不在中のメッセージ {count} 件', '{count} mensaje mientras no estabas | {count} mensajes mientras no estabas', '{count} message pendant votre absence | {count} messages pendant votre absence', 'Сообщений за время отсутствия: {count} | Сообщений за время отсутствия: {count}'],
+  dismiss: ['Dismiss', '关闭', '닫기', '閉じる', 'Descartar', 'Ignorer', 'Скрыть'],
+  // A session's content level and what its replies carry, as its line in the saved sessions says them.
+  levelPg: ['Family Friendly (PG)', '全年龄 (PG)', '전체 이용가 (PG)', '全年齢 (PG)', 'Para toda la familia (PG)', 'Tout public (PG)', 'Для всей семьи (PG)'],
+  levelPg13: ['Teen (PG-13)', '青少年 (PG-13)', '청소년 (PG-13)', 'ティーン (PG-13)', 'Adolescentes (PG-13)', 'Adolescents (PG-13)', 'Подростковый (PG-13)'],
+  levelMature: ['Mature (R)', '成熟 (R)', '성인 주제 (R)', '成人向けテーマ (R)', 'Maduro (R)', 'Mature (R)', 'Зрелый (R)'],
+  levelAdult: ['Adult (21+)', '成人 (21+)', '성인 (21+)', '成人 (21+)', 'Adultos (21+)', 'Adulte (21+)', 'Для взрослых (21+)'],
+  modeText: ['Text', '文本', '텍스트', 'テキスト', 'Texto', 'Texte', 'Текст'],
+  modeImage: ['Image', '图像', '이미지', '画像', 'Imagen', 'Image', 'Изображение'],
+  modeAudio: ['Voice', '语音', '음성', '音声', 'Voz', 'Voix', 'Голос'],
+  modeVideo: ['Video', '视频', '동영상', '動画', 'Vídeo', 'Vidéo', 'Видео'],
 };
 
 const LOCALES = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];

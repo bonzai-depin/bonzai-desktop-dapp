@@ -6,6 +6,7 @@ import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 import { roleplayStudioMessages } from '../src/i18n/roleplay-studio.js';
 import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
+import { messages } from '../src/i18n/messages.js';
 import { routeModuleStub } from './helpers/module-stub.mjs';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
@@ -34,7 +35,7 @@ const mira = {
 const studio = roleplayStudioMessages.fr.roleplayStudio;
 const declined = workflowFailureMessages.fr.workflowFailure.walletDeclined;
 // Mira's roster, the view mounted as the app mounts it, with the device's store and the chain's answers stood in for.
-async function mountRoster(page) {
+async function mountRoster(page, { companion = mira, saved = {} } = {}) {
   // The wallet the view sees, stood in for as the companion rules test does: no wallet until a test connects one.
   const deps = await servedDepsVersion(url);
   await routeModuleStub(page, 'src/composables/useBonzaiWeb3.js', `import { ref } from '/node_modules/.vite/deps/vue.js?v=${deps}';
@@ -43,10 +44,11 @@ globalThis.__wallet = { isConnected };
 export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected, walletAddress: ref(null), connect: async () => {}, highestLevel: ref(4) });`);
   await page.goto(new URL('/src/assets/tokens.css', url).href);
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="test"></div>');
-  await page.evaluate(async (companion) => {
+  await page.evaluate(async ({ companion, saved }) => {
     localStorage.clear();
-    // The device's store, holding the roster. It can refuse the role profile, as a full disk would.
-    window.saved = { roleplayCompanions: [companion] };
+    // The device's store, holding the roster and what else the test gives. It can refuse the role profile, as a full
+    // disk would.
+    window.saved = { roleplayCompanions: [companion], ...saved };
     window.electronAPI = {
       checkModel: async () => true,
       store: {
@@ -80,7 +82,7 @@ export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected, walletA
     window.services = { companionService, moltbookService, web3Service, storeCredentials: moltbookService.storeCredentials };
     createApp({ render: () => h(Roleplay, { skill: roleplayCompanion, ref: (vm) => { if (vm) window.chat = vm.$; } }) })
       .use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
-  }, mira);
+  }, { companion, saved });
 }
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
 
@@ -344,6 +346,93 @@ test('Roleplay names its controls and headings in the owner\'s language, and a d
       [[media.voice, media.inProgress], [media.image, media.waiting]]);
     assert.equal(await progress.getByLabel(media.elapsed).count(), 1);
     assert.equal((await progress.locator('p').textContent()).trim(), media.note);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The roster's cards and saved sessions (Roleplay, stage 3, first region). Neither a companion nor a saved session comes
+// back once deleted, so deleting asks first and names what goes; the voice sample is a button, so the keyboard plays
+// it; and the carousel, the cards and the sessions read in the owner's language, counts included.
+test('the roster asks before it deletes a companion or a saved session, plays a voice sample from the keyboard, and reads in French', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('dialog', (dialog) => { errors.push(`a native dialog: ${dialog.message()}`); dialog.dismiss(); });
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    const common = messages.fr.common;
+    const plural = (line, count) => line.split('|')[count === 1 ? 0 : 1].trim().replace('{count}', count);
+    const voiced = { ...mira, voiceSample: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=' };
+    const session = (id, name, count, updatedAt) => ({
+      companion: voiced, scenario: { id, name }, settings: { contentLevel: 'pg13', responseMode: 'text+image+audio' }, updatedAt,
+      history: Array.from({ length: count }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: `line ${index}` })),
+    });
+    const harbour = 'mira-sol__harbour__romantic__balanced', market = 'mira-sol__market__romantic__balanced';
+    const day = Date.UTC(2026, 11, 10, 9, 30);
+    await mountRoster(page, { companion: voiced, saved: { roleplaySessions: { [harbour]: session('harbour', 'Harbour at dawn', 3, day), [market]: session('market', 'Night market', 1, day - 86400000) } } });
+    await page.evaluate(() => window.setLocale('fr'));
+
+    // The carousel and its arrows, in French, each arrow with what it does.
+    const selector = page.getByRole('region', { name: fr.companionSelector });
+    assert.equal(await selector.getAttribute('aria-roledescription'), fr.carousel);
+    for (const key of ['previousCompanion', 'nextCompanion']) {
+      const arrow = selector.getByRole('button', { name: fr[key], exact: true });
+      assert.equal(await arrow.count(), 1, key);
+      assert.deepEqual(await arrow.evaluate((element) => element.__bzTip), { name: fr[key], text: fr[`${key}Tip`] });
+    }
+    // The view opens on the first companion of the roster; Mira is chosen from her portrait.
+    const portrait = selector.getByRole('button', { name: 'Mira Sol', exact: true });
+    await portrait.first().click();
+    await selector.getByRole('button', { name: fr.chosen, exact: true }).waitFor();
+    assert.equal(await selector.getByText(fr.companionChosen, { exact: true }).count(), 1);
+
+    // Her saved sessions, newest first, each counted in French.
+    const cards = page.locator('.saved-session-card');
+    await cards.first().waitFor();
+    assert.deepEqual(await cards.locator('.skill-chip--info').allTextContents(), [plural(fr.messageCount, 3), plural(fr.messageCount, 1)]);
+    // Its content level and what its replies carry, named in French.
+    const meta = (await cards.first().locator('.session-meta').textContent()).replace(/\s+/g, ' ').trim();
+    assert.ok(meta.startsWith(`${fr.levelPg13} • ${fr.modeText} + ${fr.modeImage} + ${fr.modeAudio}`), meta);
+    assert.equal(await cards.first().getByRole('button', { name: fr.resume, exact: true }).count(), 1);
+
+    // The voice sample is a button: focused and pressed with Enter, it plays.
+    await page.evaluate(() => { window.played = []; window.chat.setupState.playVoiceSample = (companion) => window.played.push(companion.name); });
+    const voice = page.getByRole('button', { name: fr.playVoice, exact: true });
+    assert.equal(await voice.count(), 1, 'the voice sample is one button');
+    await voice.focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await page.evaluate(() => window.played), ['Mira Sol']);
+
+    // Deleting a session asks first, naming whose it is. Cancel keeps it; Delete removes it from the device.
+    const dialog = page.getByRole('alertdialog');
+    const deleteSession = () => cards.first().getByRole('button', { name: fr.deleteSession, exact: true }).click();
+    await deleteSession();
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.bz-confirm__ask').textContent(), fill(fr.deleteSessionAsk, { name: 'Mira Sol' }));
+    await dialog.getByRole('button', { name: common.cancel, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await cards.count(), 2, 'Cancel keeps the session');
+    assert.ok(await page.evaluate((key) => key in window.saved.roleplaySessions, harbour));
+    await deleteSession();
+    await dialog.getByRole('button', { name: common.delete, exact: true }).click();
+    await page.waitForFunction((key) => !(key in window.saved.roleplaySessions), harbour);
+    assert.equal(await cards.count(), 1);
+    await dialog.waitFor({ state: 'hidden' });
+
+    // Deleting the companion asks too, and says her saved chats stay; they do.
+    const card = page.locator('.companion-card', { hasText: 'Mira' });
+    await card.getByRole('button', { name: fr.deleteCompanion, exact: true }).click();
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.bz-confirm__ask').textContent(), fill(fr.deleteCompanionAsk, { name: 'Mira Sol' }));
+    await dialog.getByRole('button', { name: common.delete, exact: true }).click();
+    await page.waitForFunction(() => !window.saved.roleplayCompanions.some((companion) => companion.id === 'mira-sol'));
+    assert.ok(await page.evaluate((key) => key in window.saved.roleplaySessions, market), 'her saved chat stays');
+    await portrait.waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

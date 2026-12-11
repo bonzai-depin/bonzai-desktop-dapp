@@ -25,8 +25,10 @@ test('companion and scenario carousels select immediately with pointer and keybo
    const {default:Roleplay}=await import('/src/components/skills/RoleplayChat.vue');
    const {roleplayCompanion}=await import('/src/skills/flagship.js');
    const {createI18nPlugin}=await import('/src/i18n/index.js');
+   // As the app registers it: the carousel's arrows are named by their tips.
+   const {vTip}=await import('/src/services/guide/tooltip.js');
    window.chosen=[];
-   window.carouselApp=createApp({render:()=>h(Roleplay,{skill:roleplayCompanion,onCompanionSelected:c=>window.chosen.push(c.id)})}).use(createPinia()).use(createI18nPlugin());
+   window.carouselApp=createApp({render:()=>h(Roleplay,{skill:roleplayCompanion,onCompanionSelected:c=>window.chosen.push(c.id)})}).use(createPinia()).use(createI18nPlugin()).directive('tip',vTip);
    window.carouselApp.mount('#test');
   }, await servedDepsVersion(url));
   const selector=page.getByRole('region',{name:'Companion selector'});
