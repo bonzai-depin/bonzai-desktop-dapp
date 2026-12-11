@@ -656,52 +656,52 @@
       <div v-else-if="active === 'charter'" class="company-team-settings">
         <p v-if="exportMessage" role="status">{{ exportMessage }}</p>
         <div class="company-settings-layout">
-          <nav class="company-settings-nav" :aria-label="$ui('Team settings categories')" data-i18n-skip data-tour="charter-nav">
-            <button v-for="section in teamSettingsSections" :key="section.id" type="button" :data-tour="`charter-tab-${section.id}`" :aria-current="teamSettingsSection === section.id ? 'page' : undefined" @click="teamSettingsSection = section.id"><span class="material-symbols-outlined" aria-hidden="true">{{ section.icon }}</span>{{ $ui(section.label) }}</button>
+          <nav class="company-settings-nav" :aria-label="$t('companyScreen.setCategories')" data-i18n-skip data-tour="charter-nav">
+            <button v-for="section in teamSettingsSections" :key="section.id" type="button" :data-tour="`charter-tab-${section.id}`" :aria-current="teamSettingsSection === section.id ? 'page' : undefined" @click="teamSettingsSection = section.id"><span class="material-symbols-outlined" aria-hidden="true">{{ section.icon }}</span>{{ section.label }}</button>
           </nav>
           <div class="company-settings-content">
         <div class="charter-studio">
           <section v-show="teamSettingsSection === 'identity'" class="charter-card charter-card--identity">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">badge</span>
-              <h3 class="fira-sans-condensed-black-italic">Team identity</h3>
+              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecIdentity') }}</h3>
             </div>
-            <label class="charter-field charter-field--wide">
-              <span>Team name</span>
+            <label v-tip="$t('companyScreen.setNameTip')" class="charter-field charter-field--wide">
+              <span>{{ $t('companyScreen.setName') }}</span>
               <input v-model.trim="charterDraft.name" class="input is-medium" />
             </label>
-            <button class="bz-btn bz-btn--ghost" type="button" @click="openChannelByKey('mission')">{{ $ui('Edit mission') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+            <button v-tip="$t('companyScreen.setEditMissionTip')" class="bz-btn bz-btn--ghost" type="button" @click="openChannelByKey('mission')">{{ $t('companyScreen.setEditMission') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
           </section>
 
           <section v-show="teamSettingsSection === 'style'" class="charter-card">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">chat</span>
-              <h3 class="fira-sans-condensed-black-italic">Working style</h3>
+              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecStyle') }}</h3>
             </div>
             <div class="charter-card__grid">
-              <label class="charter-field charter-field--wide">
-                <span>Team voice</span>
-                <select :aria-label="$ui('Team voice')" v-model="charterDraft.tone" class="company-admin-select">
-                  <option value="direct">Direct and concise</option>
-                  <option value="analytical">Analytical</option>
-                  <option value="warm">Warm and collaborative</option>
-                  <option value="formal">Formal</option>
+              <label v-tip="$t('companyScreen.setVoiceTip')" class="charter-field charter-field--wide">
+                <span>{{ $t('companyScreen.setVoice') }}</span>
+                <select :aria-label="$t('companyScreen.setVoice')" v-model="charterDraft.tone" class="company-admin-select">
+                  <option value="direct">{{ $t('companyScreen.setVoiceDirect') }}</option>
+                  <option value="analytical">{{ $t('companyScreen.setVoiceAnalytical') }}</option>
+                  <option value="warm">{{ $t('companyScreen.setVoiceWarm') }}</option>
+                  <option value="formal">{{ $t('companyScreen.setVoiceFormal') }}</option>
                 </select>
               </label>
-              <label class="charter-field">
-                <span>Working language</span>
-                <select :aria-label="$ui('Working language')" v-model="charterDraft.language" class="company-admin-select">
-                  <option value="auto">Match the owner</option>
-                  <option value="en">English</option>
-                  <option value="fr">French</option>
+              <label v-tip="$t('companyScreen.setLanguageTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setLanguage') }}</span>
+                <select :aria-label="$t('companyScreen.setLanguage')" v-model="charterDraft.language" class="company-admin-select">
+                  <option value="auto">{{ $t('companyScreen.setLanguageAuto') }}</option>
+                  <option value="en">{{ $t('companyScreen.setLanguageEn') }}</option>
+                  <option value="fr">{{ $t('companyScreen.setLanguageFr') }}</option>
                 </select>
               </label>
-              <label class="charter-field">
-                <span>Response detail</span>
-                <select :aria-label="$ui('Response detail')" v-model="charterDraft.responseDetail" class="company-admin-select">
-                  <option value="brief">Brief</option>
-                  <option value="balanced">Balanced</option>
-                  <option value="thorough">Thorough</option>
+              <label v-tip="$t('companyScreen.setDetailTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setDetail') }}</span>
+                <select :aria-label="$t('companyScreen.setDetail')" v-model="charterDraft.responseDetail" class="company-admin-select">
+                  <option value="brief">{{ $t('companyScreen.setDetailBrief') }}</option>
+                  <option value="balanced">{{ $t('companyScreen.setDetailBalanced') }}</option>
+                  <option value="thorough">{{ $t('companyScreen.setDetailThorough') }}</option>
                 </select>
               </label>
 
@@ -711,21 +711,21 @@
           <section v-show="teamSettingsSection === 'money'" class="charter-card">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">savings</span>
-              <h3 class="fira-sans-condensed-black-italic">Money guardrails</h3>
+              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecMoney') }}</h3>
             </div>
             <div class="charter-card__grid">
-              <label class="charter-field">
-                <span>Currency</span>
-                <select :aria-label="$ui('Currency')" v-model="charterDraft.currency" class="company-admin-select">
+              <label v-tip="$t('companyScreen.setCurrencyTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setCurrency') }}</span>
+                <select :aria-label="$t('companyScreen.setCurrency')" v-model="charterDraft.currency" class="company-admin-select">
                   <option v-for="c in state.currencies" :key="c" :value="c">{{ c }}</option>
                 </select>
               </label>
-              <label class="charter-field">
-                <span>Reserve floor</span>
+              <label v-tip="$t('companyScreen.setReserveTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setReserve') }}</span>
                 <input v-model.number="charterDraft.reserveFloor" class="input is-medium" type="number" min="0" step="1" />
               </label>
-              <label class="charter-field">
-                <span>Per run spend cap</span>
+              <label v-tip="$t('companyScreen.setSpendCapTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setSpendCap') }}</span>
                 <input v-model.number="charterDraft.perHeartbeatSpendCap" class="input is-medium" type="number" min="0" step="1" />
               </label>
             </div>
@@ -735,31 +735,31 @@
           <section v-show="teamSettingsSection === 'autonomy'" class="charter-card">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">verified_user</span>
-              <h3 class="fira-sans-condensed-black-italic">Autonomy and memory</h3>
+              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecAutonomy') }}</h3>
             </div>
             <div class="charter-card__grid">
               <label class="charter-field">
-                <span>Autonomy</span>
-                <select :aria-label="$ui('Autonomy')" v-model="charterDraft.autonomy" class="company-admin-select">
-                  <option value="guided">Guided</option>
-                  <option value="balanced">Balanced</option>
-                  <option value="autonomous">Autonomous within guardrails</option>
+                <span>{{ $t('companyScreen.setAutonomy') }}</span>
+                <select :aria-label="$t('companyScreen.setAutonomy')" v-model="charterDraft.autonomy" class="company-admin-select">
+                  <option value="guided">{{ $t('companyScreen.setAutonomyGuided') }}</option>
+                  <option value="balanced">{{ $t('companyScreen.setAutonomyBalanced') }}</option>
+                  <option value="autonomous">{{ $t('companyScreen.setAutonomyFree') }}</option>
                 </select>
               </label>
               <label class="charter-field">
-                <span>Conversation memory</span>
-                <select :aria-label="$ui('Conversation memory')" v-model="charterDraft.memory" class="company-admin-select">
-                  <option value="full">Full local history</option>
-                  <option value="summarized">Summaries and decisions</option>
-                  <option value="session">Current session only</option>
+                <span>{{ $t('companyScreen.setMemory') }}</span>
+                <select :aria-label="$t('companyScreen.setMemory')" v-model="charterDraft.memory" class="company-admin-select">
+                  <option value="full">{{ $t('companyScreen.setMemoryFull') }}</option>
+                  <option value="summarized">{{ $t('companyScreen.setMemorySummary') }}</option>
+                  <option value="session">{{ $t('companyScreen.setMemorySession') }}</option>
                 </select>
               </label>
-              <label class="charter-field">
-                <span>Timezone</span>
+              <label v-tip="$t('companyScreen.setZoneTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setZone') }}</span>
                 <input v-model.trim="charterDraft.timezone" class="input is-medium" placeholder="Europe/Paris" />
               </label>
               <label class="charter-field">
-                <span>Daily brief</span>
+                <span>{{ $t('companyScreen.setDailyBrief') }}</span>
                 <input v-model="charterDraft.dailyBrief" type="checkbox" class="charter-toggle" />
               </label>
             </div>
@@ -768,15 +768,15 @@
           <section v-show="teamSettingsSection === 'cadence'" class="charter-card">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">schedule</span>
-              <h3 class="fira-sans-condensed-black-italic">Cadence</h3>
+              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecCadence') }}</h3>
             </div>
             <div class="charter-card__grid">
-              <label class="charter-field">
-                <span>Coordinator cadence (min)</span>
+              <label v-tip="$t('companyScreen.setCoordinatorCadenceTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setCoordinatorCadence') }}</span>
                 <input v-model.number="charterDraft.ceoMin" class="input is-medium" type="number" min="1" step="1" />
               </label>
-              <label class="charter-field">
-                <span>Teammate cadence (min)</span>
+              <label v-tip="$t('companyScreen.setTeammateCadenceTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setTeammateCadence') }}</span>
                 <input v-model.number="charterDraft.roleMin" class="input is-medium" type="number" min="1" step="1" />
               </label>
             </div>
@@ -785,19 +785,19 @@
           <section v-show="teamSettingsSection === 'execution'" class="charter-card charter-card--execution">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">memory</span>
-              <h3 class="fira-sans-condensed-black-italic">Model execution</h3>
+              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecExecution') }}</h3>
             </div>
             <div class="charter-card__grid">
-              <label class="charter-field">
-                <span>LLM execution</span>
-                <select :aria-label="$ui('LLM execution')" v-model="charterDraft.llmMode" class="company-admin-select">
-                  <option value="swap">Sequential, swap models</option>
-                  <option value="sequential">Sequential, current model</option>
-                  <option value="parallel">Parallel model pool</option>
+              <label v-tip="$t('companyScreen.setTextModeTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setTextMode') }}</span>
+                <select :aria-label="$t('companyScreen.setTextMode')" v-model="charterDraft.llmMode" class="company-admin-select">
+                  <option value="swap">{{ $t('companyScreen.setTextSwap') }}</option>
+                  <option value="sequential">{{ $t('companyScreen.setTextSequential') }}</option>
+                  <option value="parallel">{{ $t('companyScreen.setTextParallel') }}</option>
                 </select>
               </label>
-              <label class="charter-field">
-                <span>LLM parallel limit</span>
+              <label v-tip="$t('companyScreen.setTextLimitTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setTextLimit') }}</span>
                 <input
                   v-model.number="charterDraft.llmMaxConcurrent"
                   class="input is-medium"
@@ -808,15 +808,15 @@
                   :disabled="charterDraft.llmMode !== 'parallel'"
                 />
               </label>
-              <label class="charter-field">
-                <span>Media execution</span>
-                <select :aria-label="$ui('Media execution')" v-model="charterDraft.diffusionMode" class="company-admin-select">
-                  <option value="sequential">Sequential</option>
-                  <option value="parallel">Parallel</option>
+              <label v-tip="$t('companyScreen.setMediaModeTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setMediaMode') }}</span>
+                <select :aria-label="$t('companyScreen.setMediaMode')" v-model="charterDraft.diffusionMode" class="company-admin-select">
+                  <option value="sequential">{{ $t('companyScreen.setMediaSequential') }}</option>
+                  <option value="parallel">{{ $t('companyScreen.setMediaParallel') }}</option>
                 </select>
               </label>
-              <label class="charter-field">
-                <span>Media parallel limit</span>
+              <label v-tip="$t('companyScreen.setMediaLimitTip')" class="charter-field">
+                <span>{{ $t('companyScreen.setMediaLimit') }}</span>
                 <input
                   v-model.number="charterDraft.diffusionMaxConcurrent"
                   class="input is-medium"
@@ -848,7 +848,7 @@
           <section v-show="teamSettingsSection === 'background'" class="charter-card">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">notifications</span>
-              <h3 class="fira-sans-condensed-black-italic">{{ $ui('Background and alerts') }}</h3>
+              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecBackground') }}</h3>
             </div>
             <CompanyBackgroundSettings />
           </section>
@@ -859,18 +859,19 @@
             class="bz-btn bz-btn--primary"
             :class="{ 'is-loading': charterBusy }"
             :disabled="charterBusy || !charterDraft.name"
+            v-tip="$t('companyScreen.setSaveTip')"
             @click="saveCharter"
           >
             <span class="material-symbols-outlined" aria-hidden="true">save</span>
-            {{ $ui('Save settings') }}
+            {{ $t('companyScreen.setSave') }}
           </button>
-          <button class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic" @click="resetCharterDraft">
+          <button v-tip="$t('companyScreen.setResetTip')" class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic" type="button" @click="resetCharterDraft">
             <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
-            Reset
+            {{ $t('companyScreen.setReset') }}
           </button>
         </div>
           <p v-if="charterError" class="company-settings-error" role="alert">{{ charterError }}</p>
-          <p v-else-if="charterSaved" class="company-settings-saved" role="status">{{ $ui('Settings saved') }}</p>
+          <p v-else-if="charterSaved" class="company-settings-saved" role="status">{{ $t('companyScreen.setSaved') }}</p>
           </div>
         </div>
       </div>
@@ -1380,16 +1381,17 @@ export default {
     const auditLimit = ref(80);
     const charterBusy = ref(false), charterError = ref(''), charterSaved = ref(false);
     const teamSettingsSection = ref('identity');
-    const teamSettingsSections = [
-      { id: 'identity', label: 'Team identity', icon: 'badge' },
-      { id: 'style', label: 'Working style', icon: 'chat' },
-      { id: 'money', label: 'Money guardrails', icon: 'account_balance_wallet' },
-      { id: 'autonomy', label: 'Autonomy and memory', icon: 'verified_user' },
-      { id: 'cadence', label: 'Cadence', icon: 'schedule' },
-      { id: 'execution', label: 'Model execution', icon: 'memory' },
-      { id: 'privacy', label: 'Privacy', icon: 'lock' },
-      { id: 'background', label: 'Background and alerts', icon: 'notifications' },
-    ];
+    // Named in the owner's language: a computed, so the names follow a change of language.
+    const teamSettingsSections = computed(() => [
+      { id: 'identity', label: i18n.t('companyScreen.setSecIdentity'), icon: 'badge' },
+      { id: 'style', label: i18n.t('companyScreen.setSecStyle'), icon: 'chat' },
+      { id: 'money', label: i18n.t('companyScreen.setSecMoney'), icon: 'account_balance_wallet' },
+      { id: 'autonomy', label: i18n.t('companyScreen.setSecAutonomy'), icon: 'verified_user' },
+      { id: 'cadence', label: i18n.t('companyScreen.setSecCadence'), icon: 'schedule' },
+      { id: 'execution', label: i18n.t('companyScreen.setSecExecution'), icon: 'memory' },
+      { id: 'privacy', label: i18n.t('companyScreen.setSecPrivacy'), icon: 'lock' },
+      { id: 'background', label: i18n.t('companyScreen.setSecBackground'), icon: 'notifications' },
+    ]);
     const exportMessage = ref('');
     const auditExportMessage = ref('');
     const isFullscreen = ref(false);
