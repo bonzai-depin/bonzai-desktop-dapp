@@ -54,13 +54,17 @@ const sirenOf = (registration) => {
  * register is named by the smallest SIREN among its teams, or else by its first team: the name the owner's answers
  * are kept under.
  */
-function scopesOf(ids) {
+function scopesOf(ids, change = null) {
   const parent = new Map(ids.map((id) => [id, id]));
   const find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
   const union = (a, b) => { const x = find(a), y = find(b); if (x !== y) parent.set(x < y ? y : x, x < y ? x : y); };
   const sirens = new Map(), firstOf = new Map(), joins = new Map();
-  for (const p of db().prepare("SELECT company_id, data FROM company_billing_profiles ORDER BY company_id, id").all()) {
-    const siren = parent.has(p.company_id) ? sirenOf((parse(p.data, {}) || {}).issuer?.registration) : null;
+  // `change` reads the registers as they would be once one profile bills as another SIREN (registrationChange).
+  const profiles = db().prepare("SELECT id, company_id, data FROM company_billing_profiles ORDER BY company_id, id").all();
+  if (change && !profiles.some((p) => p.company_id === change.companyId && p.id === change.profileId)) profiles.push({ id: change.profileId, company_id: change.companyId, siren: change.siren });
+  for (const p of profiles) {
+    const changed = change && p.company_id === change.companyId && p.id === change.profileId;
+    const siren = !parent.has(p.company_id) ? null : changed ? change.siren : sirenOf((parse(p.data, {}) || {}).issuer?.registration);
     if (!siren) continue;
     if (!sirens.has(p.company_id)) sirens.set(p.company_id, new Set());
     sirens.get(p.company_id).add(siren);
@@ -529,6 +533,32 @@ export function separate(companyId, { teamId, now = Date.now() } = {}) {
 }
 
 /** The facts of the register this team reads: its business's, never another's. */
+/**
+ * Review 34. What saving a contract profile with this issuer registration does to the registers. Teams that bill as one
+ * SIREN read one register: a team whose profile bills as another SIREN leaves the register it shares, and the questions
+ * asked between its records and the other teams' close unanswered; a profile with another business's SIREN joins its
+ * register, and the team reads that business's customers, suppliers and contacts. Null when the SIRENs the team bills
+ * as stay the same. `{ from, to, joins: [team names], leaves: [team names], closes: n }`.
+ */
+export function registrationChange(companyId, { profileId = null, registration = null, now = Date.now() } = {}) {
+  const known = teams(now), team = known.get(companyId);
+  if (!team) return null;
+  const old = profileId ? db().prepare("SELECT data FROM company_billing_profiles WHERE company_id = ? AND id = ?").get(companyId, profileId) : null;
+  const from = old ? sirenOf((parse(old.data, {}) || {}).issuer?.registration) : null, to = sirenOf(registration);
+  const ids = [...known.keys()], after = scopesOf(ids, { companyId, profileId: profileId || "\u0000new", siren: to });
+  if (from === to || after.get(companyId).sirens.join() === team.sirens.join()) return null;
+  const was = ids.filter((id) => known.get(id).scope === team.scope), will = ids.filter((id) => after.get(id).scope === after.get(companyId).scope);
+  const name = (id) => known.get(id).name || id;
+  // A question closes when, in each register its records will be read in, they no longer disagree.
+  let closes = 0;
+  if (was.some((id) => !will.includes(id))) for (const f of facts({ now, scope: team.scope }).filter((x) => x.status === "disputed")) {
+    const held = new Map();
+    f.values.forEach((v, i) => v.sources.forEach((src) => { const sc = after.get(src.teamId)?.scope; if (sc) held.set(sc, (held.get(sc) || new Set()).add(i)); }));
+    if ([...held.values()].every((values) => values.size <= 1)) closes++;
+  }
+  return { from, to, joins: will.filter((id) => !was.includes(id)).map(name), leaves: was.filter((id) => !will.includes(id)).map(name), closes };
+}
+
 export function factsFor(companyId, { now = Date.now() } = {}) {
   const known = teams();
   return facts({ now, scope: scopeOf(companyId, known) });

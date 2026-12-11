@@ -17,6 +17,8 @@
       <li><span class="material-symbols-outlined" aria-hidden="true">{{ card.leaves ? "upload" : "devices" }}</span><span>{{ leavesText }}</span></li>
       <!-- The record this save writes holds a value the records disagree on (review 32): saving it settles nothing. -->
       <li v-if="disputedText" class="approval-card__disputed"><span class="material-symbols-outlined" aria-hidden="true">rule</span><span>{{ disputedText }}</span></li>
+      <!-- A profile that bills as another SIREN changes the register this team reads (review 34). -->
+      <li v-for="(line, i) in registerText" :key="`register-${i}`" class="approval-card__disputed approval-card__register"><span class="material-symbols-outlined" aria-hidden="true">account_tree</span><span>{{ line }}</span></li>
     </ul>
     <!-- A draft a model prepared cites the records its values come from, or says none does. -->
     <CompanySourced v-if="sent" :numbers="sources" :sent="sent" @open="$emit('open-cited', $event)" />
@@ -124,6 +126,18 @@ const missingText = computed(() => (props.card.missing || []).map(missingLine));
 const disputedText = computed(() => {
   const facts = (props.card.disputes || []).map((d) => `${d.subject} · ${Object.hasOwn(FACT_KEYS, d.fact) ? t(FACT_KEYS[d.fact]) : d.fact}`);
   return facts.length ? t("companyScreen.approvalDisputed", { facts: facts.join(", ") }) : "";
+});
+// What a new issuer SIREN does to the register: the teams it joins, the questions it closes, the register it leaves.
+const listed = (values) => new Intl.ListFormat(i18n.state.locale, { type: "conjunction" }).format(values);
+const registerText = computed(() => {
+  const r = props.card.register;
+  if (!r) return [];
+  const out = [];
+  if (r.joins?.length) out.push(t("companyScreen.approvalRegisterJoins", { teams: listed(r.joins) }));
+  if (r.closes > 0) out.push(i18n.tc("companyScreen.approvalRegisterCloses", r.closes, { count: new Intl.NumberFormat(i18n.state.locale).format(r.closes), teams: listed(r.leaves || []) }));
+  else if (r.leaves?.length) out.push(t("companyScreen.approvalRegisterLeaves", { teams: listed(r.leaves) }));
+  if (!out.length) out.push(t("companyScreen.approvalRegisterSiren", { from: r.from || t("companyScreen.approvalRegisterNone"), to: r.to || t("companyScreen.approvalRegisterNone") }));
+  return out;
 });
 const leavesText = computed(() => !props.card.leaves ? t("companyScreen.approvalNothingLeaves")
   : props.card.leaves.to ? t("companyScreen.approvalLeavesTo", { to: props.card.leaves.to }) : t("companyScreen.approvalLeaves"));

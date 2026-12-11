@@ -171,6 +171,8 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
   const writesTo = consequences?.writesTo, emails = consequences?.emails;
   // The disputed facts of the record an agent's save writes (review 32): saving it settles none of them.
   const disputes = Array.isArray(consequences?.disputes) ? consequences.disputes : [];
+  // A contract profile that bills as another SIREN (review 34): the register this team reads changes with it.
+  const register = consequences?.register && typeof consequences.register === "object" ? consequences.register : null;
   const reach = actionReach(action);
   const service = row.service || (reach !== "here" && reach !== "outside" ? reach : "");
   const recipient = recipientOf(action);
@@ -183,7 +185,7 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
   // A row that names what its executor sends shows only that: nothing else the action carries reaches the provider.
   const shown = row.only ? { type: action.type, ...Object.fromEntries(row.only.map((key) => [key, fieldOf(action, key)]).filter(([, v]) => v != null)) } : action;
   const { title, args } = argsOf(shown, locale, teams, gmao);
-  const forTask = allowsForTask(action) && inTask && !writesTo && !emails && !disputes.length;
+  const forTask = allowsForTask(action) && inTask && !writesTo && !emails && !disputes.length && !register;
   const t = (source, params) => operationText(source, locale, params);
   return {
     type: action.type,
@@ -198,6 +200,7 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
     act: emails ? "send" : ACTS[row.effect] || null,
     money: row.money,
     disputes,
+    register,
     once: !forTask,
     forTask,
     // An amount counts in the currency its reader reads, the one its body carries: a ledger outflow that named none

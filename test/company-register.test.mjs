@@ -309,3 +309,8 @@ test("the register's flag and the brief's figures read at 4.5:1 or more on every
   assert.match(brief, /\.brief-figure dd b \{[^}]*color: var\(--brief-figure\); \}/);
   assert.doesNotMatch(brief, /\.brief-figure\.is-\w+ dd b \{ color: var\(--bz-/, "no summary figure in a raw status colour");
 });
+
+// Review 34, MEDIUM 2. An agent's contract profile that bills as another SIREN moved a team out of its register, or
+// into another business's, without the owner.
+test("a contract profile that bills as another SIREN says what it does to the register, and is always asked", () =>
+  runFixture("test/fixtures/company/register-siren-change.js", /Register SIREN change passed/));

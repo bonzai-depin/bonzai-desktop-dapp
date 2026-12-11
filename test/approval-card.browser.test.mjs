@@ -25,6 +25,9 @@ const approvals = [
   // Review 32: an agent's save of a supplier whose email two teams' records disagree on, as main reports it.
   { id: 'supplier', issueId: 'task-1', role: 'Buyer', requestedBy: 'Fiche Froid Express', consequences: { disputes: [{ subject: 'Froid Express', fact: 'email' }] },
     action: { type: 'purchasing.saveSupplier', recordId: 'sup-1', input: { id: 'sup-1', name: 'Froid Express Caraïbes', contacts: [{ channel: 'email', address: 'achats@froidexpress-caraibes.example' }] } } },
+  // Review 34: an agent's contract profile that bills as another SIREN, as main reports what it does to the register.
+  { id: 'siren', issueId: 'task-1', role: 'Billing', requestedBy: 'Conditions Nord', consequences: { register: { from: '552100554', to: '732829320', joins: ['Atelier Nord'], leaves: ['Maintenance Sud'], closes: 1 } },
+    action: { type: 'billing.saveContractProfile', input: { id: 'prof-1', name: 'Conditions', issuer: { name: 'Nord Services SAS', registration: '732829320' } } } },
   // Arguments the owner reads under their labels, in words: never the agent's keys and raw values.
   { id: 'sale', issueId: 'task-1', role: 'Sales', requestedBy: 'Relance Atelier', action: { type: 'sales.saveRecord', input: { type: 'opportunity', stage: 'proposal', title: 'Contrat annuel', amountCents: 1200000, nextAt: Date.UTC(2026, 11, 31, 9), confirmed: true } } },
 ];
@@ -187,6 +190,19 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       if (shots) await page.screenshot({ path: `${shots}/approval-card-disputed-${theme}-${width}.png`, fullPage: true });
       await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
       await disputed.getByText('Les fiches ne concordent pas sur Froid Express · E-mail. Enregistrer celle-ci ne le tranche pas : vous choisissez la valeur dans le registre de l’entreprise.', { exact: true }).waitFor();
+      await page.evaluate(() => window.fixture.i18n.setLocale('en'));
+      // Review 34: a profile that bills as another SIREN says what it does to the register, and is allowed once.
+      await open(page, 'Conditions Nord');
+      const siren = page.locator('.approval-card');
+      assert.deepEqual(await siren.locator('.approval-card__register').allInnerTexts().then((x) => x.map((l) => l.replace(/^account_tree\s*/, ''))), [
+        'Joins this team’s company register with Atelier Nord: each team reads the other’s customers, suppliers and contacts.',
+        'Closes 1 open register question without your answer: this team stops sharing a register with Maintenance Sud.',
+      ]);
+      assert.equal(await siren.getByRole('button', { name: 'Allow for this task' }).count(), 0, 'a change of SIREN is allowed once at a time');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-siren-${theme}-${width}.png`, fullPage: true });
+      await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
+      await siren.getByText('Ferme 1 question ouverte du registre sans votre réponse : cette équipe ne partage plus de registre avec Maintenance Sud.', { exact: true }).waitFor();
       await page.evaluate(() => window.fixture.i18n.setLocale('en'));
       await open(page, 'Votre devis');
       await page.locator('.approval-card').getByText(/client@example\.com/).first().waitFor();

@@ -7,10 +7,12 @@
  *     that status at once (gmao.js transitionWorkOrder → delivery.js sendStatusMails), whatever the action is called.
  *   - an agent's save of a record that holds a value of a disputed fact of the company register (review 32): it does
  *     not settle the question, which stays with the record whatever the save renames or rewrites (companyRegister.js).
+ *   - an agent's contract profile that bills as another SIREN (review 34): it moves the team out of the register it
+ *     shares, closing the questions asked across it, or into another business's, whose records the team then reads.
  * The approval card says so, and "Allow for this task" never covers them: approvals.js refuses such a grant.
  */
 import { get } from "../connection.js";
-import { disputedFor } from "./companyRegister.js";
+import { disputedFor, registrationChange } from "./companyRegister.js";
 import { normalizeStatusPolicy, statusUpdateEvent } from "../../../shared/statusUpdates.js";
 import { CLIENT_MESSAGES } from "../../../shared/clientMessages.js";
 
@@ -22,8 +24,21 @@ const json = (text) => { try { return JSON.parse(text || "{}"); } catch { return
  * alone, or null when the action stays in its team and touches no disputed record.
  */
 export function consequencesOf(companyId, action = {}) {
-  const reach = reachOf(companyId, action), disputes = disputesOf(companyId, action);
-  return disputes ? { ...(reach || {}), disputes } : reach;
+  const reach = reachOf(companyId, action), disputes = disputesOf(companyId, action), register = registerOf(companyId, action);
+  const out = { ...(reach || {}), ...(disputes ? { disputes } : {}), ...(register ? { register } : {}) };
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * What a contract profile saved with a new issuer registration does to the registers (companyRegister.js
+ * registrationChange), or null. A save that leaves the issuer out keeps the profile's own.
+ */
+export function registerOf(companyId, action = {}) {
+  if (action?.type !== "billing.saveContractProfile") return null;
+  const input = action.input && typeof action.input === "object" ? action.input : {};
+  if (!Object.hasOwn(input, "issuer")) return null;
+  try { return registrationChange(companyId, { profileId: input.id || action.recordId || null, registration: input.issuer?.registration ?? null }); }
+  catch (e) { if (e?.message === "Team not found.") return null; throw e; }
 }
 
 // The records an agent's save writes, as the company register cites them.
