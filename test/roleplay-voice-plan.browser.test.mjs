@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // A companion whose voice sample is stored is restored from it through the cloning model alone
 // (/audio/quality/persona plans audio_quality_clone then). Its voice must count as ready once that model is on
 // the device, and must not send the owner to download the voice-design models it will never use.
 test('a companion with a stored voice is ready on the cloning model alone', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(12000);

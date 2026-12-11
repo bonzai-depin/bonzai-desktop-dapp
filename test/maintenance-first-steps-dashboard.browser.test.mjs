@@ -2,6 +2,7 @@
 // quieter, so the first step is the screen's one filled button (DESIGN.md: one primary action per context). On a
 // screen without first steps, the invitation's Start is filled as before. Fixture data only.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -42,7 +43,7 @@ async function mount(page, { firstSteps }) {
 const filled = async (page) => (await page.locator('.bz-btn--primary:visible').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
 
 test('beside a new maintenance team\'s first steps, the tour invitation is offered without taking the filled button', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));

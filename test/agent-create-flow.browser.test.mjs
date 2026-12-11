@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -9,6 +10,9 @@ import { chromium } from 'playwright';
 //
 // This test guards moving the creator's panels out of RoleplayChat: it must pass, unchanged, before and after. It
 // touches only what that move keeps: the page's roles, labels and classes, and the creator's state by name.
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/pipelines/plan', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // The creator, wherever it lives: the component that owns `generateCustomCompanion` above the given element.
@@ -19,7 +23,7 @@ const creatorState = (selector) => {
 };
 
 test('an agent is described, previewed while it is made, saved, launched into Roleplay, and Roleplay can make its own', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];

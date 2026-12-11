@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('roleplay suggestions remain readable and creation controls use compact menus',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try{
  const page=await browser.newPage({viewport:{width:1280,height:950}});page.setDefaultTimeout(12000);
  await page.goto(url+'/src/assets/tokens.css?demo=companion-chat');

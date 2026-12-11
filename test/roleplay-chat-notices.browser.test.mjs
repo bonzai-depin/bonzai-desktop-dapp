@@ -8,11 +8,15 @@ import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
 import { routeModuleStub } from './helpers/module-stub.mjs';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // What a companion's card, its Moltbook connection and the owner's role profile could not do is said in the view, in
 // the owner's language, never in a native alert: the catalog's sentence, and what the wallet, network, voice service
 // or store said in its tip, so the owner can act on it without reading a stack trace. The only native dialogs left
 // are the two questions that wait for the owner's answer, and they are in the owner's language too.
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 const [en, fr] = ['en', 'fr'].map((locale) => roleplayChatMessages[locale].roleplayChat);
 const rules = (locale) => {
@@ -81,7 +85,7 @@ export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected, walletA
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
 
 test('a companion card, its Moltbook connection and the role profile say what failed in the owner\'s language, with what the system said in the tip', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     page.setDefaultTimeout(10000);
@@ -235,7 +239,7 @@ async function mountDemoChat(page, locale) {
 // English for whoever cannot see the icon. The headings follow, and a request the owner declined in the wallet says so
 // instead of calling it a failure.
 test('Roleplay names its controls and headings in the owner\'s language, and a declined wallet request says so', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     page.setDefaultTimeout(10000);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { keepLocal } from './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // For any answer or draft, the owner opens what the model was given (TEAM_OUTCOMES standard 3). Review 15, S10: the
 // list said "Nothing else from your records was in it" while the request also carried the task's words, the team's
@@ -97,7 +98,7 @@ async function openDraft(page, nav) {
 const figure = (text) => Number(String(text).replace(/[^\d]/g, ''));
 
 test('a draft says in one line what its request carried, and opens every part of it by its source', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -156,7 +157,7 @@ test('a draft says in one line what its request carried, and opens every part of
 });
 
 test('a list kept before every part was listed says it shows the chosen records only', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -173,7 +174,7 @@ test('a list kept before every part was listed says it shows the chosen records 
 });
 
 test('what was sent reads well in dark and light, wide and narrow, in every language', { skip: !url, timeout: 200000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -222,7 +223,7 @@ test('the list never holds a step\'s own words against the owner, and says the a
   const invoiced = await listOf({ title: 'Préparer la facture du mois pour Garage May' }, { ...createAgentExecution({}), steps: [{ id: 'step1', status: 'completed',
     action: { type: 'qbo.createInvoice', customer: 'Garage May', memo: 'Entretien Octobre' }, output: { id: 'INV-2026-0042', DocNumber: 'QB-1042', status: 'Draft', PrivateNote: 'Draft Created by BonzAI' } }] });
   const answered = await listOf({ title: 'Relancer le client sur le devis' }, { ...createAgentExecution({}), agent: { version: 1, status: 'running', turns: 1, events: [{ type: 'owner_answer', question: 'Quel client ?', text: 'Dupond', at: 1 }] } });
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 700 } }), errors = [];
@@ -274,7 +275,7 @@ test('a reference that is another customer\'s than the one the task names is sai
     two: await listOf({ title: 'Envoyer à Dupont et à Garage May le rapport de OT-2026-00007' }),
     own: await listOf({ title: 'Envoyer à Hôtel du Parc le rapport de OT-2026-00007' }),
   };
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];

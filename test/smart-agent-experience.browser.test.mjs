@@ -1,13 +1,17 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/pipelines/plan', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 test('Smart Agents opens the generator beside its preview, saves the agent on its own, keeps token state and offers it to teams', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
@@ -224,7 +228,7 @@ test('Smart Agents opens the generator beside its preview, saves the agent on it
 });
 
 test('an unread saved roster blocks the save until retry recovers it without losing existing agents', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
@@ -401,7 +405,7 @@ test('an unread saved roster blocks the save until retry recovers it without los
 });
 
 test('an agent being written when Smart Agents is left is finished, painted and saved, and is there on return', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
@@ -484,7 +488,7 @@ test('an agent being written when Smart Agents is left is finished, painted and 
 });
 
 test('one connection dialog offers wallet and sign-in modes with keyboard dismissal, from any view, rewards included', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
     await page.goto(url);
@@ -572,7 +576,7 @@ const focused = page => page.evaluate(() => {
 // The owner can stop an agent while it is written: the model's request is cancelled, nothing it began is kept, the
 // record says it stopped, and the prompt is there to change. It holds for a view opened after the one that began it.
 test('the owner can stop an agent while it is written, from the view that began it or one opened since', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
@@ -631,7 +635,7 @@ test('the owner can stop an agent while it is written, from the view that began 
 // A slot purchase an earlier run left awaiting confirmation is asked about as soon as Smart Agents opens, and as soon as
 // the roster opens in Roleplay: what the network says is journaled before anyone goes looking for it.
 test('a slot purchase left pending is checked when Smart Agents or the Roleplay roster opens', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
@@ -668,7 +672,7 @@ test('a slot purchase left pending is checked when Smart Agents or the Roleplay 
 // a chain. Watched where such a call would have to pass: the bridge's wallet and agent-wallet calls, any JSON-RPC
 // request on the network, and the services that read or write contracts.
 test('saving or importing an agent makes no wallet or contract call', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
@@ -731,7 +735,7 @@ test('saving or importing an agent makes no wallet or contract call', { skip: !u
 // Focus follows the work (review 31): it never drops to the page's body. Finished, it is on the agent's name, which is
 // announced; reset, on the prompt; failed or dismissed, on what can recover (Retry completion, or the prompt).
 test('focus follows the agent being made: its name when done, the prompt or Retry when not', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);

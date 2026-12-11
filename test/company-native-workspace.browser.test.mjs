@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 // A tab the row has no room for is in its "More" menu: one click further, never out of reach.
 async function openTab(page, nav, name) {
@@ -13,7 +14,7 @@ async function openTab(page, nav, name) {
 }
 
 test('one labelled navigation, inline owner answers, and preserved team identity across sizes and languages', {skip:!url,timeout:90000}, async()=>{
-  const browser=await chromium.launch({channel:'chrome',headless:true});
+  const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
   try{
     const page=await browser.newPage({viewport:{width:1440,height:1000}}), errors=[];
     page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
@@ -204,7 +205,7 @@ test('one labelled navigation, inline owner answers, and preserved team identity
 });
 
 test('the actual background entry boots without a visible view and handles supervised commands',{skip:!url,timeout:90000},async()=>{
-  const browser=await chromium.launch({channel:'chrome',headless:true});
+  const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
   try{
     const page=await browser.newPage(), errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.continue():r.abort());

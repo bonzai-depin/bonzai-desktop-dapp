@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -22,7 +23,7 @@ async function frame(page) {
 }
 
 test('integrated company pages have one scroll owner, aligned actions and a usable client directory', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1780, height: 1010 } });
     page.setDefaultTimeout(12000);
@@ -127,7 +128,7 @@ test('integrated company pages have one scroll owner, aligned actions and a usab
 });
 
 test('email intake uses provider consent, cancellation and explicit import activation without credential fields', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     page.setDefaultTimeout(10000); const errors=[];page.on('pageerror',e=>errors.push(e.message));

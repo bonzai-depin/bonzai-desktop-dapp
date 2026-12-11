@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import { MEDIA_WORKFLOW_IDS } from '../src/skills/mediaProduction.js';
 import { keepsRecords } from '../src/shared/teamPrivacy.js';
 const url = process.env.BONZAI_UI_URL;
@@ -43,7 +44,7 @@ test('the market is no tab of a team and shows only in the organisation view of 
   // The fixture's two teams are what the rule tells apart.
   assert.equal(MEDIA_WORKFLOW_IDS.includes(PODCAST), true);
   assert.equal(keepsRecords({ templateId: RECORDS }), true);
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     for (const [configured, template] of [[false, PODCAST], [true, PODCAST], [true, RECORDS], [false, RECORDS]]) {
       const served = configured && template === PODCAST;

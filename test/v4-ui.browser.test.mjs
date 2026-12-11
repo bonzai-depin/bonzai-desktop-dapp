@@ -1,11 +1,15 @@
 import './helpers/local-host.mjs'
+import { guardLocalServers } from './helpers/local-servers.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chromium } from 'playwright'
 
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/socket.io/', '/training/info', '/training/models'] }
 const url = process.env.BONZAI_UI_URL
 test('RC shell, modal keyboard paths and constrained layouts', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' })
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED)
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
     const pageErrors = []

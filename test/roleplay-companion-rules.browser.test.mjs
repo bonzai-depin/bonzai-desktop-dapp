@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import { routeModuleStub } from './helpers/module-stub.mjs';
 
 // Review 36, D6: a companion saved before the creator's rules (an adult human aged 21 to 60) that breaks one of them
 // now stays in the roster, named with the rule it breaks, with a Fix that opens it in the creator. Its chats so far
 // continue; a new chat with it waits until it is fixed, and a fresh start never deletes its chat for one that cannot
 // begin. What the creator makes next takes its place, under its id, so its chats stay with it.
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/image/quality', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 // Juno's gender is "robot": the load's safety net (validateCompanionAge) turns away only "android", and the creator's
 // rules turn away any non-human. Odile is 70: the safety net turns away only a minor. Both are kept, and both owe a fix.
@@ -15,7 +19,7 @@ const juno = { id: 'juno', name: 'Juno Vale', firstName: 'Juno', age: 30, gender
 const odile = { id: 'odile', name: 'Odile Marchand', firstName: 'Odile', age: 70, gender: 'female', description: 'Odile, a retired cartographer who tells stories of the coast.', isCustom: true };
 
 test('a saved companion that breaks a rule says which, keeps its chats, starts no new one, and is fixed in its place', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1100 } });
     page.setDefaultTimeout(10000);

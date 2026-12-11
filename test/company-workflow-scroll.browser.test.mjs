@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { parse, compileStyle } from '@vue/compiler-sfc';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -12,7 +13,7 @@ test('workflow production keeps one page scroll and reachable controls when an i
   const { descriptor } = parse(source);
   const runtimeCSS = descriptor.styles.map(style => compileStyle({ source: style.content, id: 'data-v-runtime-scroll', scoped: style.scoped }).code).join('\n');
   const servedDeps = await servedDepsVersion(url);
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage();
     const errors = [];
@@ -97,7 +98,7 @@ test('workflow production keeps one page scroll and reachable controls when an i
 
 test('browsing the same team preserves an opened interactive runtime and its unsaved input', { skip: !url, timeout: 90000 }, async () => {
   const servedDeps = await servedDepsVersion(url);
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(10000);

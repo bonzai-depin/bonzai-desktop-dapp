@@ -2,15 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 test(
   "benchmark workspace records, reviews and exports without unsolicited upload; fits small screens",
   { skip: !url, timeout: 60000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }), STOPPED);
     try {
       const page = await browser.newPage({
         viewport: { width: 1440, height: 950 },

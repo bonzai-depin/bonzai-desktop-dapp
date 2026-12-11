@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import { companyScreenRows as rows } from '../src/i18n/screen-company.js';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
@@ -53,7 +54,7 @@ const categoryColumn = (page) => page.evaluate(() => {
 });
 
 test('the team settings are read in the owner’s language, each control with what it changes', { skip: !url, timeout: 180000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);

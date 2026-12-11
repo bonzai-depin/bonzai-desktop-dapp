@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -6,6 +7,9 @@ import { chromium } from 'playwright';
 // AGENTS.md: muted text must still be legible, and sizes come from the type tokens. The Smart Agents stages are named by
 // a small caps label above each heading; the sidebar names the theme and language in use. A label nobody can read or a
 // name cut to its first letters tells a person nothing.
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/pipelines/plan', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 const contrast = element => {
@@ -30,7 +34,7 @@ const settled = page => page.evaluate(() => new Promise(resolve => requestAnimat
     .map(animation => animation.finished.catch(() => {})))));
 
 test('each Smart Agents stage label reads at the type tokens and 4.5:1 in every theme, and the sidebar shows every theme name whole', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }), STOPPED);
   try {
     // A window under 900 points tall: the sidebar's tighter rules apply.
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

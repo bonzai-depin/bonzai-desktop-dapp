@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -97,7 +98,7 @@ async function mountWorkflowTeam(page, { holdCatalog = false } = {}) {
 }
 
 test('workflow production keeps owner requests separate from earlier automatic planning', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(10000);
@@ -152,7 +153,7 @@ test('workflow production keeps owner requests separate from earlier automatic p
 });
 
 test('production keeps team controls available while its workflow loads or cannot be found', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
     page.setDefaultTimeout(10000);

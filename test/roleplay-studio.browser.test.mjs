@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 // Out of Office carries a scene on while the owner is away; Social Networks prepares a post the owner reviews before
 // anything is published. Both are bounded, say what each control does, say a failure in their own words (what the
 // system said is in the tip) and read in the owner's language, the publishing history included.
 test('Out of Office and Social Networks expose bounded controls, review and errors without publishing', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); const errors = [];
     page.on('pageerror', e => errors.push(e.message));

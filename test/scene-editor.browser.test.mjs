@@ -8,6 +8,7 @@
 // where the old one stood and is written into the scene's own source, so the history entry, and whatever is
 // exported or minted from it, carries the edit. An edit that fails or is stopped changes nothing.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -141,7 +142,7 @@ const scene = page => page.evaluate(() => {
 });
 
 test('a click in edit mode changes one thing, one surface or the surroundings, and the stored scene carries it', { skip: !url, timeout: 900000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
     const page = await open(browser);
     await mount(page, { code: YARD });
@@ -368,7 +369,7 @@ const GAME_CODE = `setObjectInfo({title:'Market day',description:'A calm stroll 
  session.actor('loaf',loaf,{tags:['loaf']});session.trigger('pick',loaf,{radius:.7,onEnter:g=>g.collect('loaf',1,'loaf')});session.start();`;
 
 test('a game is edited in a narrow viewer, and a tokenized entry is kept as it was minted', { skip: !url, timeout: 600000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
     const page = await open(browser, { width: 700, height: 1100 });
     await mount(page, { code: GAME_CODE, kind: 'game', prompt: 'A stroll to the bakery', nft: { tokenId: '7', contractAddress: '0x0000000000000000000000000000000000000001', transactionHash: '0x01' } });
@@ -424,7 +425,7 @@ const LAMP = `setObjectInfo({title:'Street lamp',description:'A cast iron street
  const lantern=new THREE.Mesh(new THREE.BoxGeometry(.4,.5,.4),new THREE.MeshStandardMaterial({color:0xf2d28a,roughness:.3,emissive:0x8a6a20}));lantern.name='lantern';lantern.position.y=3.1;root.add(lantern);`;
 
 test('a single object has parts and surfaces but no surroundings, and repainting without the image model asks for it', { skip: !url, timeout: 600000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
     const page = await open(browser);
     await mount(page, { code: LAMP, kind: 'object', prompt: 'A cast iron street lamp' });
@@ -496,7 +497,7 @@ test('a single object has parts and surfaces but no surroundings, and repainting
 });
 
 test('the same clicks pick and edit on the GLSL renderer', { skip: !url, timeout: 600000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
     const page = await open(browser);
     await mount(page, { code: YARD, webgl: true });
@@ -539,7 +540,7 @@ test('the same clicks pick and edit on the GLSL renderer', { skip: !url, timeout
 test('the texture resolution chosen is the size a painting is asked at, and the choice is kept', { skip: !url, timeout: 600000 }, async () => {
   // The setting was a time, from which the device worked out a size. A person thinks of a texture by its resolution:
   // that is what they choose now, and what it costs on this device is told beside each choice.
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
     const page = await open(browser);
     // A device that carries the image model from disk at every step: 512 px in 280 s, 1024 px in 700 s, 2048 px in forty minutes.
@@ -588,7 +589,7 @@ test('the texture resolution chosen is the size a painting is asked at, and the 
 test('in edit mode a thing is built without a painting being made, and what waits is painted when the person asks', { skip: !url, timeout: 600000 }, async () => {
   // A painting is minutes of work for the image model. Every thing built in edit mode used to start one, while the
   // person was still trying things out. Nothing is painted there now until they choose Paint, which says how much waits.
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
     const page = await open(browser);
     await mount(page, { code: YARD });

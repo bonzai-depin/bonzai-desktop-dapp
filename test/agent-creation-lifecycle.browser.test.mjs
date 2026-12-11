@@ -1,14 +1,18 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 // The view asks the local media server which models are present (POST localhost:65000/pipelines/plan). Here they are
 // stood in as present: the request is answered on the page, so the view's own check agrees with the test whenever it
 // lands, and no test page reaches a server running on this machine.
 const modelsPresent = (page) => Promise.all(['**/pipelines/plan', '**/pipelines/prefetch'].map((pattern) => page.route(pattern, (route) => route.fulfill({ json: { ok: true } }))));
 test('agent creation survives navigation, restores progress and automatically saves once', {skip: !url, timeout: 60000}, async () => {
- const browser = await chromium.launch({channel:'chrome',headless:true});
+ const browser = await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try {
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
   await modelsPresent(page);
@@ -93,7 +97,7 @@ test('agent creation survives navigation, restores progress and automatically sa
 // back drops what it began: no half-made name over "Nothing generated yet", no "$HALFMADE" in the launch step, and
 // Generate leads again.
 test('a failure that lands after leaving and returning clears the half-made agent', {skip: !url, timeout: 60000}, async () => {
- const browser = await chromium.launch({channel:'chrome',headless:true});
+ const browser = await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try {
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
   await modelsPresent(page);
@@ -149,7 +153,7 @@ test('a failure that lands after leaving and returning clears the half-made agen
 });
 
 test('roleplay selects the first agent and stage and presents optional augmentations', {skip: !url, timeout: 45000}, async () => {
- const browser = await chromium.launch({channel:'chrome',headless:true});
+ const browser = await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try {
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
   await modelsPresent(page);

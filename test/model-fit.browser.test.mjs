@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 // A model a team needs that does not fit this device is not a download: the team says so, with the
 // smaller version that fits, and using it is the owner's click. No model name appears in the notice.
 test('a too-large model is said with its smaller version, and only what fits is downloaded', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   const shots = process.env.BONZAI_SHOTS;
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
@@ -66,7 +67,7 @@ test('a too-large model is said with its smaller version, and only what fits is 
 });
 
 test('where the market is configured, the notice says a paid run on a given model cannot be bought there', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1000, height: 600 } }), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(10000);

@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // A single renderer turn observes one coherent layout, including asynchronous
@@ -35,7 +39,7 @@ function sampleCreationLayout(requireReady) {
 }
 
 test('agent creation places the shared download panel above both columns at full width with CREATE typography and controls', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed', 'true'));
@@ -123,7 +127,7 @@ test('agent creation places the shared download panel above both columns at full
 });
 
 test('finishing the missing LLM download enables agent generation without leaving the creator', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.route('**/pipelines/plan', route => route.fulfill({ json: { ok: true } }));
@@ -181,7 +185,7 @@ test('finishing the missing LLM download enables agent generation without leavin
 
 // The real renderer must stop the queue as well as its current native transfer.
 test('cancelling agent downloads stops native work and prevents queued pipeline prefetch', { skip: !url, timeout: 60000 }, async () => {
- const browser = await chromium.launch({headless:true,channel:'chrome'});
+ const browser = await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}), STOPPED);
  try {
   const page = await browser.newPage();
   let prefetches = 0;
@@ -214,7 +218,7 @@ test('cancelling agent downloads stops native work and prevents queued pipeline 
 });
 
 test('cancelling during pipeline startup cancels the late pipeline and keeps the queue stopped', { skip: !url, timeout: 60000 }, async () => {
- const browser = await chromium.launch({headless:true,channel:'chrome'});
+ const browser = await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}), STOPPED);
  try {
   const page = await browser.newPage();
   let releasePrefetch;
@@ -253,7 +257,7 @@ test('cancelling during pipeline startup cancels the late pipeline and keeps the
 // good: nothing cleared it. The refusal ends the batch, the card says what it needs and what is free as the server
 // counted, and nothing reads as a failure.
 test('a pipeline refused for space after a language model download ends the batch and says why', { skip: !url, timeout: 60000 }, async () => {
- const browser = await chromium.launch({headless:true,channel:'chrome'});
+ const browser = await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}), STOPPED);
  try {
   const page = await browser.newPage();
   const prefetched = [];

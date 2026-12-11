@@ -2,6 +2,7 @@
 // icon or moved into a menu, never cut at the edge. At 720 px an old narrow-screen rule made the team navigation
 // zero wide and pushed "New workflow" past the right edge. Fixture teams only.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -50,7 +51,7 @@ const layout = (page) => page.evaluate(() => {
 });
 
 test('the toolbar keeps every control in view at the widths the window allows', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -71,7 +72,7 @@ test('the toolbar keeps every control in view at the widths the window allows', 
 });
 
 test('the toolbar reads well in dark and light at 1440 and 720', { skip: !url || !shots, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     mkdirSync(shots, { recursive: true });
     for (const theme of ['default', 'light']) for (const width of [1440, 720]) {

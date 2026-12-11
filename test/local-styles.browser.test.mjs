@@ -2,6 +2,10 @@ import { chromium } from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isLocalHost } from './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // BonzAI is local-first: the window draws from what the app carries, and launching it tells no third party. Bulma came
@@ -10,7 +14,7 @@ const url = process.env.BONZAI_UI_URL;
 const local = address => isLocalHost(address) || ['data:', 'blob:'].includes(address.protocol);
 
 test('the app draws its window without asking another origin for anything', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const asked = [];
@@ -30,7 +34,7 @@ test('the app draws its window without asking another origin for anything', { sk
 });
 
 test('the views keep their modal, columns and controls with no stylesheet from elsewhere', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.route('**/*', route => local(new URL(route.request().url())) ? route.continue() : route.abort());

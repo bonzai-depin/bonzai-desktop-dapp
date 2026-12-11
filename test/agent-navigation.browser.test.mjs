@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // Smart Agents creates and keeps agents; workflows run in a team's studio. Each screen it shows the guide has a tour
@@ -10,7 +14,7 @@ const url = process.env.BONZAI_UI_URL;
 // of its screens. Creating an agent asks for a language model and the portrait pipeline only, and a hire that fails
 // stays put and says so in words.
 test('each Smart Agents screen has its own tour and an embedded runner shows the guide none; Create Agent needs only a language model and the portrait; a failed hire stays put', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = [];

@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
 const url = process.env.BONZAI_UI_URL;
 const [en, fr] = ['en', 'fr'].map((locale) => roleplayPanelMessages[locale].roleplayJourney);
 test('relationship journal persists tracks, bond, quest evidence and scene continuity', { skip: !url, timeout: 90000 }, async () => {
- const browser = await chromium.launch({headless:true,channel:'chrome'});
+ const browser = await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try {
   const page = await browser.newPage({viewport:{width:1280,height:950}}); page.setDefaultTimeout(10000); const errors=[]; page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/src/skills/flagship.js*',r=>r.fulfill({contentType:'application/javascript',body:`export async function generateRoleplayStory(){if(window.failStory)throw new Error('Story model unavailable');return JSON.stringify({complete:true,evidence:[{role:'user',quote:'I move the sculpture into the new alcove.'},{role:'assistant',quote:'We adjust the lights and the sculpture fits beautifully.'}],memory:'We found a place for the sculpture.'})}`}));

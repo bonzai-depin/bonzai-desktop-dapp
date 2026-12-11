@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -9,6 +10,9 @@ import { readFileSync } from 'node:fs';
 // spending profile. Roleplay, which the new agent opens in, names its companions' keywords and the video model's
 // licence. None of it may fall below the micro size or 4.5:1 (3:1 for large text), and generation, which is local
 // and free, is never behind an access level.
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/pipelines/plan', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // The app's own i18n instance, as it provides it to its components: a fresh import of the module can be another copy.
@@ -67,7 +71,7 @@ const unreadable = (page, selector) => page.evaluate(selector => {
 }, selector);
 
 test('the Create view and the Roleplay it opens read at the micro size and 4.5:1 in every theme, with the spending profile drawn at its shown size', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];

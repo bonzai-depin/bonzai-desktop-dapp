@@ -1,7 +1,11 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/pipelines/plan', '/socket.io/'] };
 const url=process.env.BONZAI_UI_URL;
 const open=async(browser,width=1440)=>{
  const page=await browser.newPage({viewport:{width,height:1000}});
@@ -14,7 +18,7 @@ const open=async(browser,width=1440)=>{
 const cut=page=>page.locator('.three-controls-layout').evaluate(el=>[...el.querySelectorAll('.bz-3d-option, .bz-3d-option span:last-child, .bz-3d-switch__label, .bz-3d-mode button, .object-input-mode button, .bz-3d-control-head span')].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.textContent.trim()));
 
 test('3D controls share a row and leave room for the scene; navigation is not sticky', {skip:!url,timeout:90000}, async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try{
   const page=await open(browser);
   const bounds=await page.locator('.three-controls-layout').evaluate(el=>{const [a,b]=[...el.children].map(x=>x.getBoundingClientRect());return {sameRow:Math.abs(a.top-b.top)<2,sameHeight:Math.abs(a.height-b.height)<1,height:el.getBoundingClientRect().height};});
@@ -46,7 +50,7 @@ test('what a generation makes is chosen beside the prompt; the other panel only 
  // the lighting, weather and performance choices, which change the scene already on show and nothing a generation makes:
  // a person reading the panel could not tell a setting of the request from a toggle of the picture. Each kind now has
  // its own panel, named for what it does.
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try{
   const page=await open(browser);
   const generation=page.getByRole('group',{name:'Generation',exact:true}),display=page.getByRole('region',{name:'Scene display',exact:true});

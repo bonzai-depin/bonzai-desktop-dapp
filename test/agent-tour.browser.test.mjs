@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // A tour has three to six steps on each screen it explains. Smart Agents' Create Agent and My Agents exclude each
 // other, so one tour across both lit a step or two of each, and the creator was one step lighting the whole view,
@@ -9,6 +10,9 @@ import { servedDepsVersion } from './helpers/served-deps.mjs';
 // Create Agent shows the models it still needs, the description, the preview and the step that puts the agent to
 // use (which, before there is an agent, says what it will offer); My Agents shows the wallet's refresh and its
 // agents. No step lights what another step lights.
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // Smart Agents on its own, with the Guided tour control beside it, every pipeline planned as ready and the
@@ -76,7 +80,7 @@ const started = async page => {
 };
 
 test('My Agents starts its own tour: the modes, the wallet\'s refresh and its agents, none lit twice', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const { page, errors } = await mount(browser, { modelsPresent: false });
     await page.evaluate(() => { window.agentView.activeTab = 'my-agents'; });
@@ -89,7 +93,7 @@ test('My Agents starts its own tour: the modes, the wallet\'s refresh and its ag
 });
 
 test('Create Agent starts its own tour: models while one is missing, the description, the preview, then what the launch step will offer', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const missing = await mount(browser, { modelsPresent: false });
     await missing.page.locator('[data-tour="agent-create-launch"]').waitFor();

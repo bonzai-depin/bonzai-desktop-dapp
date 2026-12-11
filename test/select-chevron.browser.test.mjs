@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // A select without its chevron reads as a text field. Bulma drew the chevron as the .select wrapper's ::after, and the
 // bare select's background image drew it elsewhere; when Bulma left, the wrapped selects lost theirs, and a view's
@@ -9,6 +10,9 @@ import { servedDepsVersion } from './helpers/served-deps.mjs';
 // whatever background its view gives it: the wrapper's ::after (bulma-compat.css), or the select's own, held with
 // !important (fields.css). Never both. Each is centred on its select, a wrapper being sized by its select (review 33:
 // a small select 44px high once had its chevron 9px above its middle).
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/pipelines/plan', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 
 // The visible single-choice selects on the page, and how each shows its chevron.
@@ -62,7 +66,7 @@ const assertEveryChevron = (found, where) => {
 };
 
 test('every select in Smart Agents and the team catalog shows one chevron, in the default and light themes', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = [];
@@ -86,7 +90,7 @@ test('every select in Smart Agents and the team catalog shows one chevron, in th
 });
 
 test('every select of the team form, wrapped in .select as Bulma had it, shows one chevron, in the default and light themes', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = [];
@@ -118,7 +122,7 @@ test('every select of the team form, wrapped in .select as Bulma had it, shows o
 });
 
 test('a bare and a wrapped select, stretched or not, put their chevron at the same place and keep a long value clear of it', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 900, height: 400 } });
     await page.goto(new URL('/src/assets/tokens.css', url).href);
@@ -150,7 +154,7 @@ test('a bare and a wrapped select, stretched or not, put their chevron at the sa
 // A disabled select shows its chevron as dim as itself; a list (multiple, or more than one row) shows no chevron,
 // bare or wrapped, as a list has nothing to open.
 test('a disabled select dims its chevron with it, and a list shows none, bare or wrapped', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 900, height: 400 } });
     await page.goto(new URL('/src/assets/tokens.css', url).href);

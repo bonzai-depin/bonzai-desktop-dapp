@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 import { routeModuleStub } from './helpers/module-stub.mjs';
 
@@ -10,6 +11,9 @@ import { routeModuleStub } from './helpers/module-stub.mjs';
 // (each one named in the tip with the rule it breaks, in the owner's language), that nothing in the file was new, or
 // that the file could not be read (the error in the tip). After an import, focus is on the first companion it
 // brought, which is not chosen for the owner.
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 const file = (name, body) => ({ name, mimeType: 'application/json', buffer: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) });
 const adult = (name, age = 30) => ({ name, age, gender: 'female', description: `${name}, a companion from a file.` });
@@ -18,7 +22,7 @@ const [en, fr, ru] = ['en', 'fr', 'ru'].map((locale) => agentScreenMessages[loca
 const rule = (lines, key) => lines[key].replace('{min}', '21').replace('{max}', '60');
 
 test('a companion import says what it did in the catalog\'s notice, and puts focus on the roster', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     page.setDefaultTimeout(10000);
@@ -118,7 +122,7 @@ test('a companion import says what it did in the catalog\'s notice, and puts foc
 // is a companion the file brings, each named in the tip. A session saved before, whose companion fails the age check,
 // is neither listed nor resumed.
 test('scenario and session imports say what they did in their own section, and follow the companion rules', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     page.setDefaultTimeout(10000);
