@@ -172,6 +172,8 @@ export function listDossiers(companyId) {
     }));
 }
 
+/** Whether a member of the team acts, and not the owner: the same reading as the conversation's `identity`. */
+const byAgent = (actor) => Boolean(actor?.role) && actor.role !== "owner";
 /** The receiving team takes the dossier into its own records: a draft invoice or an opportunity. */
 export function acceptDossier(companyId, input = {}, actor = {}) {
   return db().transaction(() => {
@@ -190,7 +192,9 @@ export function acceptDossier(companyId, input = {}, actor = {}) {
         ? clients.find((c) => c.id === input.clientId)
         : clients.find((c) => norm(c.name) === norm(dossier.client.name)) ||
           (dossier.client.name
-            ? saveClient(companyId, { name: dossier.client.name, email: dossier.client.email || undefined, address: dossier.client.address || undefined })
+            ? // Created by whoever accepts: a team's agent leaves its mark, so the register cites the customer as an
+              // agent's and what it wrote cannot settle a disagreement with a person's record (review 34).
+              saveClient(companyId, { name: dossier.client.name, email: dossier.client.email || undefined, address: dossier.client.address || undefined, writtenByAgent: byAgent(actor) })
             : null);
       if (!client) throw new Error("Choose the customer to invoice in this team.");
       const excl = input.amountExclTaxCents ?? dossier.declared.amountExclTaxCents ?? 0,

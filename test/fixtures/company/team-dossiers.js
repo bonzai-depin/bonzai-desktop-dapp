@@ -9,6 +9,7 @@ import * as sales from "../../../src/main/db/repos/companySales.js";
 import * as teams from "../../../src/main/db/repos/teamCommunication.js";
 import * as dossiers from "../../../src/main/db/repos/teamDossiers.js";
 import * as issues from "../../../src/main/db/repos/issues.js";
+import * as register from "../../../src/main/db/repos/companyRegister.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 import { requiresOwnerApproval } from "../../../src/services/company/governance.solo.js";
 
@@ -99,6 +100,11 @@ assert.match(invoice.notes, /EJ_0000000001 \(déclaré\)/);
 const billed = db.prepare("SELECT * FROM gmao_clients WHERE company_id='billing'").all();
 assert.deepEqual(billed.map((c) => c.name), ["ACME"]);
 assert.notEqual(billed[0].id, client.id);
+// The billing controller, an agent, accepted: the customer it created is an agent's record (review 34). The company
+// register cites it as written by an agent, so it agrees or disagrees with a person's record and never stands for one.
+assert.deepEqual([billed[0].written_by, billed[0].person_values], ["agent", null]);
+const email = register.read("billing").facts.find((f) => f.kind === "customer" && f.subject === "ACME" && f.fact === "email");
+assert.deepEqual(email.values.flatMap((v) => v.sources.filter((x) => x.teamId === "billing").map((x) => x.kind)), ["client_agent"]);
 // The work order shows who took it, and its own evidence gates were not bypassed.
 assert.ok(events().some((e) => e.event_type === "team_update" && /Dossier pris en charge/.test(e.note)));
 let source = gmao.getWorkOrder("maintenance", order.id);
@@ -142,5 +148,13 @@ const lead = sales.saveRecord("sales", { type: "opportunity", stage: "accepted",
 const handed = sales.handoff("sales", { id: lead.id, revision: lead.revision, targetTeamId: "maintenance", targetRole: "MaintenancePlanner", confirmed: true });
 const work = sales.acceptHandoff("maintenance", { conversationId: handed.handoff.conversationId, siteId: site.id, confirmed: true });
 assert.ok(gmao.getWorkOrder("maintenance", work.workOrderId));
+
+// The same acceptance on the owner's click is a person's record: nothing marks it.
+const beta = ops.saveClient("maintenance", { name: "BETA", email: "contact@beta.example" });
+const south = gmao.saveSite("maintenance", { name: "SITE SUD", trigram: "SUD", clientId: beta.id });
+const repair = gmao.createWorkOrder("maintenance", { siteId: south.id, title: "Dépannage groupe froid", clientOiNumber: "OI_000100005" });
+const second = dossiers.requestDossier("maintenance", { workOrderId: repair.id, purpose: "invoice", targetTeamId: "billing" }, { role: "MaintenancePlanner" });
+dossiers.acceptDossier("billing", { conversationId: second.id, confirmed: true, amountExclTaxCents: 50000, vatRate: 8.5 }, { role: "owner" });
+assert.deepEqual(db.prepare("SELECT written_by FROM gmao_clients WHERE company_id='billing' AND name='BETA'").all(), [{ written_by: null }]);
 
 console.log("Team dossiers passed");
