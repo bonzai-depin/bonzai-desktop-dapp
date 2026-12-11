@@ -2,10 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const url = process.env.BONZAI_UI_URL;
+// The view asks the local media server which models are present (POST localhost:65000/pipelines/plan). Here they are
+// stood in as present: the request is answered on the page, so the view's own check agrees with the test whenever it
+// lands, and no test page reaches a server running on this machine.
+const modelsPresent = (page) => Promise.all(['**/pipelines/plan', '**/pipelines/prefetch'].map((pattern) => page.route(pattern, (route) => route.fulfill({ json: { ok: true } }))));
 test('agent creation survives navigation, restores progress and automatically saves once', {skip: !url, timeout: 60000}, async () => {
  const browser = await chromium.launch({channel:'chrome',headless:true});
  try {
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
+  await modelsPresent(page);
   await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed','true'));
   await page.goto(url);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode',{detail:'agent'})));
@@ -90,6 +95,7 @@ test('a failure that lands after leaving and returning clears the half-made agen
  const browser = await chromium.launch({channel:'chrome',headless:true});
  try {
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
+  await modelsPresent(page);
   await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed','true'));
   await page.goto(url);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode',{detail:'agent'})));
@@ -145,6 +151,7 @@ test('roleplay selects the first agent and stage and presents optional augmentat
  const browser = await chromium.launch({channel:'chrome',headless:true});
  try {
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
+  await modelsPresent(page);
   await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed','true'));
   await page.goto(url);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode',{detail:'roleplay'})));

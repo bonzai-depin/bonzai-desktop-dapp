@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('companion and scenario carousels select immediately with pointer and keyboard', {skip: !url, timeout:60000}, async()=>{
  const browser=await chromium.launch({headless:true,channel:'chrome'});
@@ -66,6 +67,9 @@ test('companion and scenario carousels select immediately with pointer and keybo
   await page.getByLabel('Motivation', {exact:true}).blur();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayUserProfile')).goals), 'Find the missing letter.');
   assert.equal(await page.locator('.roleplay-settings').first().evaluate(el => getComputedStyle(el).padding), await page.locator('.models__activity--payouts').first().evaluate(el => getComputedStyle(el).padding));
+  // Overflow is read with the icons drawn: until the icon font arrives, an icon is its ligature word, and under a loaded
+  // machine that text widened both carousels by 36 px for up to two seconds.
+  await waitForFonts(page);
   for(const width of [1280,600]){
    await page.setViewportSize({width,height:1000});
    assert.ok(await selector.evaluate(el=>el.scrollWidth<=el.clientWidth+1));

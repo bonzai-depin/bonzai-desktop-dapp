@@ -5,6 +5,9 @@ import { roleplayChatMessages } from '../src/i18n/roleplay-chat.js';
 import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 import { roleplayStudioMessages } from '../src/i18n/roleplay-studio.js';
 import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
+import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
+import { routeModuleStub } from './helpers/module-stub.mjs';
+import { servedDepsVersion } from './helpers/served-deps.mjs';
 
 // What a companion's card, its Moltbook connection and the owner's role profile could not do is said in the view, in
 // the owner's language, never in a native alert: the catalog's sentence, and what the wallet, network, voice service
@@ -28,6 +31,12 @@ const studio = roleplayStudioMessages.fr.roleplayStudio;
 const declined = workflowFailureMessages.fr.workflowFailure.walletDeclined;
 // Mira's roster, the view mounted as the app mounts it, with the device's store and the chain's answers stood in for.
 async function mountRoster(page) {
+  // The wallet the view sees, stood in for as the companion rules test does: no wallet until a test connects one.
+  const deps = await servedDepsVersion(url);
+  await routeModuleStub(page, 'src/composables/useBonzaiWeb3.js', `import { ref } from '/node_modules/.vite/deps/vue.js?v=${deps}';
+const isConnected = ref(false);
+globalThis.__wallet = { isConnected };
+export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected, walletAddress: ref(null), connect: async () => {}, highestLevel: ref(4) });`);
   await page.goto(new URL('/src/assets/tokens.css', url).href);
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="test"></div>');
   await page.evaluate(async (companion) => {
@@ -48,6 +57,7 @@ async function mountRoster(page) {
     const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
     const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
     const { createApp, h } = await import(from('/vue\\.js'));
+    window.vueUrl = from('/vue\\.js');
     const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
     const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
     const { default: Roleplay } = await import('/src/components/skills/RoleplayChat.vue');
@@ -207,6 +217,7 @@ async function mountDemoChat(page, locale) {
     const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
     const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
     const { createApp, h } = await import(from('/vue\\.js'));
+    window.vueUrl = from('/vue\\.js');
     const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
     const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
     const { default: Roleplay } = await import('/src/components/skills/RoleplayChat.vue');
@@ -269,19 +280,23 @@ test('Roleplay names its controls and headings in the owner\'s language, and a d
     assert.equal((await page.locator('.roleplay-settings__heading .bz-eyebrow').textContent()).trim(), fr.experienceEyebrow);
     assert.equal((await page.locator('.roleplay-settings__heading h3').textContent()).trim(), fr.experienceTitle);
 
-    // A wallet that declines the Universal Profile says it was declined, not that the deployment failed. The service
-    // hands out its state read-only: a connected wallet on LUKSO is stood in for through the reactive state behind it.
-    await page.evaluate(() => {
-      window.wallet = window.services.web3Service.state.__v_raw;
-      Object.assign(window.wallet, { isConnected: true, currentChainId: 42 });
-      window.services.companionService.deployCompanionUP = async () => { throw Object.assign(new Error('user rejected action'), { code: 'ACTION_REJECTED' }); };
+    // A wallet that declines the Universal Profile says it was declined, not that the deployment failed. A wallet
+    // connected on LUKSO is stood in for: the view's connection, and a writable state on the service the deployment
+    // reads its network from, as the basket rewards test gives it.
+    await page.evaluate(async () => {
+      const { reactive } = await import(window.vueUrl);
+      const { web3Service, companionService } = window.services;
+      window.walletState = web3Service.state;
+      web3Service.state = reactive({ ...web3Service.state, isConnected: true, currentChainId: 42 });
+      window.__wallet.isConnected.value = true;
+      companionService.deployCompanionUP = async () => { throw Object.assign(new Error('user rejected action'), { code: 'ACTION_REJECTED' }); };
     });
     await button(card, fr.deployUp).click();
     const notice = card.locator('.roleplay-card-notice');
     await notice.waitFor();
     assert.equal((await notice.locator('.bz-notice__body').textContent()).trim(), declined);
     assert.ok(!(await tipOf(notice.locator('.bz-notice__body'))), 'nothing behind a refusal the owner made');
-    await page.evaluate(() => Object.assign(window.wallet, { isConnected: false, currentChainId: null }));
+    await page.evaluate(() => { window.services.web3Service.state = window.walletState; window.__wallet.isConnected.value = false; });
     assert.deepEqual(errors, []);
 
     // The conversation and the composer.
@@ -312,6 +327,19 @@ test('Roleplay names its controls and headings in the owner\'s language, and a d
     for (const key of ['newImage', 'downloadImage', 'toVideo', 'deleteImage']) assert.equal(await button(picture, fr[key]).count(), 1, key);
     assert.equal((await tipOf(button(picture, fr.toVideo))).text, fr.toVideoTip);
     assert.ok(await button(chat, fr.deleteText).count() >= 1);
+    // A reply still making its voice and picture says, in French, which part is under way and which waits its turn.
+    const media = roleplayPanelMessages.fr.mediaProgress;
+    await chat.evaluate(() => window.chat.setupState.chatHistory.push({
+      id: 'demo-generating', ts: Date.now(), role: 'assistant', content: 'Un instant.', isGenerating: true,
+      generatingAudio: true, generatingImage: true, activeMedia: 'audio',
+    }));
+    const progress = chat.getByRole('region', { name: media.label });
+    await progress.waitFor();
+    assert.equal((await progress.locator('header strong').textContent()).trim(), media.preparing);
+    assert.deepEqual(await progress.locator('li').evaluateAll((items) => items.map((item) => [...item.querySelectorAll('strong, span:not(.material-symbols-outlined)')].map((part) => part.textContent.trim()))),
+      [[media.voice, media.inProgress], [media.image, media.waiting]]);
+    assert.equal(await progress.getByLabel(media.elapsed).count(), 1);
+    assert.equal((await progress.locator('p').textContent()).trim(), media.note);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

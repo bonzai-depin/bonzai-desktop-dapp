@@ -352,19 +352,19 @@
       "bulma": 0
     },
     "src/components/chat/AgentTeamServices.vue": {
-      "untipped": 1,
+      "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 28,
+      "uncatalogued": 0,
       "dynamic": 0,
-      "legacy": 13,
+      "legacy": 0,
       "bulma": 0
     },
     "src/components/chat/ChatWorkflowResult.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2,
+      "uncatalogued": 0,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -379,13 +379,13 @@
       "bulma": 0
     },
     "src/components/chat/PublicAgentSession.vue": {
-      "untipped": 8,
+      "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 37,
+      "uncatalogued": 0,
       "dynamic": 0,
       "legacy": 0,
-      "bulma": 5
+      "bulma": 0
     },
     "src/components/company/CompanyAccountingExport.vue": {
       "untipped": 4,
@@ -1153,10 +1153,10 @@
       "bulma": 0
     },
     "src/components/roleplay/RelationshipJourney.vue": {
-      "untipped": 7,
+      "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 26,
+      "uncatalogued": 0,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -1165,7 +1165,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 5,
+      "uncatalogued": 0,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0

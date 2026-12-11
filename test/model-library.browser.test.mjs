@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -56,7 +57,7 @@ test('the model library explains each control, says failures in its own words an
     await row(picked.ready).getByRole('button', { name: 'Load' }).waitFor();
     // The page loads the app's icon font, so an icon is its glyph, as in the app, and never its ligature word ("close",
     // "delete") overflowing its button in a picture or a layout check.
-    await page.evaluate(() => document.fonts.ready);
+    await waitForFonts(page);
     const icons = await dialog.locator('button .material-symbols-outlined').evaluateAll((spans) => spans.map((span) => [span.textContent.trim(), span.getBoundingClientRect().width, span.closest('button').getBoundingClientRect().width]));
     assert.ok(icons.length > 0);
     for (const [ligature, width, button] of icons) assert.ok(width <= button && width < 40, `${ligature}: drawn as a glyph, ${width}px in a ${button}px button`);

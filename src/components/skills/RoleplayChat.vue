@@ -1173,7 +1173,8 @@
       </div>
 
       <RelationshipJourney v-if="selectedCompanion && selectedScenario" ref="journeyPanel" :companion="selectedCompanion" :scene="selectedScenario" :track-id="settings.journeyTrackId" editable @select-track="selectJourneyTrack" />
-      <p v-if="journeyStartError" class="bz-notice bz-notice--danger" role="alert">{{ journeyStartError }}</p>
+      <p v-if="journeyStartError" class="bz-notice bz-notice--danger" role="alert" :tabindex="journeyStartError.detail ? 0 : undefined"
+        v-tip="journeyStartError.detail ? { name: $t('agentScreen.errorDetail'), text: journeyStartError.detail } : ''">{{ said(journeyStartError) }}</p>
 
       <!-- Spending Management Section -->
       <div
@@ -2586,7 +2587,12 @@ export default {
     const availableWorkflows = ref([]);
     const sessionAudience = ref('local');
     const journeyPanel = ref(null);
-    const journeyStartError = ref('');
+    const journeyStartError = ref(null);
+    // A story the journey could not prepare or read says why in the journey's own sentence; anything else it threw
+    // is its detail, in the notice's tip.
+    const journeyFailure = (error) => error?.catalogKey
+      ? { key: error.catalogKey, detail: error.detail || null }
+      : { key: "roleplayJourney.unavailable", detail: error?.message || null };
     const selectJourneyTrack = (id, name) => { settings.value.journeyTrackId = id; settings.value.journeyTrackName = name; };
     const assignedChatWorkflows = computed(() => availableWorkflows.value.filter(item => getAgentWorkflowIds(selectedCompanion.value, availableWorkflows.value).includes(item.id)));
     const selectedCreation = ref(null);
@@ -6271,9 +6277,9 @@ export default {
         if (currentSessionKey.value && savedSessions.value[currentSessionKey.value]) showSessionManager.value = true;
         return;
       }
-      journeyStartError.value = '';
+      journeyStartError.value = null;
       try { await journeyPanel.value?.prepare(); await nextTick(); }
-      catch (error) { journeyStartError.value = error.message; return; }
+      catch (error) { journeyStartError.value = journeyFailure(error); return; }
       // Auto-disable optional media if the model isn't available
       if (!isModelAvailable("audio_quality"))
         settings.value.enableAudio = false;
@@ -7105,7 +7111,7 @@ export default {
       // Capture the active journal before generation; no progress is earned for a failed response.
       let storyContext = '';
       try { storyContext = await journeyPanel.value?.context() || ''; }
-      catch (error) { journeyStartError.value = error.message; }
+      catch (error) { journeyStartError.value = journeyFailure(error); }
       // Generate response
       isTyping.value = true;
       typingStatus.value = "";
@@ -7359,7 +7365,7 @@ export default {
             sceneState.value.journeyContext = await journeyPanel.value?.context() || storyContext;
           } catch (error) {
             // A journal failure must never replace a successfully generated message.
-            journeyStartError.value = error.message;
+            journeyStartError.value = journeyFailure(error);
           }
 
           // Trigger long-term memory summarization if due (only count user interactions, not autonomous)
