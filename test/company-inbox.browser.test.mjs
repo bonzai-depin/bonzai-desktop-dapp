@@ -105,7 +105,9 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
     assert.equal(await page.locator('.company-view-nav__team').evaluate(el=>getComputedStyle(el).position),'fixed','team command dock stays available at the bottom');
     // The metric strip is unboxed: figures separated by hairlines. Each figure stays a comfortable click
     // target, and none touches the hairline before it.
-    const metrics = await page.locator('.ops-metrics > button').evaluateAll(buttons => buttons.map(button => { const css = getComputedStyle(button); return { height: button.getBoundingClientRect().height, rule: parseFloat(css.borderLeftWidth), inset: parseFloat(css.paddingLeft) }; }));
+    const metrics = await page.locator('.ops-metrics > button').evaluateAll(buttons => buttons.map(button => { const css = getComputedStyle(button); return { height: button.getBoundingClientRect().height, rule: parseFloat(css.borderLeftWidth), inset: parseFloat(css.paddingLeft), frame: parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth) + parseFloat(css.borderRightWidth), fill: css.backgroundColor }; }));
+    // A frame or fill around one figure would need an inset on every side; the first figure has none, so none is boxed.
+    assert.ok(metrics.every(metric => !metric.frame && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(metric.fill)), `${locale}/${width}: no figure is drawn as a box`);
     assert.ok(metrics.length && metrics.every(metric => metric.height >= 44), `${locale}/${width}: every metric is a comfortable click target`);
     assert.ok(metrics.every(metric => !metric.rule || metric.inset >= 12), `${locale}/${width}: no figure touches the hairline before it`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'translations never widen the page');

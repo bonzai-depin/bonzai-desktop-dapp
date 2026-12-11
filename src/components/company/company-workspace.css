@@ -114,13 +114,6 @@
 .company-workspace .ops-page-toolbar { border: 0; padding: 0; margin-bottom: 20px; gap: 12px; }
 .company-workspace .ops-page-toolbar > label { max-width: 320px; }
 .company-workspace .ops-page-toolbar :is(select, label), .company-workspace .ops-toolbar > select { min-height: var(--company-control-height); border-radius: var(--bz-r-sm); font: 400 14px/1.4 var(--bz-font-body); }
-.company-workspace .ops-metrics { background: transparent; border: 0; border-radius: 0; gap: 12px; padding: 8px 0 24px; margin-bottom: 28px; border-bottom: 1px solid var(--bz-border); overflow: visible; }
-.company-workspace .ops-metrics > button { padding: 20px 22px; border: 1px solid var(--bz-border); background: var(--bz-panel); border-radius: var(--bz-r-lg); min-height: 148px; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease); }
-.company-workspace .ops-metrics > button:last-child { border: 1px solid var(--bz-border); }
-.company-workspace .ops-metrics > button:hover { background: var(--bz-raised); border-color: var(--bz-border-brand); }
-.company-workspace .ops-metrics > button > span { font-size: 13px; color: var(--bz-fg-mid); }
-.company-workspace .ops-metrics > button > strong { font-size: 36px; line-height: 1.2; padding: 6px 0; }
-.company-workspace .ops-metrics > button > small { display: block; font-size: 12px; }
 .company-workspace .ops-cockpit { gap: 32px; }
 .company-workspace .ops-cockpit > section, .company-workspace .ops-cockpit > aside { border: 0; padding: 0; background: transparent; }
 .company-workspace .ops-cockpit > aside { border-left: 1px solid var(--bz-border); padding-left: 24px; }
@@ -230,8 +223,6 @@
   .company-workspace .company-settings-nav .bz-metric { font-size: 16px; }
   .company-workspace .settings-row { padding: 14px 12px; gap: 10px; }
   .company-workspace .charter-card__grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .company-workspace .ops-metrics { gap: 10px; }
-  .company-workspace .ops-metrics > button { padding: 16px; min-height: 140px; }
   .company-workspace .ops-toolbar > select { width: 100%; min-width: 0; }
   .company-workspace .ops-client { padding: 18px; }
   .company-workspace .conn-kpi { padding: 0 12px; }
