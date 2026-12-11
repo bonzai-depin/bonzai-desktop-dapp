@@ -18,9 +18,9 @@ test('heartbeat and social studio expose bounded controls, review and errors wit
  window.state=reactive({config:{idleTimeout:5,messageInterval:15,maxMessages:12},active:false});
  createApp({render:()=>h(Studio,{companion:{id:'studio-test',name:'Jin'},config:window.state.config,active:window.state.active,inSession:true,'onUpdate:config':v=>window.state.config=v,onToggle:v=>window.state.active=v})}).mount('#fixture');
  }, await servedDepsVersion(url));
- await page.getByRole('button',{name:'Enable heartbeat'}).click();assert.equal(await page.getByLabel('Stop after').isDisabled(),true);
- await page.getByRole('button',{name:'Pause heartbeat'}).click();await page.getByLabel('Stop after').selectOption('3');assert.equal(await page.evaluate(()=>window.state.config.maxMessages),3);
- await page.getByRole('button',{name:'Social studio',exact:true}).click();await page.getByRole('button',{name:'Connect account'}).first().click();await page.getByRole('alert').filter({hasText:'OAuth is not configured'}).waitFor();
+ await page.getByRole('button',{name:'Enable Out of Office'}).click();assert.equal(await page.getByLabel('Stop after').isDisabled(),true);
+ await page.getByRole('button',{name:'Pause Out of Office'}).click();await page.getByLabel('Stop after').selectOption('3');assert.equal(await page.evaluate(()=>window.state.config.maxMessages),3);
+ await page.getByRole('button',{name:'Social Networks',exact:true}).click();await page.getByRole('button',{name:'Connect account'}).first().click();await page.getByRole('alert').filter({hasText:'OAuth is not configured'}).waitFor();
  await page.getByLabel('What should this post be about?').fill('A new recipe');await page.getByRole('button',{name:'Prepare draft'}).click();await page.getByLabel('Review caption').waitFor();assert.equal(await page.getByLabel('Review caption').inputValue(),'A new recipe');assert.equal(await page.getByRole('button',{name:'Approve & publish to x'}).isDisabled(),true);
  for(const theme of ['default','light']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);for(const width of [1280,600,390]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${theme} overflow at ${width}`);}}
  await page.getByRole('button',{name:'Save draft locally'}).click();
