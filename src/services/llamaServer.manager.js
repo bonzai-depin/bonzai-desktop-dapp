@@ -280,6 +280,9 @@ export function buildArgs(spec) {
   if (spec.loadMode) args.push("--load-mode", spec.loadMode);
   if (spec.lazyMode) args.push("--lazy-mode", spec.lazyMode);
   if (spec.overrideTensor) args.push("-ot", spec.overrideTensor);
+  // The experts of this many layers, from the first, are computed on the CPU, so the
+  // GPU holds what fits beside the other models (Qwen4 on a 32 GB Mac).
+  if (Number(spec.nCpuMoe) > 0) args.push("--n-cpu-moe", String(spec.nCpuMoe));
   if (spec.kvCacheTypeK) args.push("-ctk", spec.kvCacheTypeK);
   if (spec.kvCacheTypeV) args.push("-ctv", spec.kvCacheTypeV);
   // CRITICAL — always pass -np explicitly. llama-server's auto-pick chose

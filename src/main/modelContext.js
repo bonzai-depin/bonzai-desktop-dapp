@@ -38,6 +38,9 @@ export const QWEN4_RUNTIME = Object.freeze({
   loadMode: 'mmap',
   lazyMode: 'on',
   overrideTensor: 'per_layer_token_embd=CPU',
+  // A 5-bit cache, the owner's setting for this model: a third of a 16-bit cache.
+  kvCacheTypeK: 'q5_1',
+  kvCacheTypeV: 'q5_1',
   // Only the first part (the weights) counts toward memory; the second is the Engram.
   residentParts: 1,
   specType: 'draft-mtp',
@@ -78,6 +81,31 @@ export function qwen38ContextPlan(model, system, { platform = process.platform, 
 // those layers declare is not counted, so the estimate errs on the side of memory.
 const QWEN4_CACHE_LAYERS = 11;
 const QWEN4_KV_VALUES = 2 * 2 * 256;
+// llama.cpp keeps 32 cache values in this many bytes, by type.
+const CACHE_BLOCK_BYTES = { f16: 64, q8_0: 34, q5_1: 24, q5_0: 22, q4_1: 20, q4_0: 18 };
+// Its weights: the expert tensors of its 41 layers weigh 21.94 GB together (0.49 to
+// 0.59 GB a layer), and everything else in the first part 2.76 GB. Read from the GGUF.
+const QWEN4_LAYERS = 41;
+const QWEN4_EXPERT_BYTES = 21.94e9;
+const QWEN4_SHARED_BYTES = 2.76e9;
+// On a Mac the GPU may hold about two thirds of memory by default, and the image,
+// audio and video models need theirs beside it: Qwen4's weights on the GPU are kept
+// to half of memory. All of them on the GPU of a 32 GB Mac ran it out of memory at
+// the first request (kIOGPUCommandBufferCallbackErrorOutOfMemory), and the chat failed.
+const QWEN4_GPU_WEIGHT_SHARE = 1 / 2;
+
+/**
+ * How many of Qwen4's layers keep their experts on the CPU (llama-server's
+ * --n-cpu-moe counts from the first layer), so the weights left on the GPU fit its
+ * share of memory. Memory is unified on a Mac: the experts stay memory-mapped, and
+ * only where they are computed changes. 14 of 41 layers on a 32 GB Mac.
+ */
+export function qwen4CpuMoeLayers(system) {
+  const total = Number(system.ram) || 0;
+  const perLayer = QWEN4_EXPERT_BYTES / QWEN4_LAYERS;
+  const expertsOnGpu = Math.max(0, total * QWEN4_GPU_WEIGHT_SHARE - QWEN4_SHARED_BYTES);
+  return Math.max(0, Math.min(QWEN4_LAYERS, QWEN4_LAYERS - Math.floor(expertsOnGpu / perLayer)));
+}
 const QWEN4_INDEXER_BYTES = 4 * 128 * 2;
 // The cache is the only memory a longer context adds, and it is given at most this
 // share of the device's memory, so image, audio and video models keep their room.
@@ -94,8 +122,10 @@ const QWEN4_CACHE_SHARE = 1 / 16;
 export function qwen4ContextPlan(model, system) {
   if (!isQwen4(model.filename)) return null;
   const total = Number(system.ram) || 0;
-  const cacheType = model.kvCacheTypeK === 'q8_0' && model.kvCacheTypeV === 'q8_0' ? 'q8_0' : 'f16';
-  const bytesPerValue = cacheType === 'q8_0' ? 34 / 32 : 2;
+  // K and V each at their own type; one that is not known is counted at 16 bits.
+  const half = type => (CACHE_BLOCK_BYTES[String(type || '').toLowerCase()] ?? 64) / 32;
+  const cacheType = `${model.kvCacheTypeK || 'f16'}/${model.kvCacheTypeV || 'f16'}`;
+  const bytesPerValue = (half(model.kvCacheTypeK) + half(model.kvCacheTypeV)) / 2;
   const kvBytesPerToken = Math.ceil(QWEN4_CACHE_LAYERS * (QWEN4_KV_VALUES * bytesPerValue + QWEN4_INDEXER_BYTES));
   const cacheBudget = total * QWEN4_CACHE_SHARE;
   const capacity = Math.floor(cacheBudget / kvBytesPerToken);

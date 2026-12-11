@@ -6,7 +6,7 @@ import { LLM_HUB_REVISIONS } from '../src/shared/hubRevisions.js';
 import { THREE_D_MODEL_OPTIONS, threeDModelOption, saved3dModelChoice, save3dModelChoice, THREE_D_MODEL_KEY } from '../src/config/modelDefaults.js';
 import { pick3dModelChoice, offers3dModel } from '../src/services/modelRecommendation.js';
 import { buildArgs } from '../src/services/llamaServer.manager.js';
-import { isQwen4, QWEN4_RUNTIME, qwen4ContextPlan, generalContextPlan, completionBudget } from '../src/main/modelContext.js';
+import { isQwen4, QWEN4_RUNTIME, qwen4ContextPlan, qwen4CpuMoeLayers, generalContextPlan, completionBudget } from '../src/main/modelContext.js';
 
 const mac = gib => ({ platform: 'darwin', gpu: 'Apple M1 Max', memBudget: gib * 1024 ** 3 * 0.7 });
 const value = (args, flag) => args[args.indexOf(flag) + 1];
@@ -128,4 +128,30 @@ test('Qwen4 sizes its cache from its own layers: a 16-bit cache gets half the to
   assert.equal(qwen4ContextPlan({ ...qwen4On(64), context: 8192 }, memory(64)).context, 8192);
   // Every other model keeps its own plan.
   assert.equal(qwen4ContextPlan({ filename: 'qwen3.8-27b-q4_k_m.gguf' }, memory(32)), null);
+});
+
+test('Qwen4 loads with a 5-bit cache, whatever cache the view that loads it asks for', () => {
+  // 3D asks for q8_0; the model's own runtime is applied over the request, as main does at load.
+  const loaded = { ...{ kvCacheTypeK: 'q8_0', kvCacheTypeV: 'q8_0' }, ...QWEN4_RUNTIME };
+  assert.deepEqual([loaded.kvCacheTypeK, loaded.kvCacheTypeV], ['q5_1', 'q5_1']);
+  const args = buildArgs({ modelPath: '/m/qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf', ctxSize: 32768, port: 1, ...loaded });
+  assert.equal(value(args, '-ctk'), 'q5_1');
+  assert.equal(value(args, '-ctv'), 'q5_1');
+  const plan = qwen4ContextPlan({ filename: 'qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf', ...loaded, context: 32768 }, memory(32));
+  assert.equal(plan.context, 32768, 'the 32K 3D asks for, inside the cache share');
+  assert.ok(plan.kvBytesPerToken < qwen4ContextPlan(qwen4On(32), memory(32)).kvBytesPerToken, 'a 5-bit cache is lighter than q8_0');
+});
+
+test('on a 32 GB Mac part of Qwen4\'s experts run on the CPU, so its first request does not run the GPU out of memory', () => {
+  // All 24.7 GB of weights on the GPU failed at the first chat with kIOGPUCommandBufferCallbackErrorOutOfMemory.
+  const layers = qwen4CpuMoeLayers(memory(32));
+  assert.equal(layers, 15);
+  const onGpu = 2.76e9 + (41 - layers) * (21.94e9 / 41);
+  assert.ok(onGpu <= 32 * 1024 ** 3 / 2, `${(onGpu / 1e9).toFixed(1)} GB of weights on the GPU, half of memory at most`);
+  const args = buildArgs({ modelPath: '/m/qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf', ctxSize: 32768, port: 1, ...QWEN4_RUNTIME, nCpuMoe: layers });
+  assert.equal(value(args, '--n-cpu-moe'), '15');
+  // A larger Mac keeps them all on the GPU, a smaller one moves more; another model passes no such flag.
+  assert.equal(qwen4CpuMoeLayers(memory(64)), 0);
+  assert.ok(qwen4CpuMoeLayers(memory(16)) > layers);
+  assert.ok(!buildArgs({ modelPath: '/m/other.gguf', ctxSize: 4096, port: 1 }).includes('--n-cpu-moe'));
 });

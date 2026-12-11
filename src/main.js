@@ -39,7 +39,7 @@ import { VISUAL_REVIEW_FORMAT } from './components/gen3d/visualQuality.js';
 import { connectorFetch } from "./main/connectors/http.js";
 import { financeAuthHeaders } from "./main/connectors/financeAuth.js";
 import { assertBraveSearchRequest, braveSearchHeaders, braveValidationRequest } from "./main/connectors/braveSearch.js";
-import { qwen38ContextPlan, qwen4ContextPlan, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME, isQwen4, QWEN4_RUNTIME } from './main/modelContext.js';
+import { qwen38ContextPlan, qwen4ContextPlan, qwen4CpuMoeLayers, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME, isQwen4, QWEN4_RUNTIME } from './main/modelContext.js';
 import { socialCredentialVault, credentialStatus } from './main/social/credentials.js';
 import { createPublicStorage } from './main/publicStorage.js';
 import { createChorusClient } from './main/connectors/chorus.js';
@@ -6754,6 +6754,7 @@ async function loadModel(_event, currentModel, options = {}) {
     loadMode: currentModel.loadMode || undefined,
     lazyMode: currentModel.lazyMode || undefined,
     overrideTensor: currentModel.overrideTensor || undefined,
+    nCpuMoe: isQwen4(currentModel.filename) ? qwen4CpuMoeLayers(sysInfo) : undefined,
   };
   // A model too large for this device borrows memory from linked devices.
   // llama.cpp places layers by the memory each device reports, so no manual
