@@ -37,7 +37,7 @@ test('Meditation produces measured complete narration, exports its exact script 
       const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Meditation } = await import('/src/components/skills/MeditationForgeSkill.vue');
       const { createI18nPlugin } = await import('/src/i18n/index.js');
-      window.vm = createApp(Meditation, { companyTask: { companyId: 'meditation', issueId: 'task', llm: 'llm_assigned_worker_q4' }, onMeditationCreated: result => fixture.results.push(JSON.parse(JSON.stringify(result))) }).use(createI18nPlugin()).mount('#app');
+      window.vm = createApp(Meditation, { companyTask: { companyId: 'meditation', issueId: 'task', llm: 'llm_assigned_worker_q4' }, onMeditationCreated: result => fixture.results.push(JSON.parse(JSON.stringify(result))) }).use(createI18nPlugin()).directive('tip', (await import('/src/services/guide/tooltip.js')).vTip).mount('#app');
       window.generationState = await import('/src/stores/generationStore.js');
     }, await servedDepsVersion(url));
     await page.locator('.med-history').getByText('Forest Serenity', { exact: true }).click();
@@ -65,7 +65,13 @@ test('Meditation produces measured complete narration, exports its exact script 
     await page.getByRole('button', { name: 'New session', exact: true }).click();
     await page.evaluate(() => { fixture.failAudio = true; });
     await page.getByRole('button', { name: /Create session/ }).click();
-    await page.getByRole('alert').filter({ hasText: 'Fixture narration failure' }).waitFor();
+    // The alert says what happened in the reader's words; what the service answered is kept as its tip, which a
+    // keyboard reaches and a screen reader reads as its description.
+    const alert = page.getByRole('alert').filter({ hasText: 'The narration could not be recorded. Please retry.' });
+    await alert.waitFor();
+    assert.doesNotMatch(await alert.innerText(), /Fixture narration failure/, 'the raw answer stays out of the sentence');
+    assert.equal(await alert.evaluate(node => document.getElementById(node.getAttribute('aria-describedby'))?.textContent), 'Fixture narration failure');
+    assert.equal(await alert.getAttribute('tabindex'), '0', 'the tip is reachable from the keyboard');
     assert.equal(await page.evaluate(() => fixture.results.length), count, 'failed audio must not produce a successful deliverable');
     assert.equal(await page.evaluate(() => generationState.canStartGeneration()), true, 'errors release the generation lock');
     await page.evaluate(() => { fixture.failAudio = false; fixture.declineModel = true; });
@@ -73,25 +79,36 @@ test('Meditation produces measured complete narration, exports its exact script 
     await page.getByRole('button', { name: /Create session/ }).click();
     await page.getByRole('alert').filter({ hasText: 'model is waiting for another request' }).waitFor();
     assert.equal(await page.evaluate(() => fixture.calls.filter(call => call.type === 'script').length), scriptCalls, 'a declined model switch must not silently use the wrong model');
+    // A video being made does not refuse a session: the server queues the two (generationStore.startGeneration), so
+    // the session is tried. Its model still declines here, nothing is written, and the video is still the generation
+    // the app tracks once that try has ended.
     await page.evaluate(() => generationState.startGeneration('video'));
+    const modelAsks = await page.evaluate(() => fixture.calls.filter(call => call.type === 'model').length);
     await page.getByRole('button', { name: /Create session/ }).click();
-    await page.getByRole('alert').filter({ hasText: 'Another generation is running' }).waitFor();
+    await page.waitForFunction(asked => fixture.calls.filter(call => call.type === 'model').length > asked, modelAsks);
+    await page.getByRole('alert').filter({ hasText: 'model is waiting for another request' }).waitFor();
+    assert.equal(await page.evaluate(() => fixture.calls.filter(call => call.type === 'script').length), scriptCalls);
     assert.equal(await page.evaluate(() => generationState.getLockedGeneration().modality), 'video', 'the existing video keeps its lock');
     await page.evaluate(() => generationState.stopGeneration('video'));
     // Missing, pending and corrupt artwork must preserve complete audio and offer an image-only retry.
     await page.evaluate(() => { fixture.declineModel = false; fixture.imageMode = 'error'; });
     await page.getByRole('button', { name: /Create session/ }).click();
-    await page.getByRole('alert').filter({ hasText: 'Fixture artwork failure' }).waitFor();
+    // Said in the reader's words, with what the image service answered as its tip.
+    const artwork = page.getByRole('alert').filter({ hasText: 'The artwork could not be generated.' });
+    await artwork.waitFor();
+    assert.equal(await artwork.evaluate(node => document.getElementById(node.getAttribute('aria-describedby'))?.textContent), 'Fixture artwork failure');
     await page.getByRole('button', { name: /Retry artwork/ }).waitFor();
     await page.getByText('Your audio is ready. Artwork is required to export a video.').waitFor();
     assert.equal(await page.getByRole('button', { name: /Export vertical video/ }).isDisabled(), true);
     const recovery = await page.evaluate(() => ({ result: fixture.results.at(-1), scripts: fixture.calls.filter(call => call.type === 'script').length, audio: fixture.calls.filter(call => call.type === 'audio').length, images: fixture.calls.filter(call => call.type === 'image').length }));
     assert.ok(recovery.result.audioSrc);
     assert.equal(recovery.result.imageSrc, '');
+    // Nor is a retry of the artwork refused while a video is being made: the picture is asked for once more, fails as
+    // the service answers, and the video is still tracked.
     await page.evaluate(() => generationState.startGeneration('video'));
     await page.getByRole('button', { name: /Retry artwork/ }).click();
-    await page.getByRole('alert').filter({ hasText: 'Another generation is running' }).waitFor();
-    assert.equal(await page.evaluate(() => fixture.calls.filter(call => call.type === 'image').length), recovery.images);
+    await page.waitForFunction(asked => fixture.calls.filter(call => call.type === 'image').length === asked + 1, recovery.images);
+    await artwork.waitFor();
     assert.equal(await page.evaluate(() => generationState.getLockedGeneration().modality), 'video');
     await page.evaluate(() => generationState.stopGeneration('video'));
     for (const [mode, message] of [['pending', 'Artwork is not ready.'], ['empty', 'no usable artwork'], ['invalid', 'artwork could not be opened']]) {

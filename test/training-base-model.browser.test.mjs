@@ -107,7 +107,8 @@ test('the base model card says what its download takes, and holds one that does 
  const card=page.locator('.bz-download-requirement');
  await card.waitFor();
  assert.match(await card.innerText(),/1\.8 GB/,'the card does not say what the download takes');
- assert.match(await card.locator('.bz-download-requirement__space').innerText(),/1\.8 GB.*1 GB/s);
+ // Both figures carry the card's decimals: "1 GB" beside "1.8 GB" read as a rounder, larger room than there is.
+ assert.match(await card.locator('.bz-download-requirement__space').innerText(),/Needs 1\.8 GB; 1\.0 GB is free/);
  const download=card.getByRole('button',{name:'Download',exact:true});
  assert.equal(await download.getAttribute('aria-disabled'),'true');
  await download.click({force:true});

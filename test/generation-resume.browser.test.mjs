@@ -55,8 +55,8 @@ const HTML = `<!doctype html><html><head><link rel="stylesheet" href="/src/asset
   const source = await fetch('/src/components/Generative3D.vue').then(r => r.text());
   const runtime = source.match(/from ["']([^"']*\\/vue\\.js(?:\\?[^"']*)?)["']/)[1];
   const { createApp } = await import(runtime), { default: Component } = await import('/src/components/Generative3D.vue');
-  const { createI18nPlugin } = await import('/src/i18n/index.js');
-  window.openView = () => { window.app = createApp(Component).use(createI18nPlugin()); window.vm = window.app.mount('#app'); };
+  const { createI18nPlugin } = await import('/src/i18n/index.js'), { vTip } = await import('/src/services/guide/tooltip.js');
+  window.openView = () => { window.app = createApp(Component).use(createI18nPlugin()).directive('tip', vTip); window.vm = window.app.mount('#app'); };
   window.closeView = () => { window.app.unmount(); window.vm = null; };
   window.openView();
 </script></body></html>`;
@@ -112,7 +112,9 @@ const settled = async page => {
       stored: JSON.parse(localStorage.getItem('bonzai.runningTasks.v1') || '[]').length, partials: Object.keys(localStorage).filter(key => key.startsWith('bonzai.runningTasks.partial:')).length, status: vm.lastStatus };
   }, PROMPT);
 };
-const rowOf = page => page.evaluate(() => { const row = document.querySelector('[data-task]'); return row ? { status: row.dataset.status, text: row.innerText.replace(/\s+/g, ' ').trim(), buttons: [...row.querySelectorAll('button')].map(button => button.getAttribute('aria-label') || button.innerText.trim()) } : null; });
+const rowOf = page => page.evaluate(() => { const row = document.querySelector('[data-task]'); return row ? { status: row.dataset.status, text: row.innerText.replace(/\s+/g, ' ').trim(), buttons: [...row.querySelectorAll('button')].map(button => button.getAttribute('aria-label') || button.innerText.trim()),
+  // What the state line's tip says, as a screen reader is given it: the reason of a failure.
+  reason: document.getElementById(row.querySelector('.bz-tasks__state')?.getAttribute('aria-describedby'))?.textContent ?? null, stateFocusable: row.querySelector('.bz-tasks__state')?.tabIndex === 0 } : null; });
 const builtParts = result => PARTS.map(([id]) => id).filter(id => result.standing.includes(id));
 
 test('a generation the window was refreshed in the middle of is in the history, and is gone on with from where it was', { skip: !url, timeout: 300000 }, async () => {
@@ -198,7 +200,11 @@ test('a generation that fails stays in the history with its reason, to be tried 
     const failed = await rowOf(page);
     assert.equal(failed.status, 'failed');
     assert.match(failed.text, /Scout Mech/);
-    assert.match(failed.text, /The model process ended unexpectedly/);
+    // The row says in the reader's words that it stopped. The reason the model gave is not lost: it is the tip of
+    // that line, which the keyboard reaches.
+    assert.match(failed.text, /Stopped by an error/);
+    assert.doesNotMatch(failed.text, /The model process ended unexpectedly/);
+    assert.deepEqual([failed.reason, failed.stateFocusable], ['The model process ended unexpectedly.', true]);
     assert.deepEqual(failed.buttons, ['Try again', 'Remove from history']);
 
     // Trying again starts it afresh from its prompt.
