@@ -6682,7 +6682,9 @@
     "date inconnue": "cmms_962324b82",
     "Délai contractuel : {date}": "cmms_634d50981",
     "À relire : ce texte n’a pas été vérifié contre le dossier.": "cmms_2d9eaaab0",
-    "Une ligne du point du jour n’a pas pu être lue.": "cmms_bd892b780"
+    "Une ligne du point du jour n’a pas pu être lue.": "cmms_bd892b780",
+    "Mission": "team_workspace_19",
+    "Customers & sales": "team_workspace_20"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10715,7 +10717,9 @@
     "cmms_962324b82": "date unknown",
     "cmms_634d50981": "Contractual deadline: {date}",
     "cmms_2d9eaaab0": "Needs a read: this text was not checked against the records.",
-    "cmms_bd892b780": "One line of the daily brief could not be read."
+    "cmms_bd892b780": "One line of the daily brief could not be read.",
+    "team_workspace_19": "Mission",
+    "team_workspace_20": "Customers & sales"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14748,6 +14752,8 @@
     "cmms_962324b82": "date inconnue",
     "cmms_634d50981": "Délai contractuel : {date}",
     "cmms_2d9eaaab0": "À relire : ce texte n’a pas été vérifié contre le dossier.",
-    "cmms_bd892b780": "Une ligne du point du jour n’a pas pu être lue."
+    "cmms_bd892b780": "Une ligne du point du jour n’a pas pu être lue.",
+    "team_workspace_19": "Mission",
+    "team_workspace_20": "Clients et ventes"
   }
 }

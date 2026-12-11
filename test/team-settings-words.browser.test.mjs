@@ -38,6 +38,20 @@ const cutChoices = (page) => page.evaluate(() => {
   return cut;
 });
 
+// The categories of the settings: each name inside its button, the column inside the page, and how far the open
+// section stands from them (review 37: “Конфиденциальность” left its button at 720, and the section stood 22 px away).
+const categoryColumn = (page) => page.evaluate(() => {
+  const nav = document.querySelector('.company-team-settings .company-settings-nav'), n = nav.getBoundingClientRect();
+  const section = document.querySelector('.company-team-settings .company-settings-content').getBoundingClientRect();
+  const out = [...nav.querySelectorAll('button')].filter((button) => {
+    const words = document.createRange(); words.selectNodeContents(button);
+    const style = getComputedStyle(button), box = button.getBoundingClientRect();
+    return words.getBoundingClientRect().right > box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth) + 0.5 || box.right > n.right + 0.5;
+  }).map((button) => button.innerText.trim().split('\n').pop());
+  const beside = section.left >= n.right;
+  return { out, beside, gap: Math.round(beside ? section.left - n.right : section.top - n.bottom), spills: nav.scrollWidth > nav.clientWidth || n.right > innerWidth };
+});
+
 test('the team settings are read in the owner’s language, each control with what it changes', { skip: !url, timeout: 180000 }, async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
@@ -72,6 +86,9 @@ test('the team settings are read in the owner’s language, each control with wh
       await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
       const categories = page.getByRole('navigation', { name: word('setCategories', locale), exact: true });
       await categories.waitFor();
+      // The page is named in that language above it and on its tab, as the list of what was sent names it.
+      assert.equal((await page.locator('.company-channel-head h1').innerText()).trim(), word('partSettings', locale), `${locale}: the heading`);
+      assert.equal(await page.locator('.company-view-nav [aria-current="page"]').getAttribute('aria-label'), word('partSettings', locale), `${locale}: the tab`);
       for (const [id, section] of Object.entries(sections)) {
         await categories.getByRole('button', { name: word(section.title, locale), exact: true }).click();
         const card = settings.locator('.charter-card:visible');
@@ -156,6 +173,26 @@ test('the team settings are read in the owner’s language, each control with wh
         }
       }
     }
+    // No category leaves its button, and the open section stands a section's distance from them: beside them on a
+    // window, under them on a phone, in every language. A column squeezed on purpose is reported.
+    await page.setViewportSize({ width: 720, height: 1000 });
+    await page.evaluate(() => { window.fixture.i18n.setLocale('ru'); document.querySelector('.company-settings-layout').style.gridTemplateColumns = '150px minmax(0, 1fr)'; });
+    assert.ok((await categoryColumn(page)).out.length, 'a column too narrow for its longest name is seen');
+    await page.evaluate(() => { document.querySelector('.company-settings-layout').style.gridTemplateColumns = ''; });
+    const section = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bz-space-6')));
+    assert.equal(section, 32, 'the distance between sections');
+    for (const width of [1440, 1000, 720, 640, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      for (const locale of locales) {
+        await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+        await page.getByRole('navigation', { name: word('setCategories', locale), exact: true }).waitFor();
+        const column = await categoryColumn(page);
+        assert.deepEqual(column.out, [], `${locale} at ${width}: a category leaves its button`);
+        assert.equal(column.spills, false, `${locale} at ${width}: the categories leave the page`);
+        assert.equal(column.gap, section, `${locale} at ${width}: the section stands ${column.gap} px ${column.beside ? 'beside' : 'under'} its categories`);
+        assert.equal(column.beside, width > 640, `${locale} at ${width}`);
+      }
+    }
     await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
     await page.setViewportSize({ width: 1440, height: 1000 });
 
@@ -169,6 +206,17 @@ test('the team settings are read in the owner’s language, each control with wh
         await field.scrollIntoViewIfNeeded(); await field.locator('span').first().hover(); await page.getByRole('tooltip').waitFor();
         await page.screenshot({ path: `${shots}/team-settings-words-${id}-${theme === 'default' ? 'dark' : 'light'}-${width}.png` });
       }
+      // The longest category name, in Russian, with its page named in Russian above it and on its tab.
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => window.fixture.i18n.setLocale('ru'));
+      const privacy = page.getByRole('navigation', { name: word('setCategories', 'ru'), exact: true }).getByRole('button', { name: word('setSecPrivacy', 'ru'), exact: true });
+      await privacy.click();
+      assert.equal(await privacy.getAttribute('aria-current'), 'page');
+      // The picture is taken once the category has finished lighting up, not halfway.
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      await page.screenshot({ path: `${shots}/team-settings-categories-ru-${theme === 'default' ? 'dark' : 'light'}-${width}.png` });
+      await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
+      await page.getByRole('navigation', { name: word('setCategories', 'fr'), exact: true }).waitFor();
     }
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

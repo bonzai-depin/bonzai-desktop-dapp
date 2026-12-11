@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {workspaceNavigation,workspaceSection,reviewCount,resolveWorkspaceDestination,maintenanceDestination,NAVIGATION_GROUPS,rowLeavingOrder,toolbarGivingWay,workspaceViews,maintenanceViews} from '../src/services/company/workspaceNavigation.js';
 import {VIEW_DESCRIPTIONS,viewDescription} from '../src/services/company/guide/viewGuide.js';
+import {operationText} from '../src/i18n/operations.js';
+import {companyScreenRows} from '../src/i18n/screen-company.js';
 import {buildWorkspaceBlueprint,hydrateWorkspaceChannels} from '../src/services/company/workspaceBlueprints.js';
 
 test('GMAO starts with the daily cockpit, schedule, work orders and clients as direct destinations',()=>{
@@ -163,4 +165,29 @@ test('a narrow toolbar gives up labels before teams, and the open team last', ()
  assert.deepEqual(toolbarGivingWay(['a', 'b', 'c', 'd'], 'b'), ['state', 'import', 'home', 'new', 'team:d', 'team:c', 'team:a', 'all', 'team:b']);
  assert.deepEqual(toolbarGivingWay(['a', 'b'], null), ['state', 'import', 'home', 'new', 'team:b', 'team:a', 'all']);
  assert.deepEqual(toolbarGivingWay([], 'x'), ['state', 'import', 'home', 'new', 'all']);
+});
+
+// Review 37, item 10. An owner who reads Russian found “Team settings”, “Today” and “Inbox” in English on the tabs and
+// above the page, beside tips already in Russian. Every name of the navigation is said in the owner's language.
+test('every tab, the heading it opens and the navigation itself are named in the owner’s language', () => {
+  const names = new Set([...workspaceViews, ...maintenanceViews].map((view) => view.label));
+  for (const group of NAVIGATION_GROUPS) names.add(group.label);
+  for (const spoken of ['Team workspace', 'Team views']) names.add(spoken);
+  assert.ok(names.size >= 28, 'the views, their groups and the two rows are read');
+  // A word that is the same in that language is no miss.
+  const same = { Mission: ['fr'], Clients: ['fr'], Workflow: ['fr'] };
+  for (const name of names) {
+    const english = operationText(name, 'en'), french = operationText(name, 'fr');
+    assert.ok(english && !/[àâçéèêëîïôùûœ’]/.test(english), `“${name}” has an English name`);
+    if (!same[english]?.includes('fr')) assert.notEqual(french, english, `“${english}” is left in English in fr`);
+    for (const locale of ['es', 'ja', 'ko', 'ru', 'zh']) {
+      const said = operationText(name, locale);
+      assert.ok(said && said !== english && said !== french && said !== name, `“${english}” is left as “${said}” in ${locale}`);
+    }
+  }
+  // The tab is called what the list of what was sent to a model calls it: that line opens this page.
+  ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'].forEach((locale, index) => {
+    assert.equal(operationText('Team settings', locale), companyScreenRows.partSettings[index], `the settings in ${locale}`);
+    assert.equal(operationText('Mission', locale), companyScreenRows.partMission[index], `the mission in ${locale}`);
+  });
 });

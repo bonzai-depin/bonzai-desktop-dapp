@@ -206,7 +206,8 @@
   .company-workspace .ops-cockpit > aside { border-left: 0; border-top: 1px solid var(--bz-border); padding: 24px 0 0; }
 }
 @media (max-width: 1000px) {
-  .company-workspace .company-settings-layout { grid-template-columns: 190px minmax(0, 1fr); gap: 22px; }
+  /* The narrower column grows to its longest word: no language's category leaves its button. The section keeps its distance. */
+  .company-workspace .company-settings-layout { grid-template-columns: minmax(190px, min-content) minmax(0, 1fr); }
   .company-workspace .maintenance-settings .company-settings-layout { grid-template-columns: 270px minmax(0, 1fr); }
 }
 @media (max-width: 800px) { .company-workspace .ops-client-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -217,8 +218,8 @@
   .company-workspace .company-channel-head { padding: 20px 0 14px; }
   .company-workspace .company-channel-head h1 { font-size: 28px !important; }
   .company-workspace .company-execution-strip { gap: 6px 12px; margin-bottom: 20px; }
-  .company-workspace .company-settings-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
-  .company-workspace .company-settings-layout .company-settings-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .company-workspace .company-settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .company-workspace .company-settings-layout .company-settings-nav { display: grid; grid-template-columns: repeat(2, minmax(min-content, 1fr)); }
   .company-workspace .company-settings-layout .company-settings-nav button { font-size: 13px; gap: 7px; padding: 9px 8px; }
   .company-workspace .company-settings-nav .bz-metric { font-size: 16px; }
   .company-workspace .settings-row { padding: 14px 12px; gap: 10px; }
