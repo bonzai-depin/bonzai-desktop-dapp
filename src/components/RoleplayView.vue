@@ -9,4 +9,7 @@ import RoleplayChat from './skills/RoleplayChat.vue';
 import { roleplayCompanion } from '../skills/flagship.js';
 import { roleplayAgent } from '../services/roleplayNavigation.js';
 </script>
-<style scoped>.roleplay-view{height:100%;box-sizing:border-box;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}</style>
+<style scoped>.roleplay-view{height:100%;box-sizing:border-box;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+/* In the app's smallest window the chat takes the page: its own header names the companion and the scene. */
+@media (max-height: 760px) { .roleplay-view:has(.chat-phase) > .bz-page-header { display: none; } }
+</style>

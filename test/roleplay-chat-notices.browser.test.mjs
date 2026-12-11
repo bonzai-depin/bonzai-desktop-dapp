@@ -220,8 +220,45 @@ test('a companion card, its Moltbook connection and the role profile say what fa
 });
 
 // The demo conversation, mounted in the owner's language: a scene, three messages and the composer.
-async function mountDemoChat(page, locale) {
+// Where the chat sits with the page unscrolled: the conversation's height, the composer's bottom, the latest reply
+// (the conversation scrolled to it, as a new reply does) and the window's bottom.
+async function roomIn(page) {
+  return page.evaluate(() => {
+    (document.querySelector('.roleplay-view') || document.scrollingElement).scrollTop = 0;
+    const messages = document.querySelector('.chat-messages');
+    messages.scrollTop = messages.scrollHeight;
+    const box = (element) => element.getBoundingClientRect();
+    const conversation = box(document.querySelector('.chat-messages-container'));
+    const last = box([...document.querySelectorAll('.chat-message')].pop());
+    return { conversation: conversation.height, top: conversation.top, last: { top: last.top, bottom: last.bottom },
+      composer: box(document.querySelector('.chat-input')).bottom, stage: box(document.querySelector('.roleplay-stage')).bottom, window: innerHeight };
+  });
+}
+// The app's frame as main.js and App.vue draw it at 800 px wide: the compact sidebar, the activity strip, and the
+// workspace holding the roleplay page with its gutter and title.
+const APP_FRAME = '<div style="display:grid;grid-template-columns:88px minmax(0,1fr);height:100vh;overflow:hidden"><aside></aside><main style="display:flex;flex-direction:column;overflow:hidden;min-width:0"><div style="height:53px;flex:none"></div><div style="position:relative;flex:1;min-height:0;overflow:hidden"><div id="test" style="height:100%"></div></div></main></div>';
+const APP_SHEETS = ['fonts/fonts.css', 'tokens.css', 'themes.css', 'page-layout.css', 'buttons.css', 'notices.css', 'fields.css', 'guide.css', 'bulma-compat.css'];
+async function mountDemoChat(page, locale, { frame } = {}) {
   await page.goto(new URL('/src/assets/tokens.css?demo=companion-chat', url).href);
+  if (frame === 'app') {
+    await page.setContent(APP_SHEETS.map((sheet) => `<link rel="stylesheet" href="/src/assets/${sheet}">`).join('') + APP_FRAME);
+    await page.evaluate(async (locale) => {
+      const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+      const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
+      const { createApp, h } = await import(from('/vue\\.js'));
+      const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
+      const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
+      const { default: RoleplayView } = await import('/src/components/RoleplayView.vue');
+      const { createI18nPlugin, i18n } = await import(from('/i18n/index\\.js'));
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      i18n.setLocale(locale);
+      createApp({ render: () => h(RoleplayView) }).use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
+    }, locale);
+    await page.locator('.roleplay-chat').waitFor();
+    await page.evaluate(() => { window.chat = document.querySelector('.roleplay-chat').__vueParentComponent; });
+    await waitForFonts(page);
+    return;
+  }
   await page.setContent('<link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="test"></div>');
   await page.evaluate(async (locale) => {
     const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
@@ -580,14 +617,14 @@ test('a reply being made, a medium that failed and the composer read in French, 
     const waiting = page.locator('.chat-input .uploaded-image-preview');
     await waiting.waitFor();
     assert.equal(await waiting.getByRole('status').evaluate((line) => { const copy = line.cloneNode(true); copy.querySelectorAll('[aria-hidden="true"]').forEach((icon) => icon.remove()); return copy.textContent.trim(); }), fr.analyzingImage);
-    for (const viewport of [{ width: 1280, height: 1000 }, { width: 800, height: 600 }]) {
+    // With the page unscrolled, the latest reply and the composer are both in the window: at 1280 by 1000, and at the
+    // app's smallest window, 800 by 600 (the app's own frame is checked in the next test).
+    for (const [viewport, floor] of [[{ width: 1280, height: 1000 }, 260], [{ width: 800, height: 600 }, 200]]) {
       await page.setViewportSize(viewport);
-      const room = await page.evaluate(() => {
-        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
-        return { conversation: box('.chat-messages-container').height, composer: box('.chat-input').bottom, stage: box('.roleplay-stage').bottom };
-      });
-      assert.ok(room.conversation >= 260, `the conversation keeps room for a few replies at ${viewport.width}: ${JSON.stringify(room)}`);
-      assert.ok(room.composer <= room.stage, `the composer stays inside the chat at ${viewport.width}: ${JSON.stringify(room)}`);
+      const room = await roomIn(page);
+      assert.ok(room.conversation >= floor, `the conversation keeps ${floor} px at ${viewport.width}: ${JSON.stringify(room)}`);
+      assert.ok(room.composer <= room.stage && room.composer <= room.window, `the composer is in the window at ${viewport.width}: ${JSON.stringify(room)}`);
+      assert.ok(room.last.top >= room.top && room.last.bottom <= room.window, `the latest reply is in the window at ${viewport.width}: ${JSON.stringify(room)}`);
     }
     // A long conversation scrolls inside its frame; the page does not grow with it.
     await page.setViewportSize({ width: 1280, height: 1000 });
@@ -597,6 +634,42 @@ test('a reply being made, a medium that failed and the composer read in French, 
     const long = await page.evaluate(() => ({ stage: document.querySelector('.roleplay-stage').getBoundingClientRect().height, window: innerHeight,
       scrolls: (({ scrollHeight, clientHeight }) => scrollHeight > clientHeight)(document.querySelector('.chat-messages')) }));
     assert.ok(long.scrolls && long.stage <= long.window, `the conversation scrolls inside: ${JSON.stringify(long)}`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The app's smallest window is 800 by 600 (main.js). In the app's own frame, with an image waiting to be sent, the
+// owner sees the latest reply and the field they type in without scrolling the page, and the conversation keeps
+// 200 px: the roleplay page gives the chat its title's room at this height.
+test('at the app’s smallest window the latest reply and the composer share the window, with an image waiting', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    await mountDemoChat(page, 'fr', { frame: 'app' });
+    await page.locator('.chat-input').waitFor();
+    await page.evaluate(() => {
+      const state = window.chat.setupState;
+      for (let line = 0; line < 12; line += 1) state.chatHistory.push({ id: `room-${line}`, ts: Date.now(), role: line % 2 ? 'assistant' : 'user', content: `Réplique ${line}, assez longue pour occuper une ligne entière de la conversation.` });
+      state.uploadedImage = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="140"/>');
+      state.imageAnalysis = 'Une colline verte sous un ciel clair, avec un sentier qui mène vers une maison de pierre au toit rouge et des arbres.';
+    });
+    await page.locator('.uploaded-image-preview').waitFor();
+    await page.locator('.chat-message').filter({ hasText: 'Réplique 11,' }).waitFor();
+    const room = await roomIn(page);
+    assert.ok(room.conversation >= 200, `the conversation keeps 200 px: ${JSON.stringify(room)}`);
+    assert.ok(room.composer <= room.window, `the composer is in the window: ${JSON.stringify(room)}`);
+    assert.ok(room.last.top >= room.top && room.last.bottom <= room.window, `the latest reply is in the window: ${JSON.stringify(room)}`);
+    // The page's title gives way only to a chat, and only at this height.
+    assert.equal(await page.locator('.bz-page-header').isVisible(), false);
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    assert.equal(await page.locator('.bz-page-header').isVisible(), true);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

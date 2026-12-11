@@ -10114,16 +10114,25 @@ hr {
 
 /* Chat Input */
 .chat-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--bz-space-3);
   padding: var(--bz-space-3);
   border: 1px solid var(--bz-border);
   background: var(--bz-card);
 }
+/* What can be made and the chat's settings share the first line; a creation chosen, the image waiting and the field
+   each take a line below. */
+.chat-input > * { order: 1; flex: 1 1 100%; min-width: 0; margin: 0; }
+.chat-input > .chat-capability-tools,
+.chat-input > .roleplay-session-status { order: 0; flex: 0 1 auto; }
+.chat-input > .roleplay-session-status { margin-left: auto; justify-content: flex-end; }
 .chat-input .roleplay-composer {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   gap: var(--bz-space-2);
-  margin: 0 0 var(--bz-space-3);
 }
 .chat-input .roleplay-composer__side,
 .chat-input .roleplay-composer__field {
@@ -10212,7 +10221,6 @@ hr {
   display: flex;
   align-items: center;
   gap: var(--bz-space-3);
-  margin: 0 0 var(--bz-space-3);
 }
 
 .uploaded-image-preview .image-container {
@@ -10790,7 +10798,7 @@ button:is(.card-action-btn,
 .suggested-responses{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:16px 0;padding:0}
 .roleplay-suggestion{appearance:none;font:inherit;font-size:14px;line-height:1.55;text-align:left;white-space:normal;padding:16px 18px;border:1px solid var(--bz-border-strong);border-radius:12px;background:var(--bz-panel);color:var(--bz-fg);cursor:pointer;transition:border-color .15s,background .15s;overflow-wrap:anywhere}
 .roleplay-suggestion:hover{background:var(--bz-accent-soft);border-color:var(--bz-accent)}.roleplay-suggestion:focus-visible{outline:2px solid var(--bz-accent);outline-offset:3px}
-.chat-input{border-radius:16px;padding:16px;background:var(--bz-panel);margin-top:16px}.chat-input .field.has-addons{margin-block:12px;gap:8px}.chat-input .input,.chat-input .textarea{border-radius:10px!important;color:var(--bz-fg);background:var(--bz-canvas)}
+.chat-input{border-radius:16px;padding:16px;background:var(--bz-panel)}
 .chat-capability-tools{display:flex;gap:12px;align-items:center;padding:0;flex-wrap:wrap}.roleplay-create-menu{position:relative}.roleplay-create-menu summary{list-style:none;display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;color:var(--bz-fg);cursor:pointer;font-size:14px}.roleplay-create-menu summary::-webkit-details-marker{display:none}.roleplay-create-menu summary:hover,.roleplay-create-menu[open] summary{background:var(--bz-accent-soft)}.roleplay-create-menu summary .material-symbols-outlined{font-size:19px;color:var(--bz-fg)}
 .chat-capability-workflows{left:0;right:auto;bottom:calc(100% + 8px);width:min(320px,75vw);min-width:180px;padding:8px;background:var(--bz-panel);border:1px solid var(--bz-border-strong);border-radius:12px;box-shadow:0 8px 24px #0002;gap:4px}.chat-capability-workflows button{display:flex;align-items:center;gap:12px;text-align:left;white-space:normal;padding:10px 12px;border:0;border-radius:8px;background:transparent;color:var(--bz-fg);font:inherit;font-size:14px;cursor:pointer}.chat-capability-workflows button:hover{background:var(--bz-accent-soft)}
 .roleplay-session-status{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.roleplay-session-status .skill-chip{background:transparent!important;border:0!important;padding:0!important;box-shadow:none!important;color:var(--bz-muted)!important;font-size:12px;text-transform:none}
@@ -10811,4 +10819,28 @@ button:is(.card-action-btn,
   .roleplay-stage .chat-messages-container { flex: none; height: 50vh; min-height: 260px; }
 }
 .roleplay-h3-terms{display:flex;align-items:flex-start;gap:10px;margin:16px 0;font-size:13px;line-height:1.5}.roleplay-h3-terms input{flex-shrink:0;margin-top:4px}
+/* The app's smallest window, 800 by 600. The latest reply and the field share the window without scrolling the page:
+   the chat takes the window below the app's 53 px activity strip and the page gutter (RoleplayView hides its title
+   during a chat at this height), the header and the journey fold to one line each, and the conversation keeps
+   200 px. A panel opened above it grows the page instead. */
+@media (max-height: 760px) {
+  .chat-phase { min-height: calc(100dvh - 53px - var(--bz-page-gutter, 0px)); }
+  .roleplay-stage { padding: var(--bz-space-2) var(--bz-space-3); gap: var(--bz-space-2); }
+  .roleplay-stage .chat-messages-container { min-height: 200px; }
+  .roleplay-session-header { padding-bottom: var(--bz-space-2); }
+  .roleplay-session-header .bz-eyebrow { display: none; }
+  .roleplay-session-header .companion-header__portrait { width: 32px; height: 32px; }
+  .roleplay-session-header .companion-header > div { display: flex; align-items: baseline; column-gap: var(--bz-space-2); min-width: 0; }
+  .roleplay-session-header .companion-header h3 { flex: 0 1 auto; min-width: 0; font-size: var(--bz-size-h2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .roleplay-session-header .companion-header__scene { flex: 1 1 0; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .roleplay-activity-settings summary { padding: var(--bz-space-1) 0; }
+  .roleplay-stage :deep(.journey:not(.journey--setup)) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--bz-space-3); row-gap: var(--bz-space-1); padding: var(--bz-space-2) var(--bz-space-3); }
+  .roleplay-stage :deep(.journey:not(.journey--setup) .journey__header) { display: contents; }
+  .roleplay-stage :deep(.journey:not(.journey--setup) .journey__progress) { order: 1; margin: 0; }
+  .roleplay-stage :deep(.journey:not(.journey--setup) .journey__header > .bz-btn) { order: 2; margin-left: auto; min-height: 28px; padding-block: 0; }
+  .roleplay-stage :deep(.journey:not(.journey--setup) .journey__notice) { order: 3; flex: 1 1 100%; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chat-input { padding: var(--bz-space-2) var(--bz-space-3); gap: var(--bz-space-2); }
+  .chat-input .roleplay-create-menu summary { padding-block: var(--bz-space-1); }
+  .uploaded-image-preview img { max-width: 64px; max-height: 48px; }
+}
 </style>
