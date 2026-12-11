@@ -314,3 +314,29 @@ test("the register's flag and the brief's figures read at 4.5:1 or more on every
 // into another business's, without the owner.
 test("a contract profile that bills as another SIREN says what it does to the register, and is always asked", () =>
   runFixture("test/fixtures/company/register-siren-change.js", /Register SIREN change passed/));
+
+// Review 37, item 8. The number typed on a contract profile decides which register a team reads. A VAT number is
+// one of the three writings of a business's SIREN, and the one an invoice shows: read as no SIREN, it took the team
+// out of the register it shares. Its key is checked, because a mistyped digit would join another business's records.
+test("a registration number names its SIREN as a SIREN, a SIRET or a French VAT number whose key holds", async () => {
+  const { sirenOf, vatSiren, writtenAsVat } = await import("../src/shared/registration.js");
+  // The three writings of one business, as people type them.
+  for (const same of ["552100554", "552 100 554", "55210055400013", "552 100 554 00013", "FR96552100554", "fr96552100554", "FR 96 552 100 554", "FR96 552.100.554", "FR96-552-100-554", "FR\u00a096\u202f552100554"])
+    assert.equal(sirenOf(same), "552100554", same);
+  // Published numbers: a two-digit key, a key with a letter first, a key with a letter second.
+  assert.deepEqual(["FR40303265045", "FR23334175221", "FRK7399859412", "FR4Z123456782"].map(sirenOf), ["303265045", "334175221", "399859412", "123456782"]);
+  // A key that does not match names no business, whichever of the two was mistyped; I and O are never key characters.
+  for (const wrong of ["FR40552100554", "FR84323140391", "FR97552100554", "FR96552100555", "FRK7399859413", "FR4Z123456783", "FRIO334175221", "FR4O123456784", "FR4I123456784", "FRK0399859412"])
+    assert.deepEqual([sirenOf(wrong), vatSiren(wrong), writtenAsVat(wrong)], [null, null, true], wrong);
+  // Every two-digit key but the one that matches is refused, for any SIREN: a single mistyped key digit is always caught.
+  for (const siren of ["552100554", "732829320", "404833048", "000000001", "999999999"]) {
+    const holds = Array.from({ length: 100 }, (_, k) => String(k).padStart(2, "0")).filter((key) => sirenOf(`FR${key}${siren}`) === siren);
+    assert.deepEqual(holds, [String((12 + 3 * (Number(siren) % 97)) % 97).padStart(2, "0")], siren);
+  }
+  // What is no such number names none, as before: a VAT number without its country, another country's, too few digits.
+  for (const none of ["", null, undefined, "40303265045", "FR9655210055", "FR965521005541", "12345678", "1234567890", "Sud Services SAS"]) assert.equal(sirenOf(none), null, String(none));
+  // Words around a SIREN or a SIRET are still read through, as before.
+  assert.equal(sirenOf("SIREN 552 100 554"), "552100554");
+  assert.equal(sirenOf("RCS Fort-de-France 552100554"), "552100554");
+});
+

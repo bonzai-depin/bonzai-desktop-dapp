@@ -68,6 +68,62 @@ assert.equal(consequencesOf('upkeep', profile({ issuer: { name: 'Sud Services SA
 const alone = consequencesOf('north', profile({ id: db.prepare("SELECT id FROM company_billing_profiles WHERE company_id = 'north'").get().id, issuer: { name: 'Nord', registration: '404833048' } }));
 assert.ok(alone?.register, 'asked');
 
+// 6. Review 37, item 6. The card read the profile from the action's own record, which the save never reads: with no
+// id in the input the save makes a second profile beside the team's, so Achats bills as both SIRENs. It joins Atelier
+// Nord and leaves nobody. The card said it left Maintenance Sud and closed a question, when the team only joined.
+const beside = { ...profile({ issuer: { name: 'Nord Services SAS', registration: NORD } }), recordId: ours.id };
+assert.deepEqual(consequencesOf('buy', beside), { register: { from: null, to: NORD, joins: ['Atelier Nord'], leaves: [], closes: 0 } });
+assert.equal(billing.savedProfileId(beside.input), null, 'the save makes a new profile');
+assert.equal(billing.savedProfileId(moved.input), ours.id);
+// The same reading tells whether the save writes a record that holds a disputed value. The two teams' terms disagree
+// on their cadence: a save of Achats' profile is told so, and a save that makes a new profile holds no such value,
+// whatever record its action names.
+db.exec('SAVEPOINT disputed_term');
+try {
+  billing.saveContractProfile('buy', { id: ours.id, name: 'Conditions', cadence: 'monthly' });
+  billing.saveContractProfile('upkeep', { id: db.prepare("SELECT id FROM company_billing_profiles WHERE company_id = 'upkeep'").get().id, name: 'Conditions', cadence: 'semiannual' });
+  register.refresh();
+  assert.deepEqual(consequencesOf('buy', profile({ id: ours.id, cadence: 'monthly' })), { disputes: [{ subject: 'Conditions', fact: 'cadence' }] });
+  assert.equal(consequencesOf('buy', { ...profile({ cadence: 'monthly' }), recordId: ours.id }), null, 'a new profile holds no disputed value');
+} finally {
+  db.exec('ROLLBACK TO disputed_term');
+  db.exec('RELEASE disputed_term');
+  register.refresh();
+}
+
+// What the card says is what the save does. Each save is carried out as its engine does it (the input alone), the
+// registers are read before and after, and the save is taken back.
+const names = { buy: 'Achats', upkeep: 'Maintenance Sud', north: 'Atelier Nord' };
+const open = (id) => register.read(id).facts.filter((f) => f.status === 'disputed').map((f) => f.key);
+function done(companyId, action) {
+  db.exec('SAVEPOINT said_is_done');
+  try {
+    const before = register.read(companyId).members.map((m) => m.name), asked = open(companyId);
+    billing.saveContractProfile(companyId, JSON.parse(JSON.stringify(action.input)));
+    const after = register.read(companyId).members.map((m) => m.name), still = new Set(Object.keys(names).flatMap(open));
+    return { joins: after.filter((n) => !before.includes(n)).sort(), leaves: before.filter((n) => !after.includes(n)).sort(), closes: asked.filter((key) => !still.has(key)).length };
+  } finally {
+    db.exec('ROLLBACK TO said_is_done');
+    db.exec('RELEASE said_is_done');
+    // The register keeps what it last read: taken back, the records are read afresh.
+    register.refresh();
+  }
+}
+const cleared = profile({ id: ours.id, issuer: { name: 'Sud Services SAS' } });
+for (const [companyId, action] of [['buy', moved], ['buy', beside], ['buy', cleared], ['north', joined], ['upkeep', profile({ issuer: { name: 'Nord Services SAS', registration: NORD } })]]) {
+  const said = consequencesOf(companyId, action)?.register || { joins: [], leaves: [], closes: 0 };
+  assert.deepEqual({ joins: [...said.joins].sort(), leaves: [...said.leaves].sort(), closes: said.closes }, done(companyId, action), `${companyId}: ${JSON.stringify(action)}`);
+}
+
+// 7. Review 37, item 8. A French VAT number names the SIREN it carries when its key holds: "FR96552100554" is Sud
+// Services, as its SIREN and its SIRET are. It was read as no SIREN, which took the team out of its register.
+const asVat = (registration) => profile({ id: ours.id, issuer: { name: 'Sud Services SAS', registration } });
+for (const same of ['FR96552100554', 'fr 96 552 100 554', 'FR96 552.100.554']) assert.equal(consequencesOf('buy', asVat(same)), null, same);
+assert.deepEqual(consequencesOf('north', profile({ issuer: { name: 'Sud Services SAS', registration: 'FR 96 552 100 554' } })).register,
+  { from: null, to: SUD, joins: ['Achats', 'Maintenance Sud'], leaves: [], closes: 0 });
+// A key that does not match its SIREN names no business: one of the two was mistyped. The card says what that does.
+assert.deepEqual(consequencesOf('buy', asVat('FR40552100554')), { register: { from: SUD, to: null, joins: [], leaves: ['Maintenance Sud'], closes: 1 } });
+
 // The check reads the registers: it changes nothing until the owner allows the save.
 assert.deepEqual(register.disputedFor('buy').map((f) => `${f.subject} · ${f.fact}`), ['Froid Express · email']);
 console.log('Register SIREN change passed');

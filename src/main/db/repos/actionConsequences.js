@@ -13,6 +13,7 @@
  */
 import { get } from "../connection.js";
 import { disputedFor, registrationChange } from "./companyRegister.js";
+import { savedProfileId } from "./companyBilling.js";
 import { normalizeStatusPolicy, statusUpdateEvent } from "../../../shared/statusUpdates.js";
 import { CLIENT_MESSAGES } from "../../../shared/clientMessages.js";
 
@@ -37,7 +38,9 @@ export function registerOf(companyId, action = {}) {
   if (action?.type !== "billing.saveContractProfile") return null;
   const input = action.input && typeof action.input === "object" ? action.input : {};
   if (!Object.hasOwn(input, "issuer")) return null;
-  try { return registrationChange(companyId, { profileId: input.id || action.recordId || null, registration: input.issuer?.registration ?? null }); }
+  // The profile is the one the save writes (companyBilling.js savedProfileId): with no id in the input the save makes
+  // a new profile beside the team's own, so the team bills as both SIRENs and leaves no register (review 37).
+  try { return registrationChange(companyId, { profileId: savedProfileId(input), registration: input.issuer?.registration ?? null }); }
   catch (e) { if (e?.message === "Team not found.") return null; throw e; }
 }
 
@@ -45,7 +48,7 @@ export function registerOf(companyId, action = {}) {
 const REGISTER_RECORDS = {
   "purchasing.saveSupplier": { kinds: ["supplier", "supplier_agent"], id: (a) => a.recordId || a.input?.id },
   "billing.saveCustomer": { kinds: ["client", "client_agent"], id: (a) => a.input?.id || a.recordId },
-  "billing.saveContractProfile": { kinds: ["billing_profile"], id: (a) => a.input?.id || a.recordId },
+  "billing.saveContractProfile": { kinds: ["billing_profile"], id: (a) => savedProfileId(a.input) },
 };
 /**
  * The disputed facts of this team's register a value of which the record this action saves holds, `[{ subject, fact }]`,

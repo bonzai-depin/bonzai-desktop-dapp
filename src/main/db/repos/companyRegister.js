@@ -23,6 +23,7 @@ import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import { mayUseProviders } from "../../../shared/teamPrivacy.js";
 import { fold, norm, normBefore, within, PHONE_FACTS, carried, waitReason } from "../../../shared/registerGuard.js";
+import { sirenOf } from "../../../shared/registration.js";
 
 export { fold, norm };
 
@@ -42,11 +43,6 @@ const personValues = (json) => {
   return p && typeof p === "object" && p.name && p.active !== false ? { name: p.name, contact_name: p.contactName, email: p.email, phone: p.phone, address: p.address } : null;
 };
 
-/** The SIREN a registration number names: its first nine digits, when it is a SIREN or a SIRET. */
-const sirenOf = (registration) => {
-  const digits = String(registration ?? "").replace(/\D/g, "");
-  return /^\d{9}(?:\d{5})?$/.test(digits) ? digits.slice(0, 9) : null;
-};
 
 /**
  * Which register each team reads. Teams that bill as one business (the issuer SIREN of their billing terms) share

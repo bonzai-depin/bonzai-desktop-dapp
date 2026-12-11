@@ -182,14 +182,22 @@ export function saveCustomer(companyId, input = {}) {
   });
   return row;
 }
+/**
+ * Which contract profile a save writes: the one its input names by `id`, or none, and the save makes a new one. Nothing
+ * else names it: an action's own `recordId` never reaches this engine (operationalActions.js passes the input alone).
+ * The save and what its approval card says the save does (actionConsequences.js) both read it here, so the card never
+ * describes a change to a profile the save leaves as it is (review 37).
+ */
+export const savedProfileId = (input) => (input && typeof input === "object" && input.id ? input.id : null);
 export function saveContractProfile(companyId, input = {}) {
-  const old = input.id
-    ? record("company_billing_profiles", companyId, input.id)
+  const id = savedProfileId(input);
+  const old = id
+    ? record("company_billing_profiles", companyId, id)
     : null;
   if (input.serviceContractId)
     owned("gmao_service_contracts", companyId, input.serviceContractId);
   if (!input.name?.trim()) throw new Error("Nommez le profil de facturation.");
-  const data = { ...old, ...input, id: input.id || randomUUID() };
+  const data = { ...old, ...input, id: id || randomUUID() };
   if (data.validatedBy && !data.evidenceReference?.trim())
     throw new Error("Référence des conditions validées obligatoire.");
   if (
