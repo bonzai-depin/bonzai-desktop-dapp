@@ -6684,7 +6684,8 @@
     "À relire : ce texte n’a pas été vérifié contre le dossier.": "cmms_2d9eaaab0",
     "Une ligne du point du jour n’a pas pu être lue.": "cmms_bd892b780",
     "Mission": "team_workspace_19",
-    "Customers & sales": "team_workspace_20"
+    "Customers & sales": "team_workspace_20",
+    "{time} n’existe pas le {day} ; créneau réglé sur {kept}.": "cmms_slot_skipped_0"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10719,7 +10720,8 @@
     "cmms_2d9eaaab0": "Needs a read: this text was not checked against the records.",
     "cmms_bd892b780": "One line of the daily brief could not be read.",
     "team_workspace_19": "Mission",
-    "team_workspace_20": "Customers & sales"
+    "team_workspace_20": "Customers & sales",
+    "cmms_slot_skipped_0": "{time} does not exist on {day}; slot set to {kept}."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14754,6 +14756,7 @@
     "cmms_2d9eaaab0": "À relire : ce texte n’a pas été vérifié contre le dossier.",
     "cmms_bd892b780": "Une ligne du point du jour n’a pas pu être lue.",
     "team_workspace_19": "Mission",
-    "team_workspace_20": "Clients et ventes"
+    "team_workspace_20": "Clients et ventes",
+    "cmms_slot_skipped_0": "{time} n’existe pas le {day} ; créneau réglé sur {kept}."
   }
 }

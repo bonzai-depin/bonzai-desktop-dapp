@@ -87,9 +87,15 @@ export function dayWords(ms, locale, timeZone = "UTC", options = {}) {
 /** The instant a wall clock (a day count and the minutes into that day) names in a time zone. */
 function instantOf(day, minutes, timeZone) {
   const wanted = day * DAY_MS + minutes * 60000;
+  // How far the zone's clock is ahead of UTC at an instant.
+  const ahead = (ms) => { const c = clockIn(ms, timeZone); return utcOf(c.year, c.month, c.day, c.hour, c.minute) - ms; };
   // The zone's offset at that moment, read twice so a change of offset that day is met.
   let ms = wanted;
-  for (let i = 0; i < 2; i++) { const c = clockIn(ms, timeZone); ms -= utcOf(c.year, c.month, c.day, c.hour, c.minute) - wanted; }
+  for (let i = 0; i < 2; i++) ms = wanted - ahead(ms);
+  // A clock the zone skips (02:30 on the night its clocks go forward) names no instant: reading it this way gave
+  // 03:30 east of Greenwich and 01:30 west of it. It is read on the offset in force the day before, which keeps it
+  // as far past the change as it was written past the start of the missing hour: 03:30 everywhere (review 37).
+  if (ms + ahead(ms) !== wanted) ms = wanted - ahead(wanted - DAY_MS);
   return ms;
 }
 /** Noon of a calendar date in a time zone, as an instant: the day kept for a date the owner chose. NaN for no date. */
@@ -115,6 +121,21 @@ export function instantAt(clock, timeZone = "UTC") {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(typeof clock === "string" ? clock : "");
   const day = m ? dateDay(m[1]) : NaN, hour = Number(m?.[2]), minute = Number(m?.[3]);
   return Number.isFinite(day) && hour < 24 && minute < 60 ? instantOf(day, hour * 60 + minute, zoneOf(timeZone)) : NaN;
+}
+/**
+ * Review 37, item 12. A clock its zone never shows: 02:30 on the night the clocks go forward to 03:00. The slot is
+ * kept past the change (instantOf), and the owner who typed it is told, instead of finding another hour booked:
+ * what was asked and what is kept, each "YYYY-MM-DDTHH:MM", and the instant kept. null for a clock the zone shows.
+ */
+export function skippedClock(clock, timeZone = "UTC") {
+  const ms = instantAt(clock, timeZone), kept = clockAt(ms, timeZone), asked = String(clock).slice(0, 16);
+  return kept && kept !== asked ? { asked, kept, ms } : null;
+}
+/** A wall clock "YYYY-MM-DDTHH:MM" in the reader's words, as it is written: no zone moves it. "" for none. */
+export function clockWords(clock, locale, options = { hour: "2-digit", minute: "2-digit" }) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(typeof clock === "string" ? clock : "");
+  if (!m || !Number.isFinite(dateDay(`${m[1]}-${m[2]}-${m[3]}`)) || Number(m[4]) > 23 || Number(m[5]) > 59) return "";
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(new Date(utcOf(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]))));
 }
 /** The zone a slot is read in: the one sent with it, else this device's. */
 export const slotZone = (timeZone) => validZone(timeZone) || deviceZone() || "UTC";

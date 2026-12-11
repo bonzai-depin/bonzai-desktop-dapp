@@ -3,7 +3,7 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runFixture } from './helpers/company-fixture.mjs';
-import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, slotZone } from '../src/shared/proposalDay.js';
+import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, slotZone, skippedClock, clockWords } from '../src/shared/proposalDay.js';
 import { maintenanceProposalCard } from '../src/services/company/approvalCard.js';
 
 // Review 34, item 4. A visit is kept on its contract's clock and a follow-up on its team's calendar, wherever the
@@ -50,14 +50,65 @@ test('a time is named with its zone only when the device reads another', () => {
   assert.ok(card.effect.includes(card.args.at(-1).value));
 });
 
+// Review 37, item 12. On the night a zone's clocks go forward, an hour of its clock does not exist: 02:30 in Paris on
+// the last Sunday of March. A visit typed at that time was booked at 03:30 with nothing said, and at 01:30, an hour
+// before the time meant, for a contract west of Greenwich. It is kept as far past the change as it was typed past the
+// start of the missing hour, in every zone, and what was typed and what is kept are both given, to be said.
+test('a time its zone\'s clock skips is kept past the change, the same east and west of Greenwich, and is told', () => {
+  const GAPS = [
+    ['Europe/Paris', '2027-03-28T02:30', '2027-03-28T03:30', Date.UTC(2027, 2, 28, 1, 30)],
+    ['America/New_York', '2027-03-14T02:30', '2027-03-14T03:30', Date.UTC(2027, 2, 14, 7, 30)],
+    ['America/Los_Angeles', '2027-03-14T02:00', '2027-03-14T03:00', Date.UTC(2027, 2, 14, 10, 0)],
+    ['Pacific/Auckland', '2027-09-26T02:45', '2027-09-26T03:45', Date.UTC(2027, 8, 25, 14, 45)],
+    // A zone whose clocks go forward by half an hour.
+    ['Australia/Lord_Howe', '2027-10-03T02:15', '2027-10-03T02:45', Date.UTC(2027, 9, 2, 15, 45)],
+  ];
+  for (const [zone, asked, kept, ms] of GAPS) {
+    assert.equal(instantAt(asked, zone), ms, `${zone}: ${asked} is kept at ${kept}`);
+    assert.equal(clockAt(ms, zone), kept, zone);
+    assert.deepEqual(skippedClock(asked, zone), { asked, kept, ms }, zone);
+    assert.deepEqual(skippedClock(`${asked}:00`, zone), { asked, kept, ms }, 'a field that gives seconds');
+    // The hour kept exists, and so do the minute before the missing hour and the hour after it.
+    assert.equal(skippedClock(kept, zone), null);
+    assert.equal(instantAt(kept, zone), ms, 'the hour kept is that hour, typed');
+    assert.equal(skippedClock(`${asked.slice(0, 11)}01:59`, zone), null);
+  }
+  // A clock that exists is not told as moved: any hour where no clock changes, the hour a zone shows twice in
+  // autumn, and what is no time at all.
+  for (const [zone, clock] of [['America/Martinique', '2027-03-28T02:30'], ['UTC', '2027-03-28T02:30'], ['Europe/Paris', '2027-03-27T02:30'], ['Europe/Paris', '2027-03-29T02:30'], ['Europe/Paris', '2027-10-31T02:30'], ['America/New_York', '2027-11-07T01:30']])
+    assert.equal(skippedClock(clock, zone), null, `${zone} ${clock}`);
+  for (const none of ['', '2027-03-28', '2027-02-30T02:30', null, undefined, 9]) assert.equal(skippedClock(none, 'Europe/Paris'), null, String(none));
+  // Every quarter hour of a year, as typed: it is the clock kept, or it is told with the clock kept, which is later
+  // the same day by the length of the change. Only the nights the clocks go forward have any.
+  const two = (n) => String(n).padStart(2, '0');
+  for (const [zone, count, minutes] of [['Europe/Paris', 4, 60], ['America/New_York', 4, 60], ['Pacific/Auckland', 4, 60], ['Australia/Lord_Howe', 2, 30], ['America/Martinique', 0, 0], ['UTC', 0, 0]]) {
+    const told = [];
+    for (let day = Date.UTC(2027, 0, 1); day < Date.UTC(2028, 0, 1); day += 86400000) for (let q = 0; q < 96; q++) {
+      const clock = `${new Date(day).toISOString().slice(0, 10)}T${two(Math.floor(q / 4))}:${two((q % 4) * 15)}`, skipped = skippedClock(clock, zone);
+      if (!skipped) { assert.equal(clockAt(instantAt(clock, zone), zone), clock, `${zone} ${clock}`); continue; }
+      told.push(skipped);
+      assert.equal(skipped.kept.slice(0, 10), clock.slice(0, 10), `${zone} ${clock}: the same day`);
+      assert.equal(Date.parse(`${skipped.kept}Z`) - Date.parse(`${clock}Z`), minutes * 60000, `${zone} ${clock}: kept ${skipped.kept}`);
+      assert.equal(clockAt(skipped.ms, zone), skipped.kept);
+    }
+    assert.equal(told.length, count, `${zone}: ${told.map((t) => t.asked).join(', ')}`);
+  }
+  // Said as written, in the reader's words, whatever zone the device is in: no zone moves a clock that is only read.
+  assert.equal(clockWords('2027-03-28T02:30', 'fr'), '02:30');
+  assert.equal(clockWords('2027-03-28T03:30', 'en-GB'), '03:30');
+  assert.equal(clockWords('2027-03-28T02:30', 'fr', { weekday: 'long', day: 'numeric', month: 'long' }), 'dimanche 28 mars');
+  assert.equal(clockWords('2027-03-28T02:30', 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), 'Sunday 28 March');
+  for (const none of ['', '2027-03-28', '2027-02-30T02:30', '2027-03-28T24:00', '2027-03-28T09:60', null, 9]) assert.equal(clockWords(none, 'fr'), '', String(none));
+});
+
 test('the same holds on a device in Auckland and in St. John\'s', { skip: !!process.env.BONZAI_ZONE_CHILD }, () => {
   // A run started from inside the test runner inherits its context and reports nothing, pass or fail: the child
-  // gets none, and must say it ran the two tests above.
+  // gets none, and must say it ran the three tests above.
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   for (const TZ of DEVICES) {
     const run = spawnSync(process.execPath, ['--test', fileURLToPath(import.meta.url)], { env: { ...env, TZ, BONZAI_ZONE_CHILD: '1' }, encoding: 'utf8' });
     assert.equal(run.status, 0, `${TZ}\n${run.stdout}\n${run.stderr}`);
-    assert.match(run.stdout, /pass 2\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
+    assert.match(run.stdout, /pass 3\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
   }
 });
 

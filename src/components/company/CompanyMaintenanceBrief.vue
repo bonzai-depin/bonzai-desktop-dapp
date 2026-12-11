@@ -6,7 +6,7 @@ import { vCount } from "../../services/company/countUp.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { readableBrief, unreadLine } from "../../shared/briefShape.js";
-import { clockAt, instantAt, slotWords, slotZone, zoneNote } from "../../shared/proposalDay.js";
+import { clockAt, clockWords, instantAt, skippedClock, slotWords, slotZone, zoneNote } from "../../shared/proposalDay.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import { estimateText } from "../../shared/fieldReport.js";
 import * as gmao from "../../services/company/gmao.js";
@@ -340,6 +340,21 @@ const localInput = (r) => clockAt(r.scheduledAt, slotZone(r.timeZone));
 const typedSlot = (r) => instantAt(slots.value[r.id], slotZone(r.timeZone));
 const slotLabel = (r) => (zoneNote(r.timeZone) ? `${ui("Créneau proposé")} (${zoneNote(r.timeZone)})` : ui("Créneau proposé"));
 const drafts = ref({}), slots = ref({}), readOk = ref({});
+// A time the contract's clock skips, the night it goes forward, is kept past the change: the field shows the hour
+// kept as soon as the missing one is typed, and the line under it says so (review 37), where 03:30 was booked for a
+// visit typed at 02:30 with nothing said. Typing any time that exists takes the line away.
+const moved = ref({});
+function typeSlot(r, value) {
+  const skipped = skippedClock(value, slotZone(r.timeZone));
+  slots.value[r.id] = skipped ? skipped.kept : value;
+  moved.value = { ...moved.value, [r.id]: skipped };
+}
+function movedSlot(r) {
+  const m = moved.value[r.id];
+  if (!m) return "";
+  const locale = i18n.state.locale;
+  return ui("{time} n’existe pas le {day} ; créneau réglé sur {kept}.", { time: clockWords(m.asked, locale), day: clockWords(m.asked, locale, { weekday: "long", day: "numeric", month: "long" }), kept: clockWords(m.kept, locale) });
+}
 const typed = (r) => drafts.value[r.id] != null && drafts.value[r.id].trim() !== r.draft;
 // What a prepared text cites that its record does not hold. A text that comes with no such list was not checked at all,
 // and says so (review 37): reading a list that is not there threw, and froze the line.
@@ -833,7 +848,10 @@ async function decide(l, decision, reason) {
                     <!-- The owner's own text is never thrown away on one click: the base text replaces it in a second step. -->
                     <SecondStep v-if="armed === 'base:' + r.id && typed(r)" :busy="busy" :label="ui('Remplacer votre texte par le texte de base')" :note="ui('Ce que vous avez tapé sera perdu.')" @confirm="armed = ''; baseText(r)" @cancel="armed = ''" />
                   </template>
-                  <label v-else class="brief-field">{{ slotLabel(r) }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r)" @input="slots[r.id] = $event.target.value" /></label>
+                  <template v-else>
+                    <label class="brief-field">{{ slotLabel(r) }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r)" @input="typeSlot(r, $event.target.value)" /></label>
+                    <p v-if="movedSlot(r)" class="brief-warn" role="status"><span class="material-symbols-outlined" aria-hidden="true">schedule</span>{{ movedSlot(r) }}</p>
+                  </template>
                 </ApprovalCard>
               </div>
               <div v-else-if="r.type === 'action'" class="brief-action">

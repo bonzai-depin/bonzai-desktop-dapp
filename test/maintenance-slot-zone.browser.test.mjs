@@ -8,13 +8,13 @@ import './helpers/local-host.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { clockAt, instantAt } from '../src/shared/proposalDay.js';
+import { clockAt, instantAt, dateIn, skippedClock, clockWords } from '../src/shared/proposalDay.js';
 const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
 const DAY = 86400000, ZONE = 'America/Martinique';
 // 09:00 in Fort-de-France (UTC−4, no summer time), four days from now.
 const SLOT = Math.floor(Date.now() / DAY) * DAY + 4 * DAY + 13 * 3600000;
 
-async function open(browser, timezoneId, { theme = 'dark', width = 1440 } = {}) {
+async function open(browser, timezoneId, { theme = 'dark', width = 1440, zone = ZONE, at = SLOT } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 1000 }, timezoneId, locale: 'fr-FR' });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -36,7 +36,7 @@ async function open(browser, timezoneId, { theme = 'dark', width = 1440 } = {}) 
     }, { get: (target, name) => target[name] ?? (async () => ({})) });
     window.electronAPI = { db: { gmao: api } };
     createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO', 'Dispatcher'] }) }).use(createI18nPlugin()).mount('#app');
-  }, { at: SLOT, zone: ZONE });
+  }, { at, zone });
   const head = page.locator('.brief-section--decide .brief-line__head').first();
   await head.waitFor();
   if (await head.getAttribute('aria-expanded') !== 'true') await head.click();
@@ -93,6 +93,67 @@ test("an owner on the contract's own clock reads the hour with no zone beside it
         await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width} ${device}: no horizontal scroll`);
         if (shots) await page.locator('.brief-line').first().screenshot({ path: `${shots}/maintenance-slot-zone-${device === ZONE ? 'home' : 'away'}-${theme}-${width}.png` });
+        assert.deepEqual(errors, []);
+        await context.close();
+      }
+    }
+  } finally { await browser.close(); }
+});
+
+// Review 37, item 12. On the night Paris's clocks go forward, 02:30 does not exist. A visit typed at that time was
+// booked at 03:30 with nothing said: the owner found another hour than the one they typed. The field now shows the
+// hour kept as soon as the missing one is typed, the line under it says which hour does not exist that day and what
+// the visit is set to, the card states that hour, and that hour is what is booked.
+test("a time the contract's clock skips is set to the hour kept, and the owner is told so", { skip: !url, timeout: 180000 }, async () => {
+  const PARIS = 'Europe/Paris';
+  // The next night Paris's clocks go forward, within the year a visit can be set in.
+  let gap = null;
+  for (let d = 1; d <= 366 && !gap; d++) gap = skippedClock(`${dateIn(Date.now() + d * DAY, PARIS)}T02:30`, PARIS);
+  assert.ok(gap && gap.kept.endsWith('T03:30'), 'Paris skips 02:30 one night a year');
+  const at = instantAt(`${dateIn(Date.now() + 4 * DAY, PARIS)}T09:00`, PARIS);
+  const said = `02:30 n’existe pas le ${clockWords(gap.asked, 'fr', { weekday: 'long', day: 'numeric', month: 'long' })} ; créneau réglé sur 03:30.`;
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    // Away from the contract, then on its own clock: the hour that does not exist is the contract's, not the device's.
+    for (const device of [ZONE, PARIS, 'Pacific/Auckland']) {
+      const { page, errors, context } = await open(browser, device, { zone: PARIS, at });
+      const card = page.locator('.approval-card'), field = card.locator('input[type=datetime-local]'), note = card.getByRole('status');
+      assert.equal(await field.inputValue(), clockAt(at, PARIS));
+      assert.equal(await note.count(), 0, 'nothing is said of a time that exists');
+      await field.fill(gap.asked);
+      await note.waitFor();
+      assert.equal((await note.innerText()).replace(/^\S+\n/, '').trim(), said, device);
+      assert.equal(await field.inputValue(), gap.kept, 'the field shows the hour kept');
+      await card.getByText(/ 03:30/).first().waitFor();
+      assert.equal(await card.getByText(/ 02:30/).count(), 0, 'the card names no hour that does not exist');
+      // The hour before the change and the hour kept, typed, are those hours: nothing is said of them.
+      for (const clock of [`${gap.asked.slice(0, 11)}01:45`, gap.kept, `${gap.asked.slice(0, 11)}10:00`]) {
+        // Typed once more while the field shows the hour kept, the missing hour is set to it again.
+        await field.fill(gap.asked); await note.waitFor();
+        assert.equal(await field.inputValue(), gap.kept);
+        await field.fill(clock);
+        await note.waitFor({ state: 'detached' });
+        assert.equal(await field.inputValue(), clock);
+      }
+      // Typed again and allowed: the visit booked is the hour said.
+      await field.fill(gap.asked); await note.waitFor();
+      await card.getByRole('button', { name: 'Autoriser une fois', exact: true }).click();
+      await page.waitForFunction(() => window.__calls.length === 1);
+      assert.equal(await page.evaluate(() => window.__calls[0][1].scheduledAt), gap.ms, `${device}: 03:30 in Paris is booked`);
+      await page.getByText(/Créneau retenu : .* 03:30/).waitFor();
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        const { page, errors, context } = await open(browser, ZONE, { theme, width, zone: PARIS, at });
+        const card = page.locator('.approval-card');
+        await card.locator('input[type=datetime-local]').fill(gap.asked);
+        await card.getByRole('status').waitFor();
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+        await page.locator('.brief-line').first().screenshot({ path: `${shots}/maintenance-slot-skipped-${theme}-${width}.png` });
         assert.deepEqual(errors, []);
         await context.close();
       }
