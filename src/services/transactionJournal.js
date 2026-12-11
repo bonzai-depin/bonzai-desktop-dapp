@@ -22,7 +22,11 @@ export function listTransactions(chainId, wallet) {
     )
     .sort((a, b) => b.createdAt - a.createdAt);
 }
-/** `meta` says what the transaction was for (a slot purchase and its agent, say), kept with it from the first record. */
+// The function a transaction called: the first four bytes of its calldata, or none for a plain transfer.
+const selectorOf = (data) =>
+  typeof data === "string" && /^0x[\da-f]{8}/i.test(data) ? data.slice(0, 10).toLowerCase() : undefined;
+/** `meta` says what the transaction was for (a slot purchase and its agent, say), kept with it from the first record.
+ * The function it called (`selector`) is kept too, so a row journaled without a purpose can still be told apart. */
 export function recordTransaction(tx, status, receipt, meta = {}) {
   if (!/^0x[\da-f]{64}$/i.test(tx?.hash || "")) return;
   const chainId = String(tx.chainId || ""),
@@ -30,9 +34,11 @@ export function recordTransaction(tx, status, receipt, meta = {}) {
   const prior = listTransactions().find(
     (r) => r.chainId === chainId && r.originalHash === originalHash,
   );
+  const selector = selectorOf(tx.data) || meta.selector || prior?.selector;
   const row = {
     ...prior,
     ...meta,
+    ...(selector ? { selector } : {}),
     chainId,
     originalHash,
     hash: receipt?.hash || tx.hash,
@@ -64,18 +70,20 @@ export async function refreshTransaction(row, provider) {
   return receipt;
 }
 
-/** Financial retries must not turn an RPC timeout into a second purchase. */
+/** Financial retries must not turn an RPC timeout into a second purchase. `isPayment` says which pending rows to those
+ * destinations are payments (by default, all): a transaction the journal knows is not one does not hold the next. */
 export async function assertNoPendingPayment(
   chainId,
   wallet,
   provider,
   destinations,
+  isPayment = () => true,
 ) {
   const targets = new Set(
     destinations.filter(Boolean).map((a) => a.toLowerCase()),
   );
   for (const row of listTransactions(chainId, wallet).filter(
-    (r) => r.status === "pending" && targets.has(r.to?.toLowerCase()),
+    (r) => r.status === "pending" && targets.has(r.to?.toLowerCase()) && isPayment(r),
   )) {
     const receipt = await refreshTransaction(row, provider);
     if (!receipt)

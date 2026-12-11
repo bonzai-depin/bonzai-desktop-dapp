@@ -1,4 +1,8 @@
 import { confirmedReceipt } from './transactionReceipt.js';
+// What each transaction to the slot collection is for, journaled with it: an agent's identity publish and its token
+// issuance are not slot purchases (agentSlotMint.js), though they go to the same contract.
+export const IDENTITY_PUBLISH = 'agentIdentity';
+export const TOKEN_ISSUANCE = 'agentToken';
 import {getLiquidityVault,transactLiquidityFees} from './liquidityVault.service.js';
 import {mintLicenseStatus} from './mintValidation.js';
 // Social-token reads and minted-agent-only reserve issuance.
@@ -161,7 +165,7 @@ async function personalizeAgent(companion) {
   if (!uri || !image) throw new Error('Public metadata upload did not return a URI.');
   await assertLaunchWallet(web3Service, config.chainId, expectedWallet);
   const tx = await contract.personalize(id, uri, name, symbol, image, wallet.address);
-  const receipt = await confirmedReceipt(tx);
+  const receipt = await confirmedReceipt(tx, { purpose: IDENTITY_PUBLISH, agentId: companion.id });
   if (Number(receipt.status) !== 1) throw new Error('Agent personalization reverted.');
   return { agentWallet: wallet.address, tokenSymbol: symbol, metadataURI: uri, isBare: false, needsSetup: false };
 }
@@ -214,7 +218,7 @@ async function launchToken(companion, options = {}) {
     submitted = { txHash: tx.hash, tokenLaunchTx: tx.hash, tokenLaunchStatus: 'pending' };
     Object.assign(companion, { tokenLaunchTx: tx.hash, tokenLaunchStatus: 'pending' });
     if (options.onSubmitted) await options.onSubmitted(submitted);
-    const receipt = await confirmedReceipt(tx);
+    const receipt = await confirmedReceipt(tx, { purpose: TOKEN_ISSUANCE, agentId: companion.id });
     return await issuanceResult(companion, receipt);
   } catch (error) {
     state.error = error.message;

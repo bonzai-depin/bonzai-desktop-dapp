@@ -10,10 +10,20 @@ import { listTransactions, recordTransaction, refreshTransaction, assertNoPendin
 export const SLOT_PURCHASE = 'agentSlot';
 const economyChain = () => String(CONFIG.networks[ECONOMY_NETWORK_KEY].chainId);
 const slotCollection = () => String(CONFIG.smartAgentIssuance?.contractAddress || '').toLowerCase();
-// A purchase journaled before purposes were kept has none: a payment to the slot collection is taken for one, so it is
-// shown, checked and settled like the others. Before, it blocked the next purchase and nothing showed why.
-const isSlotPurchase = row => row.purpose === SLOT_PURCHASE || (!row.purpose && !!slotCollection() && row.to?.toLowerCase() === slotCollection());
-const slotPurchases = () => listTransactions(economyChain()).filter(isSlotPurchase);
+const MINT_SLOTS = new ethers.Interface(BonzaiSmartAgentsABI).getFunction('mintSlots').selector.toLowerCase();
+/**
+ * What a journaled transaction was, for the slot purchases: 'slot', 'other', or 'unknown'. Its purpose says it; a row
+ * journaled before purposes were kept has none, and the slot collection also receives an agent's identity and token
+ * issuance, so it is a purchase only if it called mintSlots. Without the function it called, it is unknown: shown and
+ * checked, and never said to have minted a slot.
+ */
+export function slotKind(row) {
+  if (row?.purpose) return row.purpose === SLOT_PURCHASE ? 'slot' : 'other';
+  if (!slotCollection() || row?.to?.toLowerCase() !== slotCollection()) return 'other';
+  if (row.selector) return row.selector.toLowerCase() === MINT_SLOTS ? 'slot' : 'other';
+  return 'unknown';
+}
+const slotPurchases = () => listTransactions(economyChain()).filter(row => slotKind(row) !== 'other');
 // A purchase is the account's that sent it: another account's neither shows nor blocks, as the wallet's own guard
 // (assertNoPendingPayment) blocks only the account that sent it. Checking settles every account's.
 const sentBy = wallet => ethers.isAddress(wallet || '') ? slotPurchases().filter(row => row.from?.toLowerCase() === wallet.toLowerCase()) : [];
@@ -31,10 +41,15 @@ let checking = null;
  * A receipt that cannot be read leaves its purchase pending, with the reason, and the others are still checked. */
 export function checkSlotPurchases() {
   checking ||= (async () => {
-    const pending = slotPurchases().filter(row => row.status === 'pending');
-    if (!pending.length) return;
+    if (!slotPurchases().some(row => row.status === 'pending' || slotKind(row) === 'unknown')) return;
     const provider = await web3Service.getProvider(ECONOMY_NETWORK_KEY);
-    for (const row of pending) {
+    // A row with no purpose and no function: the network still has its calldata, which says whether it bought a slot.
+    for (const row of slotPurchases().filter(row => slotKind(row) === 'unknown')) {
+      let data;
+      try { data = (await provider.getTransaction(row.hash))?.data; } catch { data = undefined; }
+      if (typeof data === 'string' && data.length >= 10) recordTransaction(row, row.status, undefined, { selector: data.slice(0, 10).toLowerCase() });
+    }
+    for (const row of slotPurchases().filter(row => row.status === 'pending')) {
       try { await settleSlotPurchase(row, provider); unread.delete(row.originalHash); }
       catch (error) { unread.set(row.originalHash, String(error?.message || error)); }
     }
@@ -94,7 +109,8 @@ async function submitSlotPurchase(reviewed, agentId) {
   if (current.reason) throw new Error(current.reason);
   if (['address', 'price', 'reserve', 'start', 'end'].some(key => String(current[key]) !== String(reviewed[key]))) throw new Error('Slot sale terms changed. Review them again.');
   // One awaiting confirmation may yet go through: another now could buy a slot twice.
-  await assertNoPendingPayment(economyChain(), wallet, await web3Service.getProvider(ECONOMY_NETWORK_KEY), [current.address]);
+  // An identity or token issuance the journal knows of is not a payment: it does not hold this one.
+  await assertNoPendingPayment(economyChain(), wallet, await web3Service.getProvider(ECONOMY_NETWORK_KEY), [current.address], row => slotKind(row) !== 'other');
   const activeSigner = await (await web3Service.getBrowserProvider()).getSigner();
   if ((await activeSigner.getAddress()).toLowerCase() !== wallet.toLowerCase()) throw new Error('Wallet changed. Review the slot purchase again.');
   const contract = new ethers.Contract(current.address, BonzaiSmartAgentsABI, activeSigner);

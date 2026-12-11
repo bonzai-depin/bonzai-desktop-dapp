@@ -45,7 +45,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { web3Service } from '../services/web3.service.js';
 import { CONFIG, ECONOMY_NETWORK_KEY } from '../config/web3.config.js';
-import { readSlotSale, mintAgentSlot, slotPurchaseFor, pendingSlotPurchase, checkSlotPurchases, slotPurchase, slotCheckFailure } from '../services/agentSlotMint.js';
+import { readSlotSale, mintAgentSlot, slotPurchaseFor, pendingSlotPurchase, checkSlotPurchases, slotPurchase, slotCheckFailure, slotKind } from '../services/agentSlotMint.js';
 import { companionTokenService } from '../services/companionToken.service.js';
 import { i18n } from '../i18n/index.js';
 import { screenError, failureText, failureDetail } from './skills/serviceError.js';
@@ -65,7 +65,9 @@ const purchase=computed(()=>{
 });
 const purchasePending=computed(()=>purchase.value?.status==='pending');
 const PURCHASE_STATUS={pending:'agentScreen.launchTxPending',confirmed:'agentScreen.launchTxDone',reverted:'agentScreen.launchReverted',replaced:'agentScreen.launchTxReplaced',cancelled:'agentScreen.launchTxCancelled'};
-const purchaseStatus=computed(()=>PURCHASE_STATUS[purchase.value?.status]||PURCHASE_STATUS.pending);
+// A transaction to the slot collection that this device journaled without saying what it was for, and whose calldata a
+// check could not read: it is said as unknown, never as a slot minted.
+const purchaseStatus=computed(()=>slotKind(purchase.value)==='unknown'?(purchasePending.value?'agentScreen.launchTxUnknownPending':'agentScreen.launchTxUnknown'):PURCHASE_STATUS[purchase.value?.status]||PURCHASE_STATUS.pending);
 const busy=ref(false),error=ref(''),errorDetail=ref(null),slots=ref([]),slotId=ref(''),searched=ref(false);
 const explorer=CONFIG.networks[ECONOMY_NETWORK_KEY].explorer;
 // Why each control is off, in the reader's language, or '' while it is on: the first reason that holds.

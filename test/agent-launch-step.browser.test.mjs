@@ -185,13 +185,15 @@ async function mountWithChain(page, rows, account) {
     window.slotMint = await import(mintUrl);
     CONFIG.smartAgentIssuance.contractAddress = COLLECTION;
     const iface = new ethers.Interface(BonzaiSmartAgentsABI), hash = (n) => '0x' + n.toString(16).padStart(64, '0');
-    window.chain = { receipts: {}, unreadable: [], sent: 0 };
+    // calls: what the network says each transaction called (its calldata), by hash; none for one it does not give.
+    window.chain = { receipts: {}, unreadable: [], sent: 0, calls: {}, encode: (name, args) => iface.encodeFunctionData(name, args) };
     // By default the wallet submits (the first as hash 20), and the receipt cannot be read yet: the purchase is pending.
     window.chain.wallet = (tx) => { const id = hash(19 + window.chain.sent); window.chain.unreadable.push(id); return { ...tx, hash: id, from: web3Service.state.walletAddress, nonce: 19 + window.chain.sent, chainId: BigInt(chainId) }; };
     const provider = {
       send: async (method) => { if (method === 'eth_chainId') return '0x' + Number(chainId).toString(16); throw new Error(method); },
       getTransactionReceipt: async (id) => { if (window.chain.unreadable.includes(id)) throw new Error('RPC timeout'); return window.chain.receipts[id] ?? null; },
       getTransactionCount: async () => 0,
+      getTransaction: async (id) => (window.chain.calls[id] ? { hash: id, data: window.chain.calls[id] } : null),
       getBlock: async () => ({ timestamp: 150 }),
       resolveName: async (name) => name,
       call: async ({ data }) => {
@@ -213,17 +215,19 @@ const slotRow = (n, from, extra = {}) => ({ originalHash: hash(n), hash: hash(n)
 const pendingLine = (page, n) => page.getByRole('status').filter({ hasText: 'Confirmation pending' }).filter({ has: page.locator(`a[href$="/tx/${hash(n)}"]`) });
 
 // Journaled before purposes were kept (review 35): the wallet's guard blocked the next purchase on it, and Confirm did
-// nothing, with no line and no alert. It is a slot purchase: it shows, a check settles it, and the next one goes on.
-test('a slot purchase journaled without its purpose shows as pending, settles when checked, and the next purchase reaches the wallet', { skip: !url, timeout: 60000 }, async () => {
+// nothing, with no line and no alert. Such a row has no purpose and no function: it shows, as what it was for is
+// unknown, and a check reads its calldata from the network. A purchase (mintSlots) settles and the next one goes on.
+const unknownPending = 'A transaction to the slot collection is awaiting confirmation; this device did not keep what it was for. Check your wallet before a purchase.';
+test('a slot purchase journaled without its purpose shows as unknown, settles as a purchase once its calldata is read, and the next purchase reaches the wallet', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await mountWithChain(page, [slotRow(1, A)], A);
     const review = button(page, 'Review a new slot');
-    await pendingLine(page, 1).waitFor();
+    await page.getByRole('status').filter({ hasText: unknownPending }).filter({ has: page.locator(`a[href$="/tx/${hash(1)}"]`) }).waitFor();
     assert.ok(await review.isDisabled(), 'it blocks the next purchase, and says which');
-    await page.evaluate((h) => { window.chain.receipts[h] = { hash: h, status: 1 }; }, hash(1));
+    await page.evaluate((h) => { window.chain.receipts[h] = { hash: h, status: 1 }; window.chain.calls[h] = window.chain.encode('mintSlots', [1]); }, hash(1));
     await button(page, 'Check confirmation').click();
     await page.getByRole('status').filter({ hasText: 'Slot minted. Find your slots to attach it.' }).waitFor();
     assert.ok(!(await page.getByRole('combobox', { name: 'Agent slot' }).isDisabled()), 'the minted slot is found');
@@ -232,6 +236,34 @@ test('a slot purchase journaled without its purpose shows as pending, settles wh
     await pendingLine(page, 20).waitFor();
     assert.equal(await page.evaluate(() => window.chain.sent), 1, 'the next purchase reached the wallet');
     assert.equal(await page.getByRole('alert').count(), 0, 'awaiting confirmation is not a failure');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Review 36: agent B's step showed agent A's identity publish, journaled without a purpose, as a pending purchase and
+// then as "Slot minted". Read from the network, an identity publish is not a purchase and leaves the step; one whose
+// calldata the network does not give settles as unknown, never as a slot minted.
+test('an identity publish journaled without its purpose is never said to have minted a slot', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await mountWithChain(page, [slotRow(1, A)], A);
+    const line = (n) => page.getByRole('status').filter({ has: page.locator(`a[href$="/tx/${hash(n)}"]`) });
+    await line(1).filter({ hasText: unknownPending }).waitFor();
+    await page.evaluate(({ h, wallet }) => { window.chain.receipts[h] = { hash: h, status: 1 }; window.chain.calls[h] = window.chain.encode('personalize', [1, 'ipfs://agent', 'Rose', 'ROSE', 'ipfs://rose.png', wallet]); }, { h: hash(1), wallet: A });
+    await button(page, 'Check confirmation').click();
+    await line(1).waitFor({ state: 'detached' });
+    assert.equal(await page.getByRole('status').filter({ hasText: 'Slot minted. Find your slots to attach it.' }).count(), 0);
+    assert.ok(!(await button(page, 'Review a new slot').isDisabled()), 'it does not hold a purchase');
+
+    // One the network gives no calldata for: confirmed, and still unknown.
+    await page.evaluate(({ KEY, row }) => { const rows = JSON.parse(localStorage.getItem(KEY)); rows.push({ ...row, chainId: rows[0].chainId }); localStorage.setItem(KEY, JSON.stringify(rows)); window.dispatchEvent(new Event('bonzai:protocol-transactions')); }, { KEY, row: slotRow(2, A) });
+    await line(2).filter({ hasText: unknownPending }).waitFor();
+    await page.evaluate((h) => { window.chain.receipts[h] = { hash: h, status: 1 }; }, hash(2));
+    await button(page, 'Check confirmation').click();
+    await line(2).filter({ hasText: 'This device did not keep what this transaction to the slot collection was for. Find your slots to see whether it bought one.' }).waitFor();
+    assert.equal(await page.getByRole('status').filter({ hasText: 'Slot minted. Find your slots to attach it.' }).count(), 0, 'never said to have minted a slot');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
@@ -256,7 +288,7 @@ test('only the connected account\'s slot purchase shows and blocks; a blocked pu
     await page.getByRole('status').first().waitFor({ state: 'detached' });
     // Journaled where this step could not see it: Confirm is stopped by it, and the step shows it.
     await review.click();
-    await page.evaluate(({ KEY, row }) => localStorage.setItem(KEY, JSON.stringify([{ ...row, chainId: JSON.parse(localStorage.getItem(KEY))[0].chainId }, ...JSON.parse(localStorage.getItem(KEY))])), { KEY, row: slotRow(3, B) });
+    await page.evaluate(({ KEY, row }) => localStorage.setItem(KEY, JSON.stringify([{ ...row, chainId: JSON.parse(localStorage.getItem(KEY))[0].chainId }, ...JSON.parse(localStorage.getItem(KEY))])), { KEY, row: slotRow(3, B, { purpose: 'agentSlot' }) });
     await confirm.click();
     await pendingLine(page, 3).waitFor();
     assert.equal(await page.evaluate(() => window.chain.sent), 0, 'nothing reached the wallet');

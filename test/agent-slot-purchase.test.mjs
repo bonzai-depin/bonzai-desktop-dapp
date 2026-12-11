@@ -15,7 +15,7 @@ const chainId = CONFIG.networks[ECONOMY_NETWORK_KEY].chainId;
 const wallet = '0x' + '1'.repeat(40), collection = '0x' + '2'.repeat(40);
 const hash = n => '0x' + n.toString(16).padStart(64, '0');
 const iface = new ethers.Interface(BonzaiSmartAgentsABI);
-const sent = [], receipts = new Map(), receiptReads = new Map();
+const sent = [], receipts = new Map(), receiptReads = new Map(), transactions = new Map();
 let receiptFails = false, accountNonce = 0;
 const provider = {
   getBlock: async () => ({ timestamp: 150 }),
@@ -32,6 +32,8 @@ const provider = {
     return typeof receipt === 'function' ? receipt() : receipt ?? null;
   },
   getTransactionCount: async () => accountNonce,
+  // What the network says a transaction called, by hash (its calldata).
+  getTransaction: async id => transactions.get(id) ?? null,
 };
 // The wallet submits: the transaction has a hash and a nonce before anything is confirmed.
 const signer = { provider, getAddress: async () => wallet, sendTransaction: async tx => { sent.push(tx); return { ...tx, hash: hash(sent.length), from: wallet, nonce: sent.length + 4, chainId: BigInt(chainId) }; } };
@@ -39,7 +41,7 @@ globalThis.__slotWeb3 = { state: { walletAddress: wallet }, getProvider: async (
 const url = new URL('../src/services/agentSlotMint.js', import.meta.url);
 let source = (await readFile(url, 'utf8')).replace(/^import \{ web3Service \} from .*;$/m, 'const web3Service=globalThis.__slotWeb3;');
 source = source.replace(/from ['"]([^'"]+)['"]/g, (_, spec) => `from '${spec.startsWith('.') ? new URL(spec, url).href : import.meta.resolve(spec)}'`);
-const { readSlotSale, mintAgentSlot, slotPurchaseFor, pendingSlotPurchase, checkSlotPurchases, slotCheckFailure } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { readSlotSale, mintAgentSlot, slotPurchaseFor, pendingSlotPurchase, checkSlotPurchases, slotCheckFailure, slotKind } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const { recordTransaction } = await import('../src/services/transactionJournal.js');
 CONFIG.smartAgentIssuance.contractAddress = collection;
 const stored = id => JSON.parse(saved.get(KEY) || '[]').find(row => row.originalHash === id);
@@ -91,8 +93,14 @@ test('checking settles each pending slot purchase as the network says', async ()
 
 // Journaled before purposes were kept (d9bb28b): the wallet's guard blocks on it all the same, so it is a slot
 // purchase, shown and settled like the others. Before, it blocked the next purchase and nothing said why.
-test('a slot purchase journaled without its purpose shows, blocks the next, and settles when checked', async () => {
-  recordTransaction({ hash: hash(21), from: wallet, to: collection, chainId, nonce: 11 }, 'pending');
+// A purchase journaled before purposes were kept has none. The slot collection also receives an agent's identity
+// publish and its token issuance, so such a row is a purchase only if it called mintSlots.
+const mintSlotsCall = iface.encodeFunctionData('mintSlots', [1]);
+const personalizeCall = iface.encodeFunctionData('personalize', [1, 'ipfs://agent', 'Rose', 'ROSE', 'ipfs://rose.png', wallet]);
+test('a slot purchase journaled without its purpose is one by the function it called: it shows, blocks the next, and settles', async () => {
+  recordTransaction({ hash: hash(21), from: wallet, to: collection, chainId, nonce: 11, data: mintSlotsCall }, 'pending');
+  assert.equal(stored(hash(21)).selector, mintSlotsCall.slice(0, 10), 'the function it called is journaled with it');
+  assert.equal(slotKind(stored(hash(21))), 'slot');
   assert.equal(pendingSlotPurchase().hash, hash(21), 'shown as this account\'s purchase awaiting confirmation');
   const before = sent.length;
   await assert.rejects(mintAgentSlot(await readSlotSale(wallet), { agentId: 'rose' }), error => error.confirmationPending && error.transactionHash === hash(21));
@@ -101,14 +109,61 @@ test('a slot purchase journaled without its purpose shows, blocks the next, and 
   await checkSlotPurchases();
   assert.equal(stored(hash(21)).status, 'confirmed');
   assert.equal(pendingSlotPurchase(), null);
-  // Settled, the next purchase reaches the wallet.
+  // Settled, the next purchase reaches the wallet, journaled with the function it calls.
   receiptFails = true;
   await assert.rejects(mintAgentSlot(await readSlotSale(wallet), { agentId: 'rose' }), error => error.confirmationPending && error.transactionHash === hash(before + 1));
   receiptFails = false;
   assert.equal(sent.length, before + 1);
+  assert.equal(stored(hash(before + 1)).selector, mintSlotsCall.slice(0, 10));
   receipts.set(hash(before + 1), { hash: hash(before + 1), status: 1 });
   await checkSlotPurchases();
   assert.equal(pendingSlotPurchase(), null);
+});
+
+// Review 36: agent B's step showed agent A's identity publish, journaled without a purpose, as a pending purchase and
+// then as "Slot minted". Now an identity publish or a token issuance is journaled with its purpose; a legacy row's
+// calldata is read from the network when checked; and a row whose calldata cannot be read stays unknown.
+test('an identity publish or token issuance to the slot collection is never taken for a slot purchase', async () => {
+  // Journaled with their purposes, as the token service now sends them: neither shows nor holds a purchase.
+  recordTransaction({ hash: hash(41), from: wallet, to: collection, chainId, nonce: 20 }, 'pending', undefined, { purpose: 'agentIdentity', agentId: 'rose' });
+  recordTransaction({ hash: hash(42), from: wallet, to: collection, chainId, nonce: 21 }, 'pending', undefined, { purpose: 'agentToken', agentId: 'rose' });
+  assert.equal(pendingSlotPurchase(), null);
+  assert.equal(slotPurchaseFor('rose')?.originalHash === hash(41) || slotPurchaseFor('rose')?.originalHash === hash(42), false);
+  const before = sent.length;
+  receiptFails = true;
+  await assert.rejects(mintAgentSlot(await readSlotSale(wallet), { agentId: 'lily' }), error => error.confirmationPending && error.transactionHash === hash(before + 1));
+  receiptFails = false;
+  assert.equal(sent.length, before + 1, 'a pending identity publish does not hold a purchase as a payment would');
+  receipts.set(hash(before + 1), { hash: hash(before + 1), status: 1 });
+  receipts.set(hash(41), { hash: hash(41), status: 1 }); receipts.set(hash(42), { hash: hash(42), status: 1 });
+  await checkSlotPurchases();
+
+  // A legacy identity publish: no purpose, no function journaled. Shown as unknown until a check reads its calldata.
+  recordTransaction({ hash: hash(43), from: wallet, to: collection, chainId, nonce: 22 }, 'pending');
+  assert.equal(slotKind(stored(hash(43))), 'unknown');
+  assert.equal(pendingSlotPurchase().hash, hash(43), 'shown, as it may be a purchase');
+  transactions.set(hash(43), { hash: hash(43), data: personalizeCall });
+  receipts.set(hash(43), { hash: hash(43), status: 1 });
+  await checkSlotPurchases();
+  assert.equal(stored(hash(43)).selector, personalizeCall.slice(0, 10), 'the network said what it called');
+  assert.equal(slotKind(stored(hash(43))), 'other');
+  assert.equal(pendingSlotPurchase(), null, 'it was not a purchase: nothing shows');
+
+  // One whose calldata the network does not give: unknown, settled by its receipt, never a slot purchase.
+  recordTransaction({ hash: hash(44), from: wallet, to: collection, chainId, nonce: 23 }, 'pending');
+  receipts.set(hash(44), { hash: hash(44), status: 1 });
+  await checkSlotPurchases();
+  assert.equal(stored(hash(44)).status, 'confirmed');
+  assert.equal(slotKind(stored(hash(44))), 'unknown', 'confirmed, and still not said to have minted a slot');
+});
+
+test('every transaction the token service sends is journaled with what it is for', async () => {
+  const service = await readFile(new URL('../src/services/companionToken.service.js', import.meta.url), 'utf8');
+  const calls = service.match(/confirmedReceipt\([^)]*\)/g) || [];
+  assert.ok(calls.length >= 2, 'its identity publish and its token issuance');
+  for (const call of calls) assert.match(call, /purpose: (IDENTITY_PUBLISH|TOKEN_ISSUANCE)/, call);
+  assert.match(service, /export const IDENTITY_PUBLISH = 'agentIdentity';/);
+  assert.match(service, /export const TOKEN_ISSUANCE = 'agentToken';/);
 });
 
 // The wallet's guard blocks only the account that sent a purchase, so the screen does the same: another account's
