@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { agentScreenMessages } from '../src/i18n/screen-agents.js';
-import { moduleStub } from './helpers/module-stub.mjs';
+import { routeModuleStub } from './helpers/module-stub.mjs';
 
 // Importing companions in Roleplay says what happened in the catalog's notice, in the owner's language, never in a
 // native dialog: how many joined the roster, how many were turned away by the companion rules, the creator's own
@@ -128,10 +128,9 @@ test('scenario and session imports say what they did in their own section, and f
     page.on('pageerror', error => errors.push(error.message));
     const deps = await servedDepsVersion(url);
     // Level-4 access, stood in for: the sessions section shows only with it. No wallet is read.
-    const access = await moduleStub('src/composables/useBonzaiWeb3.js', `import { ref } from '/node_modules/.vite/deps/vue.js?v=${deps}';
+    await routeModuleStub(page, 'src/composables/useBonzaiWeb3.js', `import { ref } from '/node_modules/.vite/deps/vue.js?v=${deps}';
 export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected: ref(false), walletAddress: ref(null), connect: async () => {}, highestLevel: ref(4) });
 export default useBonzaiWeb3;`);
-    await page.route('**/src/composables/useBonzaiWeb3.js*', route => route.fulfill({ contentType: 'application/javascript', body: access }));
     await page.route('**/pipelines/plan', route => route.fulfill({ json: { ok: false } }));
     await page.route('**/pipelines/prefetch', route => route.fulfill({ json: { ok: true } }));
     await page.goto(new URL('/src/assets/tokens.css', url).href);

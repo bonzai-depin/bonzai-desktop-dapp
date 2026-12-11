@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
-import { moduleStub } from './helpers/module-stub.mjs';
+import { routeModuleStub } from './helpers/module-stub.mjs';
 
 // Review 36, D6: a companion saved before the creator's rules (an adult human aged 21 to 60) that breaks one of them
 // now stays in the roster, named with the rule it breaks, with a Fix that opens it in the creator. Its chats so far
@@ -24,10 +24,9 @@ test('a saved companion that breaks a rule says which, keeps its chats, starts n
     page.on('dialog', (dialog) => { dialogs.push(dialog.message()); dialog.dismiss(); });
     const deps = await servedDepsVersion(url);
     // Level-4 access, stood in for: the start panel shows only with it. No wallet is read.
-    const access = await moduleStub('src/composables/useBonzaiWeb3.js', `import { ref } from '/node_modules/.vite/deps/vue.js?v=${deps}';
+    await routeModuleStub(page, 'src/composables/useBonzaiWeb3.js', `import { ref } from '/node_modules/.vite/deps/vue.js?v=${deps}';
 export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected: ref(false), walletAddress: ref(null), connect: async () => {}, highestLevel: ref(4) });
 export default useBonzaiWeb3;`);
-    await page.route('**/src/composables/useBonzaiWeb3.js*', (route) => route.fulfill({ contentType: 'application/javascript', body: access }));
     // Every model is ready, so what holds a new chat back is the companion alone.
     await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: true } }));
     await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
