@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { roleplayChatMessages } from '../src/i18n/roleplay-chat.js';
 import { agentScreenMessages } from '../src/i18n/screen-agents.js';
+import { roleplayStudioMessages } from '../src/i18n/roleplay-studio.js';
+import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 
 // What a companion's card, its Moltbook connection and the owner's role profile could not do is said in the view, in
 // the owner's language, never in a native alert: the catalog's sentence, and what the wallet, network, voice service
@@ -22,6 +24,50 @@ const mira = {
   tokenId: '7', contractAddress: '0x0000000000000000000000000000000000000abc', chainId: 1, network: 'ethereum',
   txHash: `0x${'2'.repeat(64)}`, launchStatus: 'pending',
 };
+const studio = roleplayStudioMessages.fr.roleplayStudio;
+const declined = workflowFailureMessages.fr.workflowFailure.walletDeclined;
+// Mira's roster, the view mounted as the app mounts it, with the device's store and the chain's answers stood in for.
+async function mountRoster(page) {
+  await page.goto(new URL('/src/assets/tokens.css', url).href);
+  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="test"></div>');
+  await page.evaluate(async (companion) => {
+    localStorage.clear();
+    // The device's store, holding the roster. It can refuse the role profile, as a full disk would.
+    window.saved = { roleplayCompanions: [companion] };
+    window.electronAPI = {
+      checkModel: async () => true,
+      store: {
+        get: async (key, fallback) => key in window.saved ? structuredClone(window.saved[key]) : fallback,
+        set: async (key, value) => {
+          if (key === 'roleplayUserProfile' && window.failProfile) throw new Error('QuotaExceededError: the disk is full');
+          window.saved[key] = structuredClone(value);
+        },
+      },
+    };
+    // Every module at the URL the view imports it from, so a hot update cannot split the view's copy from this one.
+    const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+    const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
+    const { createApp, h } = await import(from('/vue\\.js'));
+    const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
+    const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
+    const { default: Roleplay } = await import('/src/components/skills/RoleplayChat.vue');
+    const { roleplayCompanion } = await import(from('/skills/flagship\\.js'));
+    const { createI18nPlugin, i18n } = await import(from('/i18n/index\\.js'));
+    const { companionService } = await import(from('/services/companion\\.service\\.js'));
+    const { web3Service } = await import(from('/services/web3\\.service\\.js'));
+    const { moltbookService } = await import(from('/services/moltbook\\.service\\.js'));
+    const { vTip } = await import('/src/services/guide/tooltip.js');
+    // The chain verifies Mira's slot: no RPC runs here.
+    const launch = await (await fetch('/src/composables/useAgentLaunch.js')).text();
+    const { companionTokenService } = await import(launch.match(/from ["']([^"']*\/services\/companionToken\.service\.js[^"']*)["']/)[1]);
+    companionTokenService.verifyMint = async () => ({ owner: '0x0000000000000000000000000000000000000def', ready: true, tokenAddress: null });
+    i18n.setLocale('en');
+    window.setLocale = (locale) => i18n.setLocale(locale);
+    window.services = { companionService, moltbookService, web3Service, storeCredentials: moltbookService.storeCredentials };
+    createApp({ render: () => h(Roleplay, { skill: roleplayCompanion, ref: (vm) => { if (vm) window.chat = vm.$; } }) })
+      .use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
+  }, mira);
+}
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
 
 test('a companion card, its Moltbook connection and the role profile say what failed in the owner\'s language, with what the system said in the tip', { skip: !url, timeout: 120000 }, async () => {
@@ -38,44 +84,7 @@ test('a companion card, its Moltbook connection and the role profile say what fa
     // The voice service answers, and refuses.
     await page.route('**/audio/quality/persona', (route) => route.fulfill(route.request().method() === 'OPTIONS'
       ? { status: 204, headers: cors } : { status: 500, headers: cors, body: 'busy' }));
-    await page.goto(new URL('/src/assets/tokens.css', url).href);
-    await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="test"></div>');
-    await page.evaluate(async (companion) => {
-      localStorage.clear();
-      // The device's store, holding the roster. It can refuse the role profile, as a full disk would.
-      window.saved = { roleplayCompanions: [companion] };
-      window.electronAPI = {
-        checkModel: async () => true,
-        store: {
-          get: async (key, fallback) => key in window.saved ? structuredClone(window.saved[key]) : fallback,
-          set: async (key, value) => {
-            if (key === 'roleplayUserProfile' && window.failProfile) throw new Error('QuotaExceededError: the disk is full');
-            window.saved[key] = structuredClone(value);
-          },
-        },
-      };
-      // Every module at the URL the view imports it from, so a hot update cannot split the view's copy from this one.
-      const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
-      const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
-      const { createApp, h } = await import(from('/vue\\.js'));
-      const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
-      const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
-      const { default: Roleplay } = await import('/src/components/skills/RoleplayChat.vue');
-      const { roleplayCompanion } = await import(from('/skills/flagship\\.js'));
-      const { createI18nPlugin, i18n } = await import(from('/i18n/index\\.js'));
-      const { companionService } = await import(from('/services/companion\\.service\\.js'));
-      const { moltbookService } = await import(from('/services/moltbook\\.service\\.js'));
-      const { vTip } = await import('/src/services/guide/tooltip.js');
-      // The chain verifies Mira's slot: no RPC runs here.
-      const launch = await (await fetch('/src/composables/useAgentLaunch.js')).text();
-      const { companionTokenService } = await import(launch.match(/from ["']([^"']*\/services\/companionToken\.service\.js[^"']*)["']/)[1]);
-      companionTokenService.verifyMint = async () => ({ owner: '0x0000000000000000000000000000000000000def', ready: true, tokenAddress: null });
-      i18n.setLocale('en');
-      window.setLocale = (locale) => i18n.setLocale(locale);
-      window.services = { companionService, moltbookService, storeCredentials: moltbookService.storeCredentials };
-      createApp({ render: () => h(Roleplay, { skill: roleplayCompanion, ref: (vm) => { if (vm) window.chat = vm.$; } }) })
-        .use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
-    }, mira);
+    await mountRoster(page);
     // The roster holds the built-in companions too, shuffled: bring Mira's card forward.
     const selector = page.getByRole('region', { name: 'Companion selector' });
     await selector.getByRole('button', { name: 'Mira Sol', exact: true }).first().click();
@@ -184,6 +193,125 @@ test('a companion card, its Moltbook connection and the role profile say what fa
     assert.equal(await page.evaluate(() => window.chat.setupState.selectedCompanion?.id), 'mira-sol', 'the refused companion is not chosen');
 
     assert.deepEqual(dialogs, [fill(fr.moltbookDisconnectConfirm, { name: 'Mira Sol' })], 'no native alert; the one question asked is in French');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The demo conversation, mounted in the owner's language: a scene, three messages and the composer.
+async function mountDemoChat(page, locale) {
+  await page.goto(new URL('/src/assets/tokens.css?demo=companion-chat', url).href);
+  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="test"></div>');
+  await page.evaluate(async (locale) => {
+    const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+    const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
+    const { createApp, h } = await import(from('/vue\\.js'));
+    const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
+    const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
+    const { default: Roleplay } = await import('/src/components/skills/RoleplayChat.vue');
+    const { roleplayCompanion } = await import(from('/skills/flagship\\.js'));
+    const { createI18nPlugin, i18n } = await import(from('/i18n/index\\.js'));
+    const { vTip } = await import('/src/services/guide/tooltip.js');
+    i18n.setLocale(locale);
+    createApp({ render: () => h(Roleplay, { skill: roleplayCompanion, ref: (vm) => { if (vm) window.chat = vm.$; } }) })
+      .use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
+  }, locale);
+}
+
+// An owner who reads French finds every control of the roster, the scenarios, the conversation and the composer
+// named in French and told what it does, an icon-only control included: an English label left on it would name it in
+// English for whoever cannot see the icon. The headings follow, and a request the owner declined in the wallet says so
+// instead of calling it a failure.
+test('Roleplay names its controls and headings in the owner\'s language, and a declined wallet request says so', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('dialog', (dialog) => dialog.dismiss());
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    await mountRoster(page);
+    const selector = page.getByRole('region', { name: 'Companion selector' });
+    await selector.getByRole('button', { name: 'Mira Sol', exact: true }).first().click();
+    await selector.getByRole('button', { name: 'Selected', exact: true }).waitFor();
+    await page.evaluate(() => window.setLocale('fr'));
+    const tipOf = (locator) => locator.evaluate((element) => element.__bzTip);
+    const button = (where, name) => where.getByRole('button', { name, exact: true });
+
+    // The roster's own controls, named in French, each with what it does.
+    for (const key of ['createCompanion', 'importCompanions', 'exportCompanions']) {
+      const control = button(page, fr[key]);
+      assert.equal(await control.count(), 1, key);
+      assert.equal((await tipOf(control)).text, fr[`${key}Tip`], key);
+    }
+    assert.equal((await page.locator('.companion-selector__header .bz-eyebrow').textContent()).trim(), fr.castEyebrow);
+    assert.equal(await page.getByRole('heading', { name: fr.rosterCompanions }).count(), 1);
+    assert.equal(await page.getByRole('heading', { name: fr.chooseScenario }).count(), 1);
+    // Mira's card: deleting her is immediate, and the tip says so, and what it keeps.
+    const card = page.locator('.companion-card').filter({ hasText: 'Mira' });
+    assert.equal((await tipOf(button(card, fr.deleteCompanion))).text, fill(fr.deleteCompanionTip, { name: 'Mira Sol' }));
+    assert.equal((await tipOf(button(card, fr.exportCompanion))).text, fill(fr.exportCompanionTip, { name: 'Mira Sol' }));
+
+    // The scenarios: the header's controls, and each scene's export naming the scene.
+    for (const key of ['createScenario', 'importScenarios', 'exportScenarios']) {
+      assert.equal((await tipOf(button(page, fr[key]))).text, fr[`${key}Tip`], key);
+    }
+    assert.equal((await page.locator('.stage-selector__nav .bz-eyebrow').textContent()).trim(), fr.stageEyebrow);
+    const sceneExport = button(page.getByRole('region', { name: 'Scenario selector' }), fr.exportScenario).first();
+    assert.match((await tipOf(sceneExport)).text, /^Enregistre .+ et son image dans un fichier à importer plus tard\.$/);
+
+    // What the conversation can be augmented with, in French.
+    const audience = page.locator('.roleplay-audience');
+    for (const label of [studio.away, fr.workflows, studio.social]) assert.equal(await audience.getByRole('button', { name: label }).count(), 1, label);
+    assert.equal((await page.locator('.roleplay-settings__heading .bz-eyebrow').textContent()).trim(), fr.experienceEyebrow);
+    assert.equal((await page.locator('.roleplay-settings__heading h3').textContent()).trim(), fr.experienceTitle);
+
+    // A wallet that declines the Universal Profile says it was declined, not that the deployment failed. The service
+    // hands out its state read-only: a connected wallet on LUKSO is stood in for through the reactive state behind it.
+    await page.evaluate(() => {
+      window.wallet = window.services.web3Service.state.__v_raw;
+      Object.assign(window.wallet, { isConnected: true, currentChainId: 42 });
+      window.services.companionService.deployCompanionUP = async () => { throw Object.assign(new Error('user rejected action'), { code: 'ACTION_REJECTED' }); };
+    });
+    await button(card, fr.deployUp).click();
+    const notice = card.locator('.roleplay-card-notice');
+    await notice.waitFor();
+    assert.equal((await notice.locator('.bz-notice__body').textContent()).trim(), declined);
+    assert.ok(!(await tipOf(notice.locator('.bz-notice__body'))), 'nothing behind a refusal the owner made');
+    await page.evaluate(() => Object.assign(window.wallet, { isConnected: false, currentChainId: null }));
+    assert.deepEqual(errors, []);
+
+    // The conversation and the composer.
+    const chat = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    chat.setDefaultTimeout(10000);
+    chat.on('pageerror', (error) => errors.push(error.message));
+    await chat.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await mountDemoChat(chat, 'fr');
+    await chat.locator('.chat-input').waitFor();
+    const send = button(chat, fr.send);
+    assert.equal(await send.isDisabled(), true);
+    assert.equal((await tipOf(send)).text, fr.sendEmpty);
+    await chat.locator('input.send').fill('Bonjour');
+    assert.ok(!(await tipOf(send)).text, 'a message ready to send needs no reason');
+    // While the companion is still replying, a message waits its turn, and the tip says so before it is sent.
+    await chat.evaluate(() => { window.chat.setupState.isProcessingMessage = true; });
+    await chat.waitForFunction((text) => document.querySelector('.chat-input .bz-btn--agent-cta.is-large')?.__bzTip?.text === text, fr.sendQueued);
+    await chat.evaluate(() => { window.chat.setupState.isProcessingMessage = false; });
+    assert.equal((await tipOf(button(chat, fr.upload))).text, fr.uploadTip);
+    assert.equal(await button(chat, fr.fullscreenOn).count(), 1);
+    // A reply with a picture: each of its actions named in French.
+    await chat.evaluate(() => window.chat.setupState.chatHistory.push({
+      id: 'demo-picture', ts: Date.now(), role: 'assistant', content: 'Voici le croquis.',
+      image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    }));
+    const picture = chat.locator('.message-image').last();
+    await picture.waitFor();
+    for (const key of ['newImage', 'downloadImage', 'toVideo', 'deleteImage']) assert.equal(await button(picture, fr[key]).count(), 1, key);
+    assert.equal((await tipOf(button(picture, fr.toVideo))).text, fr.toVideoTip);
+    assert.ok(await button(chat, fr.deleteText).count() >= 1);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -1,23 +1,23 @@
 <template>
   <section class="public-session" aria-label="Public X session">
     <header class="public-session__heading">
-      <div><span class="bz-eyebrow">CUSTOMER DELIVERY</span><h3 class="fira-sans-condensed-black-italic">Deliver with your team.</h3><p>{{ agent.name }} can receive requests on X and work with colleagues. Team deliverables return here for your review.</p></div>
+      <div><span class="bz-eyebrow">{{ t('publicSession.eyebrow') }}</span><h3 class="fira-sans-condensed-black-italic">{{ t('publicSession.title') }}</h3><p>{{ agent.name }} can receive requests on X and work with colleagues. Team deliverables return here for your review.</p></div>
       <span class="public-session__status"><span :class="{ 'is-live': session?.settings.enabled }"></span>{{ session?.settings.enabled ? 'Listening on X' : 'Public session paused' }}</span>
     </header>
     <p v-if="!desktop" class="bz-notice" role="status">Open BonzAI Desktop to connect X and run public sessions on this device.</p>
     <p v-if="error" class="bz-notice bz-notice--danger" role="alert">{{ error }}</p>
     <div class="public-session__grid">
       <form class="public-session__settings" @submit.prevent="save">
-        <div class="public-session__section-heading"><span class="bz-eyebrow">PUBLIC IDENTITY</span><strong v-if="session">@{{ session.username }}</strong></div>
-        <details :open="!session"><summary>X developer app</summary>
+        <div class="public-session__section-heading"><span class="bz-eyebrow">{{ t('publicSession.identity') }}</span><strong v-if="session">@{{ session.username }}</strong></div>
+        <details :open="!session"><summary>{{ t('publicSession.xApp') }}</summary>
           <label>OAuth 2.0 client ID<input v-model.trim="clientId" class="input" autocomplete="off" placeholder="Your app’s public client ID" /></label>
           <p class="public-session__hint">Callback: <code>bonzai://social/callback/x</code></p>
           <button type="button" class="bz-btn bz-btn--secondary" :disabled="busy || !desktop || !clientId" @click="connect">{{ session ? 'Reconnect X account' : 'Connect X account' }}</button>
         </details>
         <label>Public persona<textarea v-model="form.persona" class="textarea" rows="4" maxlength="2000" placeholder="Describe how your agent introduces itself and speaks in public." required></textarea></label>
         <p class="public-session__hint">This persona and public mentions are its context. Your roleplay chats, profile and company memory stay separate.</p>
-        <fieldset><legend>Reply capabilities</legend><div class="public-session__media"><label v-for="item in media" :key="item.id"><input type="checkbox" :value="item.id" v-model="form.media" /><span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>{{ item.label }}</label></div></fieldset>
-        <fieldset><legend>Team workflows</legend><label v-for="workflow in assigned" :key="workflow.teamId" class="public-session__workflow"><input type="checkbox" :value="{teamId:workflow.teamId,workflowId:workflow.id}" v-model="form.teamRoutes" /><span>{{ workflow.teamName }}<small>{{ workflow.name }}</small></span></label>
+        <fieldset><legend>{{ t('publicSession.replies') }}</legend><div class="public-session__media"><label v-for="item in media" :key="item.id"><input type="checkbox" :value="item.id" v-model="form.media" /><span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>{{ item.label }}</label></div></fieldset>
+        <fieldset><legend>{{ t('publicSession.teams') }}</legend><label v-for="workflow in assigned" :key="workflow.teamId" class="public-session__workflow"><input type="checkbox" :value="{teamId:workflow.teamId,workflowId:workflow.id}" v-model="form.teamRoutes" /><span>{{ workflow.teamName }}<small>{{ workflow.name }}</small></span></label>
           <p v-if="!assigned.length" class="public-session__hint">Add this agent to a workflow team to enable customer deliveries.</p>
           <p class="public-session__hint">Team results always require your review before publication. Enable one team per workflow.</p>
         </fieldset>
@@ -29,9 +29,9 @@
         <p class="public-session__hint">BonzAI must remain open and awake. X API usage depends on your developer plan. People can mention the agent with “stop” to opt out.</p>
       </form>
       <section class="public-session__inbox" aria-label="Mention inbox">
-        <header><div><span class="bz-eyebrow">MENTIONS & RESULTS</span><h4>Conversations on X <span class="bz-metric">{{ requests.length }}</span></h4></div><button class="bz-iconbtn" aria-label="Refresh public conversations" :disabled="busy || !desktop" @click="refresh"><span class="material-symbols-outlined">refresh</span></button></header>
+        <header><div><span class="bz-eyebrow">{{ t('publicSession.mentionsEyebrow') }}</span><h4>{{ t('publicSession.conversations') }} <span class="bz-metric">{{ requests.length }}</span></h4></div><button class="bz-iconbtn" aria-label="Refresh public conversations" :disabled="busy || !desktop" @click="refresh"><span class="material-symbols-outlined">refresh</span></button></header>
         <p v-if="session?.error" class="bz-notice bz-notice--danger" role="alert">{{ session.error }}</p>
-        <div v-if="!requests.length" class="public-session__empty"><span class="material-symbols-outlined">alternate_email</span><h4>A mention becomes something real.</h4><p>“@{{ session?.username || 'your_agent' }} please make me a calming image.”</p><p>“@{{ session?.username || 'your_agent' }} can I get a 3-minute meditation?”</p><small>New requests appear here after listening is enabled. Audio is delivered on X as a video with a cover.</small></div>
+        <div v-if="!requests.length" class="public-session__empty"><span class="material-symbols-outlined">alternate_email</span><h4>{{ t('publicSession.emptyTitle') }}</h4><p>“@{{ session?.username || 'your_agent' }} please make me a calming image.”</p><p>“@{{ session?.username || 'your_agent' }} can I get a 3-minute meditation?”</p><small>New requests appear here after listening is enabled. Audio is delivered on X as a video with a cover.</small></div>
         <article v-for="request in requests" :key="request.id" class="public-session__request">
           <header><a :href="`https://x.com/i/status/${request.post_id}`" target="_blank" rel="noopener noreferrer">View mention ↗</a><span class="public-session__request-status">{{ statusLabel(request.status) }}</span></header>
           <p class="public-session__mention">{{ request.text }}</p>
@@ -53,12 +53,14 @@
 </template>
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { useI18n } from '../../i18n/index.js';
 import ChatWorkflowResult from './ChatWorkflowResult.vue';
 import * as company from '../../services/company.service.js';
 import { workflowChatMode, publicTeamWorkflows } from '../../services/chat/capabilities.js';
 import { tickPublicSessions } from '../../services/chat/publicRuntime.js';
 import { publicReplyText } from '../../services/social/xClient.js';
 const props = defineProps({ agent: { type: Object, required: true }, catalog: { type: Array, default: () => [] } });
+const { t } = useI18n();
 const api = window.electronAPI?.social;
 const openTeam = companyId => window.dispatchEvent(new CustomEvent('bonzai:open-company', { detail: { companyId } }));
 const desktop = Boolean(api?.publicList);

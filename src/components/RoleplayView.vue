@@ -1,6 +1,6 @@
 <template>
   <main class="roleplay-view bz-page-content">
-    <header class="bz-page-header"><div><span class="bz-title-icon material-symbols-outlined">theater_comedy</span><h1 class="bz-h1">{{ $ui('Roleplay') }}</h1></div></header>
+    <header class="bz-page-header"><div><span class="bz-title-icon material-symbols-outlined">theater_comedy</span><h1 class="bz-h1">{{ $t('roleplayChat.pageTitle') }}</h1></div></header>
     <RoleplayChat :skill="roleplayCompanion" :initial-companion="roleplayAgent" />
   </main>
 </template>

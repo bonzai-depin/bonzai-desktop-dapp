@@ -292,9 +292,9 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2,
+      "uncatalogued": 0,
       "dynamic": 0,
-      "legacy": 1,
+      "legacy": 0,
       "bulma": 0
     },
     "src/components/ServerStatusOverlay.vue": {
@@ -364,7 +364,7 @@
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 4,
+      "uncatalogued": 2,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -382,7 +382,7 @@
       "untipped": 8,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 46,
+      "uncatalogued": 37,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 5
@@ -1156,7 +1156,7 @@
       "untipped": 7,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 27,
+      "uncatalogued": 26,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
@@ -1234,10 +1234,10 @@
       "bulma": 0
     },
     "src/components/skills/RoleplayChat.vue": {
-      "untipped": 51,
-      "titles": 33,
+      "untipped": 20,
+      "titles": 0,
       "unnamed": 16,
-      "uncatalogued": 81,
+      "uncatalogued": 65,
       "dynamic": 0,
       "legacy": 6,
       "bulma": 332

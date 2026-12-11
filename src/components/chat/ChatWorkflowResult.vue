@@ -1,6 +1,6 @@
 <template>
   <section class="chat-result" aria-label="Workflow result">
-    <header><span class="material-symbols-outlined" aria-hidden="true">task_alt</span><strong>{{ result.title }}</strong><span class="bz-eyebrow">LOCAL RESULT</span></header>
+    <header><span class="material-symbols-outlined" aria-hidden="true">task_alt</span><strong>{{ result.title }}</strong><span class="bz-eyebrow">{{ t('chatResult.eyebrow') }}</span></header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">Loading saved media…</p>
     <div v-for="(artifact, index) in result.artifacts" :key="artifact.blobId || index" class="chat-result__artifact">
@@ -10,14 +10,16 @@
       <pre v-else-if="artifact.text">{{ artifact.text }}</pre>
       <a v-if="urls[index]" class="bz-btn bz-btn--ghost" :href="urls[index]" :download="artifact.name"><span class="material-symbols-outlined" aria-hidden="true">download</span>Save {{ artifact.kind }}</a>
     </div>
-    <details v-if="result.text"><summary>Transcript</summary><p class="chat-result__transcript">{{ result.text }}</p></details>
+    <details v-if="result.text"><summary>{{ t('chatResult.transcript') }}</summary><p class="chat-result__transcript">{{ result.text }}</p></details>
     <p v-for="warning in result.warnings || []" :key="warning" class="chat-result__warning">{{ warning }}</p>
   </section>
 </template>
 <script setup>
 import { ref, watch } from 'vue';
+import { useI18n } from '../../i18n/index.js';
 import { chatArtifactUrl } from '../../services/chat/capabilities.js';
 const props = defineProps({ result: { type: Object, required: true } });
+const { t } = useI18n();
 const urls = ref([]), error = ref(''), loading = ref(false);
 watch(() => props.result, async (result, _, onCleanup) => {
   let active = true; onCleanup(() => { active = false; });

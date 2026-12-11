@@ -1,5 +1,6 @@
-// Roleplay's companion card, Moltbook connection and role profile (skills/RoleplayChat.vue): what a companion's
-// voice, Universal Profile and token issuance controls say, and what each failure says instead of a native alert.
+// Roleplay (RoleplayView.vue and skills/RoleplayChat.vue): its headings, the roster, chats, scenarios and composer's
+// controls, the companion card's voice, Universal Profile and token issuance, the Moltbook connection and the role
+// profile, and what each failure says instead of a native alert.
 // Order of a row: en, zh, ko, ja, es, fr, ru.
 const rows = {
   // A companion's voice sample, designed on this device
@@ -64,6 +65,95 @@ const rows = {
   // The owner's role profile, kept on this device
   profileLoadFailed: ['Your saved profile could not be loaded. Reload before editing it.', '无法加载你保存的资料。请重新加载后再编辑。', '저장된 프로필을 불러올 수 없습니다. 편집하기 전에 다시 불러오세요.', '保存したプロフィールを読み込めませんでした。編集する前に再読み込みしてください。', 'No se pudo cargar tu perfil guardado. Recarga antes de editarlo.', 'Votre profil enregistré n’a pas pu être chargé. Rechargez avant de le modifier.', 'Не удалось загрузить сохранённый профиль. Перезагрузите, прежде чем его редактировать.'],
   profileSaveFailed: ['Your profile could not be saved. Your edits are still here; try again.', '无法保存你的资料。你的修改仍在这里，请重试。', '프로필을 저장할 수 없습니다. 수정한 내용은 그대로 있으니 다시 시도하세요.', 'プロフィールを保存できませんでした。編集内容は残っています。もう一度お試しください。', 'No se pudo guardar tu perfil. Tus cambios siguen aquí; inténtalo de nuevo.', 'Votre profil n’a pas pu être enregistré. Vos modifications sont toujours là ; réessayez.', 'Не удалось сохранить профиль. Ваши правки на месте; попробуйте ещё раз.'],
+
+  // The view's headings
+  pageTitle: ['Roleplay', '角色扮演', '롤플레이', 'ロールプレイ', 'Rol', 'Jeu de rôle', 'Ролевая игра'],
+  castEyebrow: ['Your cast', '你的阵容', '나의 캐스트', 'あなたのキャスト', 'Tu reparto', 'Votre distribution', 'Ваш состав'],
+  stageEyebrow: ['Your stage', '你的舞台', '나의 무대', 'あなたの舞台', 'Tu escenario', 'Votre scène', 'Ваша сцена'],
+  experienceEyebrow: ['Your experience', '你的体验', '나의 경험', 'あなたの体験', 'Tu experiencia', 'Votre expérience', 'Ваш опыт'],
+  experienceTitle: ['Make it yours.', '随你定制。', '나만의 방식으로.', '自分らしく。', 'Hazlo tuyo.', 'Faites-en le vôtre.', 'Сделайте по-своему.'],
+  yourRole: ['Your role', '你的角色', '나의 역할', 'あなたの役', 'Tu papel', 'Votre rôle', 'Ваша роль'],
+  sessionFound: ['Existing session found', '找到已有的对话', '기존 세션을 찾았습니다', '既存のセッションがあります', 'Sesión existente encontrada', 'Session existante trouvée', 'Найдена сохранённая сессия'],
+  agentWallet: ['Agent wallet · {network}', '代理钱包 · {network}', '에이전트 지갑 · {network}', 'エージェントウォレット · {network}', 'Cartera del agente · {network}', 'Portefeuille de l’agent · {network}', 'Кошелёк агента · {network}'],
+  workflows: ['Smart Workflows', '智能工作流', '스마트 워크플로', 'スマートワークフロー', 'Flujos inteligentes', 'Workflows intelligents', 'Умные процессы'],
+
+  // The roster's controls
+  rosterAgents: ['Smart agents', '智能代理', '스마트 에이전트', 'スマートエージェント', 'Agentes inteligentes', 'Agents intelligents', 'Умные агенты'],
+  rosterCompanions: ['Select a companion', '选择伙伴', '컴패니언 선택', 'コンパニオンを選ぶ', 'Elige un compañero', 'Choisissez un compagnon', 'Выберите компаньона'],
+  sessionsWith: ['Roleplay sessions with {name}', '与 {name} 的角色扮演对话', '{name}과(와)의 롤플레이 세션', '{name} とのロールプレイセッション', 'Sesiones de rol con {name}', 'Sessions de jeu de rôle avec {name}', 'Ролевые сессии с {name}'],
+  chooseScenario: ['Select a scenario', '选择场景', '시나리오 선택', 'シナリオを選ぶ', 'Elige un escenario', 'Choisissez un scénario', 'Выберите сценарий'],
+  walletOf: ['{name}’s wallet', '{name} 的钱包', '{name}의 지갑', '{name} のウォレット', 'Cartera de {name}', 'Portefeuille de {name}', 'Кошелёк {name}'],
+  createCompanion: ['Create companion', '创建伙伴', '컴패니언 만들기', 'コンパニオンを作成', 'Crear compañero', 'Créer un compagnon', 'Создать компаньона'],
+  createCompanionTip: ['Opens the creator to design a new companion.', '打开创建器，设计一位新伙伴。', '크리에이터를 열어 새 컴패니언을 디자인합니다.', 'クリエイターを開いて新しいコンパニオンをデザインします。', 'Abre el creador para diseñar un compañero nuevo.', 'Ouvre le créateur pour concevoir un nouveau compagnon.', 'Открывает редактор, чтобы создать нового компаньона.'],
+  createAgent: ['Create smart agent', '创建智能代理', '스마트 에이전트 만들기', 'スマートエージェントを作成', 'Crear agente inteligente', 'Créer un agent intelligent', 'Создать умного агента'],
+  createAgentTip: ['Opens the creator to design a new smart agent.', '打开创建器，设计一个新的智能代理。', '크리에이터를 열어 새 스마트 에이전트를 디자인합니다.', 'クリエイターを開いて新しいスマートエージェントをデザインします。', 'Abre el creador para diseñar un agente inteligente nuevo.', 'Ouvre le créateur pour concevoir un nouvel agent intelligent.', 'Открывает редактор, чтобы создать нового умного агента.'],
+  importCompanions: ['Import companions', '导入伙伴', '컴패니언 가져오기', 'コンパニオンを読み込む', 'Importar compañeros', 'Importer des compagnons', 'Импортировать компаньонов'],
+  importCompanionsTip: ['Adds the companions in a BonzAI export file to your cast.', '将 BonzAI 导出文件中的伙伴加入你的阵容。', 'BonzAI 내보내기 파일의 컴패니언을 캐스트에 추가합니다.', 'BonzAI のエクスポートファイルにあるコンパニオンをキャストに追加します。', 'Añade a tu reparto los compañeros de un archivo exportado de BonzAI.', 'Ajoute à votre distribution les compagnons d’un fichier exporté de BonzAI.', 'Добавляет в состав компаньонов из файла экспорта BonzAI.'],
+  exportCompanions: ['Export companions', '导出伙伴', '컴패니언 내보내기', 'コンパニオンを書き出す', 'Exportar compañeros', 'Exporter les compagnons', 'Экспортировать компаньонов'],
+  exportCompanionsTip: ['Saves your companions and their portraits to a file you can import later.', '将你的伙伴及其肖像保存为文件，之后可以再导入。', '컴패니언과 초상화를 나중에 가져올 수 있는 파일로 저장합니다.', 'コンパニオンと肖像を、後で読み込めるファイルに保存します。', 'Guarda tus compañeros y sus retratos en un archivo que puedes importar después.', 'Enregistre vos compagnons et leurs portraits dans un fichier à importer plus tard.', 'Сохраняет компаньонов и их портреты в файл, который можно импортировать позже.'],
+  exportCompanion: ['Export companion', '导出伙伴', '컴패니언 내보내기', 'コンパニオンを書き出す', 'Exportar compañero', 'Exporter le compagnon', 'Экспортировать компаньона'],
+  exportCompanionTip: ['Saves {name} and the portrait to a file you can import later.', '将 {name} 及其肖像保存为文件，之后可以再导入。', '{name}과(와) 초상화를 나중에 가져올 수 있는 파일로 저장합니다.', '{name} と肖像を、後で読み込めるファイルに保存します。', 'Guarda a {name} y su retrato en un archivo que puedes importar después.', 'Enregistre {name} et son portrait dans un fichier à importer plus tard.', 'Сохраняет {name} и портрет в файл, который можно импортировать позже.'],
+  deleteCompanion: ['Delete companion', '删除伙伴', '컴패니언 삭제', 'コンパニオンを削除', 'Eliminar compañero', 'Supprimer le compagnon', 'Удалить компаньона'],
+  deleteCompanionTip: ['Removes {name} from your companions on this device, at once. Saved chats are not deleted.', '立即从本设备的伙伴中移除 {name}。已保存的对话不会被删除。', '이 기기의 컴패니언에서 {name}을(를) 바로 제거합니다. 저장된 대화는 삭제되지 않습니다.', 'このデバイスのコンパニオンから {name} をすぐに削除します。保存した会話は削除されません。', 'Quita a {name} de tus compañeros en este dispositivo, al instante. Los chats guardados no se eliminan.', 'Retire {name} de vos compagnons sur cet appareil, immédiatement. Les conversations enregistrées ne sont pas supprimées.', 'Сразу удаляет {name} из компаньонов на этом устройстве. Сохранённые чаты не удаляются.'],
+  portrait: ['Generate portrait', '生成肖像', '초상화 만들기', '肖像を作成', 'Generar retrato', 'Générer le portrait', 'Создать портрет'],
+  portraitAgain: ['Regenerate portrait', '重新生成肖像', '초상화 다시 만들기', '肖像を作り直す', 'Regenerar retrato', 'Régénérer le portrait', 'Пересоздать портрет'],
+  portraitTip: ['Paints a portrait of {name} with the image model on this device.', '用本设备上的图像模型为 {name} 绘制肖像。', '이 기기의 이미지 모델로 {name}의 초상화를 그립니다.', 'このデバイスの画像モデルで {name} の肖像を描きます。', 'Pinta un retrato de {name} con el modelo de imagen de este dispositivo.', 'Peint un portrait de {name} avec le modèle d’image de cet appareil.', 'Рисует портрет {name} моделью изображений на этом устройстве.'],
+  playVoice: ['Play voice sample', '播放声音样本', '목소리 샘플 재생', '声のサンプルを再生', 'Reproducir muestra de voz', 'Écouter un extrait de voix', 'Прослушать образец голоса'],
+  playVoiceTip: ['Plays {name}’s voice.', '播放 {name} 的声音。', '{name}의 목소리를 재생합니다.', '{name} の声を再生します。', 'Reproduce la voz de {name}.', 'Fait entendre la voix de {name}.', 'Проигрывает голос {name}.'],
+
+  // Saved chats and scenarios
+  importSessions: ['Import sessions', '导入对话', '세션 가져오기', 'セッションを読み込む', 'Importar sesiones', 'Importer des sessions', 'Импортировать сессии'],
+  importSessionsTip: ['Adds the chats in a BonzAI export file.', '添加 BonzAI 导出文件中的对话。', 'BonzAI 내보내기 파일의 대화를 추가합니다.', 'BonzAI のエクスポートファイルにある会話を追加します。', 'Añade los chats de un archivo exportado de BonzAI.', 'Ajoute les conversations d’un fichier exporté de BonzAI.', 'Добавляет чаты из файла экспорта BonzAI.'],
+  exportSessions: ['Export sessions', '导出对话', '세션 내보내기', 'セッションを書き出す', 'Exportar sesiones', 'Exporter les sessions', 'Экспортировать сессии'],
+  exportSessionsTip: ['Saves every chat, its story and your custom companions to a file.', '将所有对话、其故事和你的自定义伙伴保存为文件。', '모든 대화와 이야기, 직접 만든 컴패니언을 파일로 저장합니다.', 'すべての会話とそのストーリー、作成したコンパニオンをファイルに保存します。', 'Guarda todos los chats, su historia y tus compañeros personalizados en un archivo.', 'Enregistre toutes les conversations, leur histoire et vos compagnons personnalisés dans un fichier.', 'Сохраняет все чаты, их историю и ваших компаньонов в файл.'],
+  exportSessionsNone: ['No saved chats to export yet.', '还没有可导出的已保存对话。', '아직 내보낼 저장된 대화가 없습니다.', '書き出せる保存済みの会話はまだありません。', 'Aún no hay chats guardados para exportar.', 'Aucune conversation enregistrée à exporter pour l’instant.', 'Пока нет сохранённых чатов для экспорта.'],
+  exportSession: ['Export session', '导出对话', '세션 내보내기', 'セッションを書き出す', 'Exportar sesión', 'Exporter la session', 'Экспортировать сессию'],
+  exportSessionTip: ['Saves this chat and its story to a file.', '将这段对话及其故事保存为文件。', '이 대화와 이야기를 파일로 저장합니다.', 'この会話とそのストーリーをファイルに保存します。', 'Guarda este chat y su historia en un archivo.', 'Enregistre cette conversation et son histoire dans un fichier.', 'Сохраняет этот чат и его историю в файл.'],
+  createScenario: ['Create scenario', '创建场景', '시나리오 만들기', 'シナリオを作成', 'Crear escenario', 'Créer un scénario', 'Создать сценарий'],
+  createScenarioTip: ['Opens the creator to write a new scenario.', '打开创建器，编写新的场景。', '크리에이터를 열어 새 시나리오를 씁니다.', 'クリエイターを開いて新しいシナリオを書きます。', 'Abre el creador para escribir un escenario nuevo.', 'Ouvre le créateur pour écrire un nouveau scénario.', 'Открывает редактор, чтобы написать новый сценарий.'],
+  importScenarios: ['Import scenarios', '导入场景', '시나리오 가져오기', 'シナリオを読み込む', 'Importar escenarios', 'Importer des scénarios', 'Импортировать сценарии'],
+  importScenariosTip: ['Adds the scenarios in a BonzAI export file.', '添加 BonzAI 导出文件中的场景。', 'BonzAI 내보내기 파일의 시나리오를 추가합니다.', 'BonzAI のエクスポートファイルにあるシナリオを追加します。', 'Añade los escenarios de un archivo exportado de BonzAI.', 'Ajoute les scénarios d’un fichier exporté de BonzAI.', 'Добавляет сценарии из файла экспорта BonzAI.'],
+  exportScenarios: ['Export scenarios', '导出场景', '시나리오 내보내기', 'シナリオを書き出す', 'Exportar escenarios', 'Exporter les scénarios', 'Экспортировать сценарии'],
+  exportScenariosTip: ['Saves your scenarios and their pictures to a file you can import later.', '将你的场景及其图片保存为文件，之后可以再导入。', '시나리오와 그림을 나중에 가져올 수 있는 파일로 저장합니다.', 'シナリオと画像を、後で読み込めるファイルに保存します。', 'Guarda tus escenarios y sus imágenes en un archivo que puedes importar después.', 'Enregistre vos scénarios et leurs images dans un fichier à importer plus tard.', 'Сохраняет сценарии и их изображения в файл, который можно импортировать позже.'],
+  deleteScenario: ['Delete scenario', '删除场景', '시나리오 삭제', 'シナリオを削除', 'Eliminar escenario', 'Supprimer le scénario', 'Удалить сценарий'],
+  deleteScenarioTip: ['Removes {name} from this device, at once.', '立即从本设备中移除 {name}。', '이 기기에서 {name}을(를) 바로 제거합니다.', 'このデバイスから {name} をすぐに削除します。', 'Quita {name} de este dispositivo, al instante.', 'Retire {name} de cet appareil, immédiatement.', 'Сразу удаляет {name} с этого устройства.'],
+  scene: ['Generate scene', '生成场景图', '장면 만들기', 'シーンを作成', 'Generar escena', 'Générer la scène', 'Создать сцену'],
+  sceneAgain: ['Regenerate scene', '重新生成场景图', '장면 다시 만들기', 'シーンを作り直す', 'Regenerar escena', 'Régénérer la scène', 'Пересоздать сцену'],
+  sceneTip: ['Paints the picture of {name} with the image model on this device.', '用本设备上的图像模型绘制 {name} 的图片。', '이 기기의 이미지 모델로 {name}의 그림을 그립니다.', 'このデバイスの画像モデルで {name} の画像を描きます。', 'Pinta la imagen de {name} con el modelo de imagen de este dispositivo.', 'Peint l’image de {name} avec le modèle d’image de cet appareil.', 'Рисует изображение для «{name}» моделью изображений на этом устройстве.'],
+  exportScenario: ['Export scenario', '导出场景', '시나리오 내보내기', 'シナリオを書き出す', 'Exportar escenario', 'Exporter le scénario', 'Экспортировать сценарий'],
+  exportScenarioTip: ['Saves {name} and its picture to a file you can import later.', '将 {name} 及其图片保存为文件，之后可以再导入。', '{name}과(와) 그림을 나중에 가져올 수 있는 파일로 저장합니다.', '{name} と画像を、後で読み込めるファイルに保存します。', 'Guarda {name} y su imagen en un archivo que puedes importar después.', 'Enregistre {name} et son image dans un fichier à importer plus tard.', 'Сохраняет «{name}» и изображение в файл, который можно импортировать позже.'],
+  copyAddress: ['Copy address', '复制地址', '주소 복사', 'アドレスをコピー', 'Copiar dirección', 'Copier l’adresse', 'Копировать адрес'],
+  copyAddressTip: ['Copies the agent wallet’s address.', '复制代理钱包的地址。', '에이전트 지갑 주소를 복사합니다.', 'エージェントウォレットのアドレスをコピーします。', 'Copia la dirección de la cartera del agente.', 'Copie l’adresse du portefeuille de l’agent.', 'Копирует адрес кошелька агента.'],
+
+  // The conversation
+  fullscreenOn: ['Enter fullscreen', '进入全屏', '전체 화면', '全画面表示', 'Pantalla completa', 'Plein écran', 'Во весь экран'],
+  fullscreenOff: ['Exit fullscreen', '退出全屏', '전체 화면 종료', '全画面表示を終了', 'Salir de pantalla completa', 'Quitter le plein écran', 'Выйти из полноэкранного режима'],
+  deleteText: ['Delete text', '删除文字', '텍스트 삭제', 'テキストを削除', 'Eliminar texto', 'Supprimer le texte', 'Удалить текст'],
+  deleteTextTip: ['Removes this message’s text. A message with nothing else is removed.', '删除这条消息的文字。没有其他内容的消息会被整条删除。', '이 메시지의 텍스트를 지웁니다. 다른 내용이 없는 메시지는 통째로 삭제됩니다.', 'このメッセージのテキストを削除します。ほかに何もないメッセージは丸ごと削除されます。', 'Quita el texto de este mensaje. Un mensaje sin nada más se elimina.', 'Retire le texte de ce message. Un message qui ne contient rien d’autre est supprimé.', 'Удаляет текст сообщения. Сообщение, в котором больше ничего нет, удаляется целиком.'],
+  newImage: ['Generate new image', '生成新图片', '새 이미지 만들기', '新しい画像を作成', 'Generar imagen nueva', 'Générer une nouvelle image', 'Создать новое изображение'],
+  newImageTip: ['Paints a new picture for this message with the image model on this device.', '用本设备上的图像模型为这条消息绘制新图片。', '이 기기의 이미지 모델로 이 메시지의 새 그림을 그립니다.', 'このデバイスの画像モデルで、このメッセージの新しい画像を描きます。', 'Pinta una imagen nueva para este mensaje con el modelo de imagen de este dispositivo.', 'Peint une nouvelle image pour ce message avec le modèle d’image de cet appareil.', 'Рисует новое изображение для сообщения моделью изображений на этом устройстве.'],
+  downloadImage: ['Download image', '下载图片', '이미지 다운로드', '画像をダウンロード', 'Descargar imagen', 'Télécharger l’image', 'Скачать изображение'],
+  downloadImageTip: ['Saves the picture to your downloads.', '将图片保存到下载文件夹。', '이미지를 다운로드 폴더에 저장합니다.', '画像をダウンロードフォルダーに保存します。', 'Guarda la imagen en tus descargas.', 'Enregistre l’image dans vos téléchargements.', 'Сохраняет изображение в загрузки.'],
+  toVideo: ['Import to video generator', '导入视频生成器', '동영상 생성기로 가져오기', '動画生成に読み込む', 'Llevar al generador de vídeo', 'Envoyer au générateur de vidéo', 'Открыть в генераторе видео'],
+  toVideoTip: ['Opens the video generator with this picture as its first frame.', '打开视频生成器，以这张图片作为第一帧。', '이 그림을 첫 프레임으로 동영상 생성기를 엽니다.', 'この画像を最初のフレームにして動画生成を開きます。', 'Abre el generador de vídeo con esta imagen como primer fotograma.', 'Ouvre le générateur de vidéo avec cette image comme première image.', 'Открывает генератор видео с этим изображением в качестве первого кадра.'],
+  newVideo: ['Generate new video', '生成新视频', '새 동영상 만들기', '新しい動画を作成', 'Generar vídeo nuevo', 'Générer une nouvelle vidéo', 'Создать новое видео'],
+  newVideoTip: ['Makes a video for this message with the video model on this device.', '用本设备上的视频模型为这条消息制作视频。', '이 기기의 동영상 모델로 이 메시지의 동영상을 만듭니다.', 'このデバイスの動画モデルで、このメッセージの動画を作成します。', 'Crea un vídeo para este mensaje con el modelo de vídeo de este dispositivo.', 'Crée une vidéo pour ce message avec le modèle vidéo de cet appareil.', 'Создаёт видео для сообщения видеомоделью на этом устройстве.'],
+  deleteImage: ['Delete image', '删除图片', '이미지 삭제', '画像を削除', 'Eliminar imagen', 'Supprimer l’image', 'Удалить изображение'],
+  deleteAudio: ['Delete audio', '删除音频', '오디오 삭제', '音声を削除', 'Eliminar audio', 'Supprimer l’audio', 'Удалить аудио'],
+  deleteVideo: ['Delete video', '删除视频', '동영상 삭제', '動画を削除', 'Eliminar vídeo', 'Supprimer la vidéo', 'Удалить видео'],
+  deleteMediaTip: ['Removes it from this message.', '从这条消息中移除。', '이 메시지에서 제거합니다.', 'このメッセージから削除します。', 'Lo quita de este mensaje.', 'Le retire de ce message.', 'Удаляет из этого сообщения.'],
+  scrollLatest: ['Scroll to latest message', '滚动到最新消息', '최신 메시지로 이동', '最新のメッセージへ移動', 'Ir al último mensaje', 'Aller au dernier message', 'К последнему сообщению'],
+
+  // The composer
+  removeUpload: ['Remove image', '移除图片', '이미지 제거', '画像を外す', 'Quitar imagen', 'Retirer l’image', 'Убрать изображение'],
+  removeUploadTip: ['Takes the picture off this message before you send it.', '在发送前从这条消息中拿掉图片。', '보내기 전에 이 메시지에서 그림을 뺍니다.', '送信する前に、このメッセージから画像を外します。', 'Quita la imagen de este mensaje antes de enviarlo.', 'Retire l’image de ce message avant l’envoi.', 'Убирает изображение из сообщения до отправки.'],
+  upload: ['Add an image', '添加图片', '이미지 추가', '画像を追加', 'Añadir una imagen', 'Ajouter une image', 'Добавить изображение'],
+  uploadTip: ['Your companion looks at it with the vision model on this device before replying.', '你的伙伴会先用本设备上的视觉模型看图，再回复。', '컴패니언이 답하기 전에 이 기기의 비전 모델로 그림을 봅니다.', 'コンパニオンは返信の前に、このデバイスのビジョンモデルで画像を見ます。', 'Tu compañero la mira con el modelo de visión de este dispositivo antes de responder.', 'Votre compagnon la regarde avec le modèle de vision de cet appareil avant de répondre.', 'Компаньон рассматривает его моделью зрения на этом устройстве, прежде чем ответить.'],
+  uploadBusy: ['Reading the picture…', '正在读取图片…', '그림을 읽는 중…', '画像を読み取り中…', 'Leyendo la imagen…', 'Lecture de l’image…', 'Изображение читается…'],
+  send: ['Send message', '发送消息', '메시지 보내기', 'メッセージを送信', 'Enviar mensaje', 'Envoyer le message', 'Отправить сообщение'],
+  sendQueued: ['Your companion is still replying: this message waits its turn.', '你的伙伴还在回复：这条消息会排队等待。', '컴패니언이 아직 답하는 중입니다. 이 메시지는 차례를 기다립니다.', 'コンパニオンはまだ返信中です。このメッセージは順番を待ちます。', 'Tu compañero aún está respondiendo: este mensaje espera su turno.', 'Votre compagnon répond encore : ce message attend son tour.', 'Компаньон ещё отвечает: сообщение подождёт своей очереди.'],
+  sendSetup: ['The scene is being set up.', '正在布置场景。', '장면을 준비하는 중입니다.', 'シーンを準備しています。', 'Se está preparando la escena.', 'La scène se prépare.', 'Сцена готовится.'],
+  sendEmpty: ['Write a message or add an image first.', '请先写消息或添加图片。', '먼저 메시지를 쓰거나 이미지를 추가하세요.', '先にメッセージを書くか、画像を追加してください。', 'Escribe un mensaje o añade una imagen primero.', 'Écrivez un message ou ajoutez une image d’abord.', 'Сначала напишите сообщение или добавьте изображение.'],
 };
 
 const LOCALES = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];

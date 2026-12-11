@@ -49,32 +49,29 @@
             <span class="material-symbols-outlined mr-2 is-size-1">
               person_pin
             </span>
-            {{ managementOnly ? "Smart agents" : "Select Companion" }}
+            {{ managementOnly ? $t('roleplayChat.rosterAgents') : $t('roleplayChat.rosterCompanions') }}
           </h3>
           <div class="import-export-buttons">
             <!-- Create button always visible - generation is gated -->
             <button
               :class="managementOnly ? 'bz-btn bz-btn--primary' : 'bz-iconbtn'"
               @click="openCustomCompanion"
-              :title="managementOnly ? 'Create smart agent' : 'Create companion'"
-              :aria-label="managementOnly ? 'Create smart agent' : 'Create companion'"
+              v-tip="managementOnly ? $t('roleplayChat.createAgentTip') : { name: $t('roleplayChat.createCompanion'), text: $t('roleplayChat.createCompanionTip') }"
             >
               <span class="material-symbols-outlined">add</span>
-              <span v-if="managementOnly">Create smart agent</span>
+              <span v-if="managementOnly">{{ $t('roleplayChat.createAgent') }}</span>
             </button>
             <button
               class="bz-iconbtn"
               @click="triggerCompanionImport"
-              title="Import companions"
-              aria-label="Import companions"
+              v-tip="{ name: $t('roleplayChat.importCompanions'), text: $t('roleplayChat.importCompanionsTip') }"
             >
               <span class="material-symbols-outlined">upload</span>
             </button>
             <button
               class="bz-iconbtn"
               @click="exportCompanions"
-              title="Export companions"
-              aria-label="Export companions"
+              v-tip="{ name: $t('roleplayChat.exportCompanions'), text: $t('roleplayChat.exportCompanionsTip') }"
             >
               <span class="material-symbols-outlined">download</span>
             </button>
@@ -85,7 +82,7 @@
         <!-- Companions (unified list - all user-created) -->
         <section v-if="!managementOnly && !showCustomCompanion" class="companion-selector" aria-label="Companion selector" aria-roledescription="carousel">
           <header class="companion-selector__header">
-            <div><span class="bz-eyebrow">YOUR CAST</span></div>
+            <div><span class="bz-eyebrow">{{ $t('roleplayChat.castEyebrow') }}</span></div>
             <div class="companion-selector__navigation">
               <span class="bz-metric">{{ companions.length ? carouselIndex + 1 : 0 }} / {{ companions.length }}</span>
               <button class="bz-iconbtn" aria-label="Previous companion" :disabled="companions.length < 2" @click="moveCarousel(-1)"><span class="material-symbols-outlined">arrow_back</span></button>
@@ -135,7 +132,7 @@
             <button
               class="card-action-btn top-left"
               @click.stop="exportCompanion(companion)"
-              title="Export companion"
+              v-tip="{ name: $t('roleplayChat.exportCompanion'), text: $t('roleplayChat.exportCompanionTip', { name: companion.name }) }"
             >
               <span class="material-symbols-outlined" style="font-size: 14px">
                 download
@@ -146,7 +143,7 @@
               v-if="!companion.isNFT"
               class="card-action-btn top-left-second"
               @click.stop="deleteCompanion(companion.id)"
-              title="Delete companion"
+              v-tip="{ name: $t('roleplayChat.deleteCompanion'), text: $t('roleplayChat.deleteCompanionTip', { name: companion.name }) }"
             >
               <span class="material-symbols-outlined" style="font-size: 14px">
                 close
@@ -207,11 +204,7 @@
                   :disabled="
                     isRegeneratingImage && regeneratingId === companion.id
                   "
-                  :title="
-                    companion.image
-                      ? 'Regenerate portrait'
-                      : 'Generate portrait'
-                  "
+                  v-tip="{ name: companion.image ? $t('roleplayChat.portraitAgain') : $t('roleplayChat.portrait'), text: $t('roleplayChat.portraitTip', { name: companion.name }) }"
                 >
                   <span
                     v-if="
@@ -262,7 +255,7 @@
                   v-if="companion.voiceSample"
                   class="voice-indicator"
                   @click.stop="playVoiceSample(companion)"
-                  title="Play voice sample"
+                  v-tip="{ name: $t('roleplayChat.playVoice'), text: $t('roleplayChat.playVoiceTip', { name: companion.name }) }"
                 >
                   <span
                     class="material-symbols-outlined"
@@ -533,7 +526,7 @@
       </div>
 
       <nav v-if="!managementOnly && selectedCompanion" class="roleplay-audience" aria-label="Augment your conversation">
-        <button v-for="item in [{id:'away',icon:'self_improvement',label:'Out of Office'},{id:'workflows',icon:'account_tree',label:'Smart Workflows'},{id:'social',icon:'public',label:'Social Networks'}]" :key="item.id" class="bz-btn" :class="sessionAudience === item.id ? 'bz-btn--primary' : 'bz-btn--secondary'" :aria-expanded="sessionAudience === item.id" @click="sessionAudience = sessionAudience === item.id ? 'local' : item.id"><span class="material-symbols-outlined">{{ item.icon }}</span>{{ item.label }}</button>
+        <button v-for="item in [{id:'away',icon:'self_improvement',label:$t('roleplayStudio.away')},{id:'workflows',icon:'account_tree',label:$t('roleplayChat.workflows')},{id:'social',icon:'public',label:$t('roleplayStudio.social')}]" :key="item.id" class="bz-btn" :class="sessionAudience === item.id ? 'bz-btn--primary' : 'bz-btn--secondary'" :aria-expanded="sessionAudience === item.id" @click="sessionAudience = sessionAudience === item.id ? 'local' : item.id"><span class="material-symbols-outlined">{{ item.icon }}</span>{{ item.label }}</button>
       </nav>
       <AgentTeamServices v-if="!managementOnly && sessionAudience === 'workflows' && selectedCompanion" :agent="selectedCompanion" :catalog="availableWorkflows" />
       <HeartbeatStudio v-if="!managementOnly && sessionAudience === 'away' && selectedCompanion" :companion="selectedCompanion" section="away" v-model:config="settings.autonomous" />
@@ -554,15 +547,13 @@
             <span class="material-symbols-outlined mr-2 is-size-1">
               history
             </span>
-            Roleplay Sessions with
-            <span class="has-text-brand">{{ selectedCompanion.name }}</span>
+            {{ aroundName('roleplayChat.sessionsWith')[0] }}<span class="has-text-brand">{{ selectedCompanion.name }}</span>{{ aroundName('roleplayChat.sessionsWith')[1] }}
           </h3>
           <div class="sessions-actions">
             <button
               class="bz-iconbtn"
               @click="triggerImportSession"
-              title="Import sessions"
-              aria-label="Import sessions"
+              v-tip="{ name: $t('roleplayChat.importSessions'), text: $t('roleplayChat.importSessionsTip') }"
             >
               <span class="material-symbols-outlined">upload</span>
             </button>
@@ -570,8 +561,7 @@
               class="bz-iconbtn"
               @click="exportAllSessions"
               :disabled="Object.keys(savedSessions).length === 0"
-              title="Export sessions"
-              aria-label="Export sessions"
+              v-tip="{ name: $t('roleplayChat.exportSessions'), text: Object.keys(savedSessions).length ? $t('roleplayChat.exportSessionsTip') : $t('roleplayChat.exportSessionsNone') }"
             >
               <span class="material-symbols-outlined">download</span>
             </button>
@@ -632,8 +622,7 @@
               <button
                 class="bz-iconbtn mr-5"
                 @click="exportSession(session.key)"
-                title="Export session"
-                aria-label="Export session"
+                v-tip="{ name: $t('roleplayChat.exportSession'), text: $t('roleplayChat.exportSessionTip') }"
               >
                 <span class="material-symbols-outlined">download</span>
               </button>
@@ -661,31 +650,28 @@
             <span class="material-symbols-outlined mr-2 is-size-1">
               landscape
             </span>
-            Select Scenario
+            {{ $t('roleplayChat.chooseScenario') }}
           </h3>
           <div class="import-export-buttons">
             <!-- Create button always visible - generation is gated -->
             <button
               class="bz-iconbtn"
               @click="openCustomScenario"
-              title="Create scenario"
-              aria-label="Create scenario"
+              v-tip="{ name: $t('roleplayChat.createScenario'), text: $t('roleplayChat.createScenarioTip') }"
             >
               <span class="material-symbols-outlined">add</span>
             </button>
             <button
               class="bz-iconbtn"
               @click="triggerScenarioImport"
-              title="Import scenarios"
-              aria-label="Import scenarios"
+              v-tip="{ name: $t('roleplayChat.importScenarios'), text: $t('roleplayChat.importScenariosTip') }"
             >
               <span class="material-symbols-outlined">upload</span>
             </button>
             <button
               class="bz-iconbtn"
               @click="exportScenarios"
-              title="Export scenarios"
-              aria-label="Export scenarios"
+              v-tip="{ name: $t('roleplayChat.exportScenarios'), text: $t('roleplayChat.exportScenariosTip') }"
             >
               <span class="material-symbols-outlined">download</span>
             </button>
@@ -698,7 +684,7 @@
         <p v-if="scenarioImageError" class="bz-notice bz-notice--danger" role="alert">{{ scenarioImageError }}</p>
         <section v-if="!showCustomScenario" class="stage-selector" aria-label="Scenario selector" aria-roledescription="carousel">
           <div class="stage-selector__nav">
-            <div><span class="bz-eyebrow">YOUR STAGE</span></div>
+            <div><span class="bz-eyebrow">{{ $t('roleplayChat.stageEyebrow') }}</span></div>
             <div class="companion-selector__navigation">
               <span class="bz-metric">{{ scenarios.length ? stageIndex + 1 : 0 }} / {{ scenarios.length }}</span>
               <button class="bz-iconbtn" aria-label="Previous scenario" :disabled="scenarios.length < 2" @click="moveStage(-1)"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
@@ -736,7 +722,7 @@
               <button
                 class="delete-scenario-btn"
                 @click.stop="deleteScenario(scenario.id)"
-                title="Delete scenario"
+                v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenario.name }) }"
               >
                 <span class="material-symbols-outlined" style="font-size: 14px">
                   close
@@ -749,7 +735,7 @@
                 :disabled="
                   isRegeneratingImage && regeneratingId === scenario.id
                 "
-                title="Regenerate scene"
+                v-tip="{ name: $t('roleplayChat.sceneAgain'), text: $t('roleplayChat.sceneTip', { name: scenario.name }) }"
               >
                 <span
                   v-if="isRegeneratingImage && regeneratingId === scenario.id"
@@ -770,7 +756,7 @@
               <button
                 class="export-single-btn"
                 @click.stop="exportScenario(scenario)"
-                title="Export scenario"
+                v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenario.name }) }"
               >
                 <span class="material-symbols-outlined" style="font-size: 14px">
                   download
@@ -788,7 +774,7 @@
               <button
                 class="delete-scenario-btn"
                 @click.stop="deleteScenario(scenario.id)"
-                title="Delete scenario"
+                v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenario.name }) }"
               >
                 <span class="material-symbols-outlined" style="font-size: 14px">
                   close
@@ -800,7 +786,7 @@
                 :disabled="
                   isRegeneratingImage && regeneratingId === scenario.id
                 "
-                title="Generate scene"
+                v-tip="{ name: $t('roleplayChat.scene'), text: $t('roleplayChat.sceneTip', { name: scenario.name }) }"
               >
                 <span
                   v-if="isRegeneratingImage && regeneratingId === scenario.id"
@@ -821,7 +807,7 @@
               <button
                 class="export-single-btn"
                 @click.stop="exportScenario(scenario)"
-                title="Export scenario"
+                v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenario.name }) }"
               >
                 <span class="material-symbols-outlined" style="font-size: 14px">
                   download
@@ -1095,7 +1081,7 @@
 
       <!-- Settings -->
       <div class="models__activity--payouts roleplay-settings mb-5">
-        <header class="roleplay-settings__heading"><span class="bz-eyebrow">YOUR EXPERIENCE</span><h3 class="fira-sans-condensed-black-italic">Make it yours.</h3></header>
+        <header class="roleplay-settings__heading"><span class="bz-eyebrow">{{ $t('roleplayChat.experienceEyebrow') }}</span><h3 class="fira-sans-condensed-black-italic">{{ $t('roleplayChat.experienceTitle') }}</h3></header>
         <div class="columns roleplay-settings__grid">
           <div class="column is-6">
             <div class="field has-text-left roleplay-settings__panel">
@@ -1166,7 +1152,7 @@
         <div class="user-profile-section roleplay-settings__panel">
           <h4 class="roleplay-settings__label fira-sans-condensed-black-italic mb-4">
             <span class="material-symbols-outlined mr-2 is-size-2">badge</span>
-            <span>Your role</span>
+            <span>{{ $t('roleplayChat.yourRole') }}</span>
           </h4>
           <p class="role-profile-intro">Step into a character of your own. These details shape how your companion addresses you, remembers your story and responds to you. Every field is optional.</p>
           <div class="role-profile-grid">
@@ -1200,7 +1186,7 @@
           <span class="material-symbols-outlined mr-2 is-size-2">
             account_balance_wallet
           </span>
-          {{ selectedCompanion?.name }}'s Wallet
+          {{ $t('roleplayChat.walletOf', { name: selectedCompanion?.name }) }}
         </h3>
         <hr />
 
@@ -1211,7 +1197,7 @@
             <div class="wallet-card skill-card">
               <div class="wallet-header">
                 <span class="material-symbols-outlined">wallet</span>
-                <span>Agent Wallet (Base)</span>
+                <span>{{ $t('roleplayChat.agentWallet', { network: economyNetwork.name }) }}</span>
               </div>
 
               <div class="wallet-address" v-if="agentWalletAddress">
@@ -1222,7 +1208,7 @@
                 <button
                   class="bz-btn bz-btn--sm is-ghost"
                   @click="copyWalletAddress"
-                  title="Copy address"
+                  v-tip="{ name: $t('roleplayChat.copyAddress'), text: $t('roleplayChat.copyAddressTip') }"
                 >
                   <span class="material-symbols-outlined">content_copy</span>
                 </button>
@@ -1501,7 +1487,7 @@
           <div class="modal-header">
             <h3 class="fira-sans-condensed-black-italic has-text-white">
               <span class="material-symbols-outlined mr-2">folder_open</span>
-              Existing Session Found
+              {{ $t('roleplayChat.sessionFound') }}
             </h3>
             <button
               class="delete is-medium"
@@ -1572,7 +1558,7 @@
                 </span>
               </span>
               <div>
-                <p class="bz-eyebrow">Roleplay</p>
+                <p class="bz-eyebrow">{{ $t('roleplayChat.pageTitle') }}</p>
                 <h3
                   class="fira-sans-condensed-black-italic has-text-brand is-size-4"
                 >
@@ -1617,7 +1603,7 @@
             <button
               class="bz-iconbtn"
               @click="toggleFullscreen"
-              :title="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'"
+              v-tip="isFullscreen ? $t('roleplayChat.fullscreenOff') : $t('roleplayChat.fullscreenOn')"
             >
               <span class="material-symbols-outlined">
                 {{ isFullscreen ? "fullscreen_exit" : "fullscreen" }}
@@ -1666,8 +1652,8 @@
         </div>
       </div>
 
-      <details class="roleplay-activity-settings"><summary>Out of Office</summary><HeartbeatStudio section="away" :companion="selectedCompanion" v-model:config="settings.autonomous" :active="autonomousModeDisplay" :count="skillStore.autonomousMessageCount" :generating="skillStore.isGeneratingAutonomous" in-session :busy="isInitializingSession || autonomousPending" @toggle="toggleAutonomousMode"></HeartbeatStudio></details>
-      <details class="roleplay-activity-settings"><summary>Smart Workflows</summary><AgentTeamServices :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
+      <details class="roleplay-activity-settings"><summary>{{ $t('roleplayStudio.away') }}</summary><HeartbeatStudio section="away" :companion="selectedCompanion" v-model:config="settings.autonomous" :active="autonomousModeDisplay" :count="skillStore.autonomousMessageCount" :generating="skillStore.isGeneratingAutonomous" in-session :busy="isInitializingSession || autonomousPending" @toggle="toggleAutonomousMode"></HeartbeatStudio></details>
+      <details class="roleplay-activity-settings"><summary>{{ $t('roleplayChat.workflows') }}</summary><AgentTeamServices :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
       <details class="roleplay-activity-settings"><summary>{{ $t('roleplayStudio.social') }}</summary><HeartbeatStudio section="social" :companion="selectedCompanion" v-model:config="settings.autonomous"><template #connections><details v-if="isCustomCompanion" class="roleplay-moltbook-connection"><summary>{{ $t('roleplayChat.moltbook', { state: socialConnected.moltbook ? $t('roleplayChat.moltbookConnected') : $t('roleplayChat.moltbookByKey') }) }}</summary><p class="help">{{ $t('roleplayChat.moltbookHelp') }}</p><button v-if="socialConnected.moltbook" class="bz-btn bz-btn--sm" v-tip="$t('roleplayChat.moltbookDisconnectTip', { name: selectedCompanion?.name })" @click="disconnectMoltbook">{{ $t('roleplayChat.moltbookDisconnect') }}</button><form v-else @submit.prevent="saveMoltbookCredentials"><label>{{ $t('roleplayChat.moltbookKey') }}<input v-model="moltbookApiKey" type="password" class="input" autocomplete="off" v-tip="$t('roleplayChat.moltbookKeyTip')" /></label><button class="bz-btn bz-btn--sm" :disabled="!moltbookApiKey || isSavingMoltbook" v-tip="moltbookApiKey ? $t('roleplayChat.moltbookConnectTip', { name: selectedCompanion?.name }) : $t('roleplayChat.moltbookKeyFirst')">{{ isSavingMoltbook ? $t('roleplayChat.moltbookConnecting') : $t('roleplayChat.moltbookConnect') }}</button></form><div v-if="moltbookFailure" class="bz-notice bz-notice--danger roleplay-card-notice" role="alert"><span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span><p class="bz-notice__body" :tabindex="moltbookFailure.detail ? 0 : undefined" v-tip="moltbookFailure.detail ? { name: $t('agentScreen.errorDetail'), text: moltbookFailure.detail } : ''">{{ said(moltbookFailure) }}</p><BzCloseButton size="sm" @click="moltbookFailure = null" /></div></details></template></HeartbeatStudio><PublicAgentSession :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
 
       <RelationshipJourney v-if="selectedCompanion && selectedScenario" ref="journeyPanel" :companion="selectedCompanion" :scene="selectedScenario" :track-id="settings.journeyTrackId" :disabled="isTyping || isProcessingMessage || isInitializingSession" @action="sendStoryAction($event)" />
@@ -1785,7 +1771,7 @@
                   v-if="msg.content && !msg.generatingText"
                   class="text-delete-btn"
                   @click="deleteMessageMedia(idx, 'text')"
-                  title="Delete text"
+                  v-tip="{ name: $t('roleplayChat.deleteText'), text: $t('roleplayChat.deleteTextTip') }"
                 >
                   <span class="material-symbols-outlined">delete</span>
                 </button>
@@ -1802,7 +1788,7 @@
                     class="image-action-btn"
                     @click="regenerateMedia(idx, true, false)"
                     :disabled="regeneratingMediaIdx === idx"
-                    title="Generate new image"
+                    v-tip="{ name: $t('roleplayChat.newImage'), text: $t('roleplayChat.newImageTip') }"
                   >
                     <span class="material-symbols-outlined">
                       {{
@@ -1815,14 +1801,14 @@
                   <button
                     class="image-action-btn"
                     @click="downloadImage(msg.image, idx)"
-                    title="Download image"
+                    v-tip="{ name: $t('roleplayChat.downloadImage'), text: $t('roleplayChat.downloadImageTip') }"
                   >
                     <span class="material-symbols-outlined">download</span>
                   </button>
                   <button
                     class="image-action-btn"
                     @click="sendToVideoGenerator(msg.image)"
-                    title="Import to video generator"
+                    v-tip="{ name: $t('roleplayChat.toVideo'), text: $t('roleplayChat.toVideoTip') }"
                   >
                     <span class="material-symbols-outlined">movie</span>
                   </button>
@@ -1830,7 +1816,7 @@
                     class="image-action-btn"
                     @click="regenerateMedia(idx, false, true)"
                     :disabled="regeneratingMediaIdx === idx"
-                    title="Generate new video"
+                    v-tip="{ name: $t('roleplayChat.newVideo'), text: $t('roleplayChat.newVideoTip') }"
                   >
                     <span class="material-symbols-outlined">
                       {{
@@ -1843,7 +1829,7 @@
                   <button
                     class="image-action-btn delete-btn"
                     @click="deleteMessageMedia(idx, 'image')"
-                    title="Delete image"
+                    v-tip="{ name: $t('roleplayChat.deleteImage'), text: $t('roleplayChat.deleteMediaTip') }"
                   >
                     <span class="material-symbols-outlined">delete</span>
                   </button>
@@ -1887,7 +1873,7 @@
                   <button
                     class="media-action-btn delete-btn"
                     @click="deleteMessageMedia(idx, 'audio')"
-                    title="Delete audio"
+                    v-tip="{ name: $t('roleplayChat.deleteAudio'), text: $t('roleplayChat.deleteMediaTip') }"
                   >
                     <span class="material-symbols-outlined">delete</span>
                   </button>
@@ -1904,7 +1890,7 @@
                   <button
                     class="media-action-btn delete-btn"
                     @click="deleteMessageMedia(idx, 'video')"
-                    title="Delete video"
+                    v-tip="{ name: $t('roleplayChat.deleteVideo'), text: $t('roleplayChat.deleteMediaTip') }"
                   >
                     <span class="material-symbols-outlined">delete</span>
                   </button>
@@ -2075,8 +2061,7 @@
             v-if="!isChatNearBottom"
             class="roleplay-scroll-bottom"
             type="button"
-            title="Scroll to latest message"
-            aria-label="Scroll to latest message"
+            v-tip="$t('roleplayChat.scrollLatest')"
             @click="scrollToBottom(true)"
           >
             <span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>
@@ -2106,7 +2091,7 @@
           <button
             class="delete is-medium"
             @click="clearUploadedImage"
-            title="Remove image"
+            v-tip="{ name: $t('roleplayChat.removeUpload'), text: $t('roleplayChat.removeUploadTip') }"
           ></button>
         </div>
         <p
@@ -2154,7 +2139,7 @@
               @click="triggerImageUpload"
               :disabled="isAnalyzingImage"
               :class="{ 'bz-btn--primary': uploadedImage }"
-              title="Upload an image for vision analysis"
+              v-tip="isAnalyzingImage ? { name: $t('roleplayChat.upload'), text: $t('roleplayChat.uploadBusy') } : { name: $t('roleplayChat.upload'), text: $t('roleplayChat.uploadTip') }"
                 >
               <span class="material-symbols-outlined is-size-1">
                 add_photo_alternate
@@ -2195,9 +2180,7 @@
                 isInitializingSession || (!userMessage.trim() && !uploadedImage)
               "
               :class="{ 'bz-btn--running': isProcessingMessage && pendingMessage }"
-                  :title="
-                isProcessingMessage ? 'Message will be queued' : 'Send message'
-              "
+                  v-tip="{ name: $t('roleplayChat.send'), text: isInitializingSession ? $t('roleplayChat.sendSetup') : !userMessage.trim() && !uploadedImage ? $t('roleplayChat.sendEmpty') : isProcessingMessage ? $t('roleplayChat.sendQueued') : '' }"
             >
               <span
                 v-if="!(isProcessingMessage && pendingMessage)"
@@ -2532,6 +2515,7 @@ import { memoryService } from "../../services/memory.service.js";
 import { voicePipelineFor } from "../../utils/voicePipeline.js";
 import { downloadCard, downloadNeed, planRows, refusedPlan } from "../../utils/downloadPresentation.js";
 import { i18n } from "../../i18n/index.js";
+import { walletFailure } from "../../services/walletFailure.js";
 import { checkSlotPurchases } from "../../services/agentSlotMint.js";
 import {
   getEip1193Provider,
@@ -3577,6 +3561,7 @@ export default {
     const removedCompanion = ref(null);
     /** A notice's sentence, from its catalog key: read at render, so it follows the owner's language. */
     const said = (notice) => i18n.t(notice.key, notice.params);
+    const aroundName = (key) => { const [before, after = ""] = i18n.t(key, { name: "\u0000" }).split("\u0000"); return [before, after]; };
     const removedText = (removed) => i18n.t("roleplayChat.companionRemoved", { name: removed.name, rule: companionRuleText(removed.verdict) });
     const profileLoaded = ref(false);
 
@@ -4551,7 +4536,7 @@ export default {
           ? { id: companion.id, key: result.reverted ? "roleplayChat.launchReverted" : result.pending ? "roleplayChat.launchUnverified" : "roleplayChat.launchCheckFailed", detail: result.error }
           : null;
       } catch (error) {
-        cardNotice.value = { id: companion.id, key: "roleplayChat.launchCheckFailed", detail: error?.message || "" };
+        cardNotice.value = { id: companion.id, ...walletFailure(error, "roleplayChat.launchCheckFailed") };
       } finally {
         refreshingLaunchId.value = null;
       }
@@ -4570,7 +4555,7 @@ export default {
         try {
           await switchNetwork("lukso");
         } catch (e) {
-          cardNotice.value = { id: companion.id, key: "roleplayChat.upSwitchFailed", detail: e?.message || "" };
+          cardNotice.value = { id: companion.id, ...walletFailure(e, "roleplayChat.upSwitchFailed") };
           return;
         }
       }
@@ -4589,7 +4574,7 @@ export default {
         await saveCompanions();
         openExternal("https://universaleverything.io/" + result.upAddress);
       } catch (e) {
-        cardNotice.value = { id: companion.id, key: "roleplayChat.upFailed", detail: e?.message || "" };
+        cardNotice.value = { id: companion.id, ...walletFailure(e, "roleplayChat.upFailed") };
       } finally {
         deployingUPForCompanionId.value = null;
       }
@@ -7906,7 +7891,7 @@ export default {
       sceneState,
       rebuildSceneState,
       // Global user profile
-      roleProfileFields, profileSaveError, profileLoaded, userProfile, cardNotice, removedCompanion, said, removedText,
+      roleProfileFields, profileSaveError, profileLoaded, userProfile, cardNotice, removedCompanion, said, aroundName, removedText,
       saveUserProfile,
       // Session persistence
       savedSessions,

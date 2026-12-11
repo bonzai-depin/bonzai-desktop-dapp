@@ -1,7 +1,7 @@
 <template>
   <section class="journey" :class="{ 'journey--setup': editable }" @keydown.esc="expanded = false" aria-label="Relationship and quests" :aria-busy="busy">
     <header class="journey__header">
-      <div v-if="editable"><span class="bz-eyebrow">Your story together</span><h3 class="fira-sans-condensed-black-italic">{{ companion.name }}</h3></div>
+      <div v-if="editable"><span class="bz-eyebrow">{{ t('roleplayJourney.eyebrow') }}</span><h3 class="fira-sans-condensed-black-italic">{{ companion.name }}</h3></div>
       <div class="journey__bond" :aria-label="`${rank} of 6 hearts: ${BOND_NAMES[rank]}`">
         <span v-for="n in 6" :key="n" class="material-symbols-outlined" :class="{ filled: n <= rank }" aria-hidden="true">favorite</span>
         <span>{{ BOND_NAMES[rank] }}</span>
@@ -35,10 +35,12 @@
 </template>
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import { useI18n } from '../../i18n/index.js';
 import { HEART_THRESHOLDS, BOND_NAMES, ACTIVITIES, hearts, newTrack, sceneChapter, expandSceneChapter, activeQuest, reduceJourney, journeyContext, loadJourneys, saveJourney, validateQuestPlan, parseStoryJSON } from '../../services/roleplayJourney.js';
 import { generateRoleplayStory } from '../../skills/flagship.js';
 const props = defineProps({ companion: { type: Object, required: true }, scene: { type: Object, required: true }, trackId: String, editable: Boolean, disabled: Boolean });
 const emit = defineEmits(['select-track', 'action']);
+const { t } = useI18n();
 const track = ref(null), tracks = ref([]), busy = ref(false), error = ref(''), notice = ref(''), expanded = ref(props.editable), tab = ref('Quests'), showNew = ref(false), trackName = ref('');
 const chapter = computed(() => track.value?.scenes[props.scene.id]);
 const rank = computed(() => hearts(track.value));
