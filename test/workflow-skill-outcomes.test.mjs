@@ -16,6 +16,7 @@ import { tcgScreenMessages } from '../src/i18n/screen-tcg.js';
 import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
 import { hubFileUrl } from '../src/shared/hubRevisions.js';
+import { taskCall } from '../src/services/heldRun.js';
 
 // The screens' own catalogs, in English: what a notice or a log line says is part of the outcome.
 const catalog = Object.assign({}, liveStreamMessages.en, fingerFrameScreenMessages.en, captioningScreenMessages.en, chartScreenMessages.en, massChatScreenMessages.en, meditationScreenMessages.en, polymarketScreenMessages.en, productionScreenMessages.en, robinhoodScreenMessages.en, tcgScreenMessages.en, workflowFailureMessages.en);
@@ -39,7 +40,8 @@ function loadSkill(name, { api = {}, fetch = async () => { throw Error('Unexpect
   const timers = [];
   const bindings = {
     ...vue, onMounted: () => {}, onUnmounted: () => {}, onBeforeUnmount: () => {}, watch: () => {},
-    window: { electronAPI: api }, fetch, getAuthHeaders: () => ({}), listAllLLMs: () => [], hubFileUrl,
+    // What a screen opened for a company task sends with each model request (heldRun.js): imported, as the screens do.
+    window: { electronAPI: api }, fetch, getAuthHeaders: () => ({}), listAllLLMs: () => [], hubFileUrl, taskCall,
     BonzaiPulse: {}, VueMarkdown: {}, BzCloseButton: {}, MintModal: {}, uuid: () => 'scan-id', i18n, vTip: {},
     // The shared rules, as imported; a screen that words its failures with a helper of its own keeps that one.
     ...Object.fromEntries(Object.entries(failureRules).filter(([key]) => !new RegExp(`\\b(?:const|let|function)\\s+${key}\\b`).test(code))),
@@ -148,6 +150,7 @@ test('model comparisons submit to the shared queue and use isolated nonstreaming
   await state.runMassChat();
   assert.equal(calls.length, 2, 'busy UI state must not discard work before it reaches the device coordinator');
   assert.equal(calls[1].isolated, true);
+  assert.equal('team' in calls[1] || 'origin' in calls[1], false, 'a comparison opened without a company task keeps the app-wide rule');
   assert.equal(state.results.value[0].response, 'Answer');
 });
 
