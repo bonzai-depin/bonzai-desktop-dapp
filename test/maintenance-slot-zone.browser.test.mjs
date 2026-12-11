@@ -9,8 +9,8 @@ import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { clockAt, instantAt, dateIn, skippedClock, clockWords } from '../src/shared/proposalDay.js';
-import { placesOf, literal, watchZoneIds, zoneIdsSaid } from './helpers/zone-place.mjs';
+import { clockAt, instantAt, dateIn, clockWords } from '../src/shared/proposalDay.js';
+import { placesOf, literal, watchZoneIds, zoneIdsSaid, nextSkipped } from './helpers/zone-place.mjs';
 import { waitForFonts } from './helpers/fonts-loaded.mjs';
 const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
 const DAY = 86400000, ZONE = 'America/Martinique';
@@ -140,8 +140,7 @@ test("an owner on the contract's own clock reads the hour with no zone beside it
 test("a time the contract's clock skips is set to the hour kept, and the owner is told so", { skip: !url, timeout: 180000 }, async () => {
   const PARIS = 'Europe/Paris';
   // The next night Paris's clocks go forward, within the year a visit can be set in.
-  let gap = null;
-  for (let d = 1; d <= 366 && !gap; d++) gap = skippedClock(`${dateIn(Date.now() + d * DAY, PARIS)}T02:30`, PARIS);
+  const gap = nextSkipped(PARIS);
   assert.ok(gap && gap.kept.endsWith('T03:30'), 'Paris skips 02:30 one night a year');
   const at = instantAt(`${dateIn(Date.now() + 4 * DAY, PARIS)}T09:00`, PARIS);
   const said = `02:30 n’existe pas le ${clockWords(gap.asked, 'fr', { weekday: 'long', day: 'numeric', month: 'long' })} ; créneau réglé sur 03:30.`;

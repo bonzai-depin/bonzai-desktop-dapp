@@ -16,8 +16,8 @@ import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { clockAt, instantAt, noonOf, dateIn, skippedClock, clockWords } from '../src/shared/proposalDay.js';
-import { placesOf, literal, cutWords, watchZoneIds, zoneIdsSaid } from './helpers/zone-place.mjs';
+import { clockAt, instantAt, noonOf, dateIn, clockWords } from '../src/shared/proposalDay.js';
+import { placesOf, literal, cutWords, watchZoneIds, zoneIdsSaid, nextSkipped } from './helpers/zone-place.mjs';
 import { waitForFonts } from './helpers/fonts-loaded.mjs';
 const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
 const HOUR = 3600000, DAY = 24 * HOUR, ZONE = 'America/Martinique', PARIS = 'Europe/Paris';
@@ -26,8 +26,7 @@ const DEVICES = ['Pacific/Auckland', 'America/St_Johns', ZONE];
 // 09:00 in Fort-de-France (UTC−4, no summer time), four days from now.
 const SLOT = Math.floor(Date.now() / DAY) * DAY + 4 * DAY + 13 * HOUR;
 // The next night Paris's clocks go forward: 02:30 does not exist, and is kept as 03:30.
-let gap = null;
-for (let d = 1; d <= 366 && !gap; d++) gap = skippedClock(`${dateIn(Date.now() + d * DAY, PARIS)}T02:30`, PARIS);
+const gap = nextSkipped(PARIS);
 const skipped = (words) => `02:30 n’existe pas le ${clockWords(gap.asked, 'fr', { weekday: 'long', day: 'numeric', month: 'long' })} ; ${words} sur 03:30.`;
 // A zone is named as its place's time, in the app's language, as the browser that draws the page names it (review 64).
 const PLACE = {};
@@ -584,8 +583,7 @@ for (const device of DEVICES)
       assert.equal(await own.inputValue(), clockAt(SLOT, 'Pacific/Auckland'));
       // A time Auckland's clock skips is told under the field; when another request is opened the line goes with it,
       // since the time now shown is not one the owner typed.
-      let jump = null;
-      for (let d = 1; d <= 366 && !jump; d++) jump = skippedClock(`${dateIn(Date.now() + d * DAY, 'Pacific/Auckland')}T02:30`, 'Pacific/Auckland');
+      const jump = nextSkipped('Pacific/Auckland');
       const note = page.locator('.zone-clock__moved');
       assert.equal(await note.count(), 0);
       await own.fill(jump.asked);

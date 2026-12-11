@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runFixture } from './helpers/company-fixture.mjs';
 import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, zoneName, slotZone, skippedClock, clockWords, typedInstant, zoneSuffix, sharedZone, shortTime } from '../src/shared/proposalDay.js';
+import { nextSkipped } from './helpers/zone-place.mjs';
 import { ZONE_ID } from './helpers/zone-place.mjs';
 import { workOrderIntakePayload } from '../src/services/company/gmaoPresentation.js';
 import { maintenanceProposalCard } from '../src/services/company/approvalCard.js';
@@ -209,14 +210,38 @@ test("a zone is named as a place's time in the reader's language, never by its i
   } finally { Intl.DateTimeFormat = Real; }
 });
 
+// The screen tests type the hour a clock skips, so they look for the next night it does. They stepped 24 hours at a
+// time from now: in the last hour of the day in Paris, a day later is already past midnight on the day after the
+// clocks go forward, so that day was never tried, and both tests failed every evening from 23:00 to midnight (and
+// Auckland's from midnight to 01:00 there). The search goes by calendar days.
+test('the night a clock skips an hour is found from any hour of the day', () => {
+  const HOUR = 3600000;
+  // Every quarter of an hour of the two days a week before the clocks go forward: the answer never depends on the
+  // hour it is asked at.
+  for (const [zone, from, asked, kept] of [
+    ['Europe/Paris', Date.UTC(2027, 2, 20), '2027-03-28T02:30', '2027-03-28T03:30'],
+    ['Pacific/Auckland', Date.UTC(2027, 8, 18), '2027-09-26T02:30', '2027-09-26T03:30'],
+  ])
+    for (let quarter = 0; quarter < 192; quarter++) {
+      const now = from + quarter * HOUR / 4, gap = nextSkipped(zone, '02:30', now);
+      assert.deepEqual([gap?.asked, gap?.kept], [asked, kept], `${zone}, asked at ${new Date(now).toISOString()}`);
+    }
+  // The evening the tests failed on: 23:30 in Paris on 11 December 2026, months before the night itself.
+  assert.equal(nextSkipped('Europe/Paris', '02:30', Date.UTC(2026, 11, 11, 22, 30)).asked, '2027-03-28T02:30');
+  // The day itself is not "the next night": asked after the jump, the answer is next year's.
+  assert.equal(nextSkipped('Europe/Paris', '02:30', Date.UTC(2027, 2, 28, 12)).asked, '2028-03-26T02:30');
+  // A zone whose clock never goes forward has no such night.
+  assert.equal(nextSkipped('America/Martinique', '02:30', Date.UTC(2026, 11, 11)), null);
+});
+
 test('the same holds on a device in Auckland and in St. John\'s', { skip: !!process.env.BONZAI_ZONE_CHILD }, () => {
   // A run started from inside the test runner inherits its context and reports nothing, pass or fail: the child
-  // gets none, and must say it ran the six tests above.
+  // gets none, and must say it ran the seven tests above.
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   for (const TZ of DEVICES) {
     const run = spawnSync(process.execPath, ['--test', fileURLToPath(import.meta.url)], { env: { ...env, TZ, BONZAI_ZONE_CHILD: '1' }, encoding: 'utf8' });
     assert.equal(run.status, 0, `${TZ}\n${run.stdout}\n${run.stderr}`);
-    assert.match(run.stdout, /pass 6\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
+    assert.match(run.stdout, /pass 7\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
   }
 });
 
@@ -271,4 +296,3 @@ test('a kept day is said as the day its date field shows, whatever the device', 
   }
   assert.ok(off > 0, 'the device clock is a day off for some of these: the reason the list reads the team zone');
 });
-

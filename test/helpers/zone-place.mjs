@@ -1,3 +1,4 @@
+import { dateIn, skippedClock } from '../../src/shared/proposalDay.js';
 // A zone as an owner reads it (review 64, D1): the time of a place, in the app's language, never the identifier
 // programs keep ("America/Martinique"), which reads as a path and was cut at its stroke in a narrow column. The name
 // is Intl's generic long name, and engines word it by their own data ("heure de l’Atlantique", "heure normale de
@@ -66,3 +67,18 @@ export const cutWords = (locator) => locator.evaluate((el) => {
     }
   return cut;
 });
+
+/**
+ * The next night a zone's clock skips `time`, looked for one calendar day at a time, within the year a visit can be
+ * set in. Stepping 24 hours at a time from now misses the very day the clock goes forward whenever now is in that
+ * day's last hour there: a day later it is already past midnight on the day after. The tests that stepped so failed
+ * every evening from 23:00 to midnight in Paris, and passed the rest of the day.
+ */
+export function nextSkipped(zone, time = '02:30', now = Date.now()) {
+  const [year, month, day] = dateIn(now, zone).split('-').map(Number);
+  for (let n = 1; n <= 366; n++) {
+    const gap = skippedClock(`${new Date(Date.UTC(year, month - 1, day + n)).toISOString().slice(0, 10)}T${time}`, zone);
+    if (gap) return gap;
+  }
+  return null;
+}
