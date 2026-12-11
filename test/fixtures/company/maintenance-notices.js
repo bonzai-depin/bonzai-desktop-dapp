@@ -256,4 +256,33 @@ links.setLinkRequests(id, readOnly.link.id, { enabled: false });
 assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Encore" }), at: now + 2 * 3600000 })).status, 404);
 const after = await call(`/c/${readOnly.token}/`, { at: now + 2 * 3600000 });
 assert.ok(after.body.includes("Climatisation en panne &lt;script&gt;") && !after.body.includes("<script>") && !after.body.includes('action="request"'));
+// ── A contract's days are calendar days: it runs to the end of its last day on the sites' clock (review 64) ──
+// Its days were read as instants at UTC midnight. In Fort-de-France a contract ending on 31 January read "ended",
+// and its notice "lapsed", from 20:00 on the 30th; one starting on 1 February read "active" from 20:00 on the 31st.
+{
+  const days = "contract-days", FDF = "America/Martinique";
+  companies.save({ ...makeCharter({ name: "Atelier Antilles", mission: "Maintain client sites" }), id: days, name: "Atelier Antilles", status: "active", roles: { CEO: { companion: "a" } }, experience: { timezone: FDF } });
+  const client = ops.saveClient(days, { name: "ACME", email: "contact@acme.example" });
+  gmao.saveSite(days, { name: "SITE LAMENTIN", trigram: "LAM", clientId: client.id });
+  // As the contract's form keeps a day: its midnight in UTC.
+  const ending = ops.saveServiceContract(days, { clientId: client.id, name: "Contrat janvier", endsAt: Date.UTC(2027, 0, 31) });
+  const starting = ops.saveServiceContract(days, { clientId: client.id, name: "Contrat février", startsAt: Date.UTC(2027, 1, 1), endsAt: Date.UTC(2028, 0, 31) });
+  const lapsing = (at, contract = ending) => noticed.notices(days, { now: at }).find((n) => n.code === "contract_lapsing")?.refs.find((r) => r.id === contract.id);
+  const said = (at, words) => keys(figure(noticed.ask(days, { question: words, now: at })));
+  // 30 January, 20:30 on site: the 31st has begun in UTC, and the contract has a whole day left.
+  const eveningBefore = Date.UTC(2027, 0, 31, 0, 30);
+  assert.deepEqual([lapsing(eveningBefore).endsOn, lapsing(eveningBefore).lapsed], ["2027-01-31", false]);
+  assert.deepEqual([said(eveningBefore, "Contrats terminés"), said(eveningBefore, "Contrats en cours"), said(eveningBefore, "Contrats à venir")], [[], [ending.id], [starting.id]]);
+  // 31 January, 23:00 on site: its last day is not over, and the next contract has not started.
+  const lastEvening = Date.UTC(2027, 1, 1, 3);
+  assert.equal(lapsing(lastEvening).lapsed, false);
+  assert.deepEqual([said(lastEvening, "Contrats terminés"), said(lastEvening, "Contrats en cours"), said(lastEvening, "Contrats à venir")], [[], [ending.id], [starting.id]]);
+  // 1 February, 00:30 on site: one is over, the other has started.
+  const nextMorning = Date.UTC(2027, 1, 1, 4, 30);
+  assert.equal(lapsing(nextMorning).lapsed, true);
+  assert.deepEqual([said(nextMorning, "Contrats terminés"), said(nextMorning, "Contrats en cours"), said(nextMorning, "Contrats à venir")], [[ending.id], [starting.id], []]);
+  // The notice counts days on site: it is raised from 60 days before the last day, to 30 days after it.
+  const noon = (y, m, d) => Date.UTC(y, m, d, 16);
+  assert.deepEqual([lapsing(noon(2026, 11, 2)), !!lapsing(noon(2026, 11, 3)), !!lapsing(noon(2027, 2, 2)), lapsing(noon(2027, 2, 3))], [undefined, true, true, undefined]);
+}
 console.log("Maintenance notices passed");

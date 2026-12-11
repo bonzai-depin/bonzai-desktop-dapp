@@ -11,8 +11,8 @@ import { parseQuestion, answers, periodField } from "../../../shared/maintenance
 import { validateQuery, runQuery, wordQuery } from "../../../shared/maintenanceQueries.js";
 import { repeatFailures, deadlineDrift, lateAcknowledgements, HISTORY_RULES } from "../../../shared/maintenanceHistory.js";
 import { proposeSlot } from "../../../shared/maintenanceSlots.js";
-import { slotProblem } from "../../../shared/proposalDay.js";
-import { workOrderZone } from "./companyZone.js";
+import { slotProblem, calendarDay } from "../../../shared/proposalDay.js";
+import { workOrderZone, sitesZone } from "./companyZone.js";
 import * as automation from "./gmaoAutomation.js";
 
 const DAY = 86400000;
@@ -25,6 +25,14 @@ const orderLabel = (o) => `${o.client_oi_number || o.work_order_number} · ${o.t
  * likely duplicates, contracts about to lapse and records missing what the work needs. Each notice is
  * a fixed query over the records and names them; it changes nothing by itself.
  */
+/**
+ * Review 64. A contract's days are calendar days, each kept as its midnight in UTC (the contract's form). A contract
+ * runs to the end of its last day on the sites' clock and starts when its first day does there. Read as instants, a
+ * contract ending on the 31st was over from 20:00 on the 30th in Fort-de-France. Returns how many days from today,
+ * on site, a kept day is: 0 today, negative once it is past.
+ */
+const contractDays = (companyId, now) => { const today = calendarDay(now, sitesZone(companyId)); return (ms) => calendarDay(ms, "UTC") - today; };
+
 export function notices(companyId, { now = Date.now(), clientId = null, full = false } = {}) {
   if (clientId) owned("gmao_clients", companyId, clientId);
   const sites = db().prepare("SELECT id, name, client_id FROM gmao_sites WHERE company_id=?").all(companyId).filter((s) => !clientId || s.client_id === clientId);
@@ -57,7 +65,9 @@ export function notices(companyId, { now = Date.now(), clientId = null, full = f
   add("duplicates_suspected", [...dup.values()].map(ref));
 
   const contracts = db().prepare("SELECT id, client_id, name, ends_at FROM gmao_service_contracts WHERE company_id=? AND ends_at IS NOT NULL").all(companyId).filter((c) => !clientId || c.client_id === clientId);
-  add("contract_lapsing", contracts.filter((c) => c.ends_at >= now - 30 * DAY && c.ends_at < now + 60 * DAY).map((c) => ({ type: "contract", id: c.id, clientId: c.client_id, label: c.name, endsOn: new Date(c.ends_at).toISOString().slice(0, 10), lapsed: c.ends_at < now })));
+  // Ended in the last 30 days, or ending within 60: counted in days on site, the last day being a day of the contract.
+  const daysTo = contractDays(companyId, now);
+  add("contract_lapsing", contracts.filter((c) => daysTo(c.ends_at) >= -30 && daysTo(c.ends_at) < 60).map((c) => ({ type: "contract", id: c.id, clientId: c.client_id, label: c.name, endsOn: new Date(c.ends_at).toISOString().slice(0, 10), lapsed: daysTo(c.ends_at) < 0 })));
 
   // A client with open work and no way to be told about it; a site that belongs to nobody.
   const busy = new Set(orders.filter(open).map((o) => sites.find((s) => s.id === o.site_id)?.client_id).filter(Boolean));
@@ -294,10 +304,12 @@ function queryRecords(companyId, entity, sites, now) {
       id: r.id, label: `${String(r.description || "").replace(/\s+/g, " ").slice(0, 80)} · ${orderLabel(r)}`.slice(0, 160), open: opens(r), refs: orderRefs(r),
       states: r.status === "received" ? ["received"] : r.status === "cancelled" ? ["cancelled"] : r.status === "ordered" ? ["ordered", "waiting"] : ["waiting"], texts: { supplier: r.supplier || r.supplier_name || "" },
       dates: { requested: r.requested_at, ordered: r.ordered_at, received: r.received_at, due: r.due_at }, amounts: { amount: r.amount_cents || 0 } }));
-  if (entity === "contracts")
+  if (entity === "contracts") {
+    const daysTo = contractDays(companyId, now);
     return all("SELECT id, client_id, name, reference, starts_at, ends_at FROM gmao_service_contracts WHERE company_id=? ORDER BY name").map((r) => ({
       id: r.id, label: [r.name, r.reference].filter(Boolean).join(" · ").slice(0, 160), open: null, refs: { client: r.client_id },
-      states: [r.ends_at && r.ends_at < now ? "ended" : r.starts_at && r.starts_at > now ? "upcoming" : "active"], dates: { starts: r.starts_at, ends: r.ends_at }, amounts: {} }));
+      states: [r.ends_at && daysTo(r.ends_at) < 0 ? "ended" : r.starts_at && daysTo(r.starts_at) > 0 ? "upcoming" : "active"], dates: { starts: r.starts_at, ends: r.ends_at }, amounts: {} }));
+  }
   return all("SELECT id, site_id, asset_code, equipment_type, brand, operational, criticality, last_service_at, next_service_at FROM gmao_assets WHERE company_id=? ORDER BY asset_code").map((r) => ({
     id: r.id, label: [r.asset_code, r.equipment_type].filter(Boolean).join(" · ").slice(0, 160), open: null, refs: { client: clientOf.get(r.site_id) || null, site: r.site_id },
     states: [r.operational ? "in_service" : "out_of_service"], enums: { criticality: r.criticality }, texts: { type: r.equipment_type || "", brand: r.brand || "" },
