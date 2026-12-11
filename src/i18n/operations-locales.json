@@ -457,7 +457,6 @@
     "cmms_3640c3766": "{count} [[count|one=oferta aceptada por transmitir al equipo que la realiza|other=ofertas aceptadas por transmitir al equipo que las realiza]]",
     "cmms_365b9ff5b": "Reinicie BonzAI para encargar trabajo al equipo.",
     "cmms_367920fcf": "Lo que cambió vuelve a quedar como estaba, y este tipo de acción espera de nuevo su aprobación.",
-    "cmms_368167b31": "Haga clic para ajustar, en minutos, con qué frecuencia el coordinador y los miembros retoman su trabajo.",
     "cmms_3693f7fbc": "[[count|one=objetivo con retraso|other=objetivos con retraso]]",
     "cmms_36aa7608d": "Descartar las {count}",
     "cmms_36b866d56": "Nada se elimina desde una frase.",
@@ -1025,7 +1024,6 @@
     "cmms_7a08dc0d2": "{count} [[count|one=columna|other=columnas]] en el formato de este cliente. Los archivos estándar siguen disponibles.",
     "cmms_7a972b41a": "Cada columna necesita un nombre.",
     "cmms_7aba9111a": "Un modelo de este equipo no cabe en este dispositivo, y ninguna versión más pequeña cabe.",
-    "cmms_7abe49894": "Haga clic para ajustar la libertad que se deja al equipo, lo que recuerda de las conversaciones, la zona horaria y el resumen diario.",
     "cmms_7ac42589d": "El pago es suyo, desde su banco. El equipo puede preparar lo que lo justifica si le confía ese trabajo.",
     "cmms_7ac620b22": "{count} [[count|one=respuesta depositada|other=respuestas depositadas]] en {days} días.",
     "cmms_7acf87e02": "El recordatorio de lo que el equipo debe lograr. A la derecha, confíele un documento o escríbale una instrucción.",
@@ -1107,7 +1105,6 @@
     "cmms_83118621d": "Por revisar",
     "cmms_832993670": "Confirmada: {date} · autorizado por {name}",
     "cmms_833384c4f": "{count} [[count|one=reclamación abierta|other=reclamaciones abiertas]] desde hace más de 7 días",
-    "cmms_83adc7bce": "Autonomía y memoria",
     "cmms_83bab0856": "Trabajos transmitidos. Cuentan como entregados cuando el equipo elegido ha creado su intervención: los encuentra en «Por decidir».",
     "cmms_83edd6f01": "Por ejemplo: en el sitio 9:00-11:30, recargados 2 kg de R32, sustituido 1 filtro.",
     "cmms_841036961": "Escriba el mensaje.",
@@ -2713,7 +2710,8 @@
     "cmms_0c8aafcfa": "Estos contactos los escribió el agente del equipo. Guardados aquí, pasan a ser suyos.",
     "cmms_cd612e87a": "{currency}, la moneda del libro mayor del equipo",
     "cmms_d8b21a674": "Preparado",
-    "cmms_4091d5de3": "Publica cada próximo informe mensual de {client} en su página sin consultarle antes. No se envía nada por correo."
+    "cmms_4091d5de3": "Publica cada próximo informe mensual de {client} en su página sin consultarle antes. No se envía nada por correo.",
+    "cmms_3b38507f6": "Haga clic para ajustar la zona horaria del equipo y, en minutos, con qué frecuencia el coordinador y los miembros retoman su trabajo."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -3173,7 +3171,6 @@
     "cmms_3640c3766": "実施チームへ引き継ぐ受諾済みの提案 {count} 件",
     "cmms_365b9ff5b": "チームに作業を任せるには BonzAI を再起動してください。",
     "cmms_367920fcf": "変更された内容は元に戻り、この種類の操作は再びあなたの承認を待ちます。",
-    "cmms_368167b31": "クリックして、コーディネーターとメンバーが作業を再開する頻度を分単位で設定します。",
     "cmms_3693f7fbc": "期限を過ぎた目標",
     "cmms_36aa7608d": "{count} 件すべて却下",
     "cmms_36b866d56": "文からは何も削除されません。",
@@ -3741,7 +3738,6 @@
     "cmms_7a08dc0d2": "この顧客の形式で {count} 列。標準ファイルも引き続き利用できます。",
     "cmms_7a972b41a": "すべての列に名前が必要です。",
     "cmms_7aba9111a": "このチームのモデルの一つがこのデバイスに収まらず、収まる小さいバージョンもありません。",
-    "cmms_7abe49894": "クリックして、チームに任せる裁量、会話から記憶する内容、タイムゾーン、日次報告を設定します。",
     "cmms_7ac42589d": "支払いはご自身で銀行から行ってください。依頼いただければ、チームが根拠資料を準備できます。",
     "cmms_7ac620b22": "{days} 日間で提出した応札 {count} 件。",
     "cmms_7acf87e02": "チームが達成すべきことの確認です。右側で、チームに書類を預けたり、指示を書いたりできます。",
@@ -3823,7 +3819,6 @@
     "cmms_83118621d": "要確認",
     "cmms_832993670": "確定：{date} · {name} が許可",
     "cmms_833384c4f": "7 日以上未解決の苦情 {count} 件",
-    "cmms_83adc7bce": "自律性と記憶",
     "cmms_83bab0856": "作業を引き継ぎました。選択したチームが作業指示を作成した時点で納品済みと数えます。そのチームの「決定待ち」にあります。",
     "cmms_83edd6f01": "例：9:00-11:30 現場、R32 を 2 kg 充填、フィルター 1 個交換。",
     "cmms_841036961": "メッセージを書いてください。",
@@ -5429,7 +5424,8 @@
     "cmms_0c8aafcfa": "これらの連絡先はチームのエージェントが書きました。ここで保存すると、あなたのものになります。",
     "cmms_cd612e87a": "{currency}（チームの元帳の通貨）",
     "cmms_d8b21a674": "準備済み",
-    "cmms_4091d5de3": "{client} の今後の月次レポートを、事前に確認せずにそのページへ公開します。メールは送信されません。"
+    "cmms_4091d5de3": "{client} の今後の月次レポートを、事前に確認せずにそのページへ公開します。メールは送信されません。",
+    "cmms_3b38507f6": "クリックして、チームのタイムゾーンと、コーディネーターとメンバーが作業を再開する間隔（分）を設定します。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -5889,7 +5885,6 @@
     "cmms_3640c3766": "수행 팀에 전달할 수락된 제안 {count}건",
     "cmms_365b9ff5b": "팀에 작업을 맡기려면 BonzAI를 다시 시작하세요.",
     "cmms_367920fcf": "변경된 내용은 원래대로 되돌아가며, 이 유형의 작업은 다시 승인을 기다립니다.",
-    "cmms_368167b31": "클릭하여 코디네이터와 멤버가 작업을 재개하는 주기를 분 단위로 설정하세요.",
     "cmms_3693f7fbc": "기한이 지난 목표",
     "cmms_36aa7608d": "{count}건 모두 제외",
     "cmms_36b866d56": "문장 하나로는 아무것도 삭제되지 않습니다.",
@@ -6457,7 +6452,6 @@
     "cmms_7a08dc0d2": "이 고객 형식의 열 {count}개. 표준 파일도 계속 받을 수 있습니다.",
     "cmms_7a972b41a": "모든 열에 이름이 필요합니다.",
     "cmms_7aba9111a": "이 팀의 모델 하나가 이 기기에 맞지 않으며, 맞는 더 작은 버전도 없습니다.",
-    "cmms_7abe49894": "클릭하여 팀에 맡길 자율 범위, 대화에서 기억할 내용, 시간대, 일일 브리핑을 설정하세요.",
     "cmms_7ac42589d": "결제는 귀하가 은행에서 직접 합니다. 맡기시면 팀이 근거 자료를 준비할 수 있습니다.",
     "cmms_7ac620b22": "{days}일 동안 제출된 응찰 {count}건.",
     "cmms_7acf87e02": "팀이 달성해야 할 일을 다시 알려 줍니다. 오른쪽에서 팀에 문서를 맡기거나 지시를 작성하세요.",
@@ -6539,7 +6533,6 @@
     "cmms_83118621d": "검토 필요",
     "cmms_832993670": "확정: {date} · {name} 승인",
     "cmms_833384c4f": "7일 넘게 열려 있는 불만 {count}건",
-    "cmms_83adc7bce": "자율성과 기억",
     "cmms_83bab0856": "작업을 이관했습니다. 선택한 팀이 작업 지시를 만들면 전달된 것으로 계산됩니다. 해당 팀의 “결정할 사항”에 있습니다.",
     "cmms_83edd6f01": "예: 9:00-11:30 현장, R32 2 kg 충전, 필터 1개 교체.",
     "cmms_841036961": "메시지를 작성해 주세요.",
@@ -8145,7 +8138,8 @@
     "cmms_0c8aafcfa": "이 연락처는 팀의 에이전트가 작성했습니다. 여기서 저장하면 귀하의 연락처가 됩니다.",
     "cmms_cd612e87a": "{currency}, 팀 원장의 통화",
     "cmms_d8b21a674": "준비됨",
-    "cmms_4091d5de3": "{client}의 다음 월간 보고서를 먼저 묻지 않고 해당 페이지에 게시합니다. 이메일은 보내지 않습니다."
+    "cmms_4091d5de3": "{client}의 다음 월간 보고서를 먼저 묻지 않고 해당 페이지에 게시합니다. 이메일은 보내지 않습니다.",
+    "cmms_3b38507f6": "클릭하여 팀의 시간대와, 코디네이터와 구성원이 작업을 다시 시작하는 주기(분)를 설정합니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -8605,7 +8599,6 @@
     "cmms_3640c3766": "Принятых предложений к передаче команде-исполнителю: {count}",
     "cmms_365b9ff5b": "Перезапустите BonzAI, чтобы поручать работу команде.",
     "cmms_367920fcf": "Изменённое возвращается как было, и действия этого типа снова ждут вашего одобрения.",
-    "cmms_368167b31": "Нажмите, чтобы задать в минутах, как часто координатор и участники возвращаются к работе.",
     "cmms_3693f7fbc": "[[count|one=цель с просроченным сроком|few=цели с просроченным сроком|many=целей с просроченным сроком|other=цели с просроченным сроком]]",
     "cmms_36aa7608d": "Отклонить все ({count})",
     "cmms_36b866d56": "По одной фразе ничего не удаляется.",
@@ -9173,7 +9166,6 @@
     "cmms_7a08dc0d2": "Столбцов в формате клиента: {count}. Стандартные файлы остаются доступны.",
     "cmms_7a972b41a": "У каждого столбца должно быть название.",
     "cmms_7aba9111a": "Одна из моделей команды не помещается на этом устройстве, и ни одна меньшая версия тоже.",
-    "cmms_7abe49894": "Нажмите, чтобы настроить степень свободы команды, то, что она запоминает из разговоров, часовой пояс и ежедневную сводку.",
     "cmms_7ac42589d": "Платёж выполняете вы, через свой банк. Команда может подготовить обоснование, если вы поручите ей эту работу.",
     "cmms_7ac620b22": "За {days} [[days|one=день|few=дня|many=дней|other=дня]] подано ответов: {count}.",
     "cmms_7acf87e02": "Напоминание о том, чего должна достичь команда. Справа передайте ей документ или напишите указание.",
@@ -9255,7 +9247,6 @@
     "cmms_83118621d": "Требует проверки",
     "cmms_832993670": "Назначено: {date} · разрешил(а) {name}",
     "cmms_833384c4f": "Жалоб, открытых более 7 дней: {count}",
-    "cmms_83adc7bce": "Автономия и память",
     "cmms_83bab0856": "Работы переданы. Они считаются доставленными, когда выбранная команда создаст наряд: она найдёт их в разделе «К решению».",
     "cmms_83edd6f01": "Например: на объекте 9:00-11:30, заправлено 2 kg R32, заменён 1 фильтр.",
     "cmms_841036961": "Напишите сообщение.",
@@ -10861,7 +10852,8 @@
     "cmms_0c8aafcfa": "Эти контакты записал агент команды. Сохранённые здесь, они становятся вашими.",
     "cmms_cd612e87a": "{currency}, валюта книги учёта команды",
     "cmms_d8b21a674": "Подготовлено",
-    "cmms_4091d5de3": "Публикует каждый следующий ежемесячный отчёт {client} на его странице, не спрашивая вас. Ничего не отправляется по почте."
+    "cmms_4091d5de3": "Публикует каждый следующий ежемесячный отчёт {client} на его странице, не спрашивая вас. Ничего не отправляется по почте.",
+    "cmms_3b38507f6": "Нажмите, чтобы задать часовой пояс команды и то, как часто (в минутах) координатор и участники возвращаются к работе."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -11321,7 +11313,6 @@
     "cmms_3640c3766": "{count} 份已接受的报价待移交执行团队",
     "cmms_365b9ff5b": "请重启 BonzAI 以便向团队交付工作。",
     "cmms_367920fcf": "它所做的更改将恢复原样，此类操作将再次等待您的批准。",
-    "cmms_368167b31": "点击以分钟为单位设置协调员和成员多久继续一次工作。",
     "cmms_3693f7fbc": "已逾期的目标",
     "cmms_36aa7608d": "全部忽略（{count}）",
     "cmms_36b866d56": "不会凭一句话删除任何内容。",
@@ -11889,7 +11880,6 @@
     "cmms_7a08dc0d2": "{count} 列采用该客户的格式。标准文件仍可使用。",
     "cmms_7a972b41a": "每一列都需要名称。",
     "cmms_7aba9111a": "此团队的一个模型无法在此设备上运行，也没有可运行的较小版本。",
-    "cmms_7abe49894": "点击设置团队的自主程度、它从对话中记住的内容、时区和每日简报。",
     "cmms_7ac42589d": "付款由您通过银行完成。若您交办，团队可准备相关凭据。",
     "cmms_7ac620b22": "{days} 天内递交 {count} 份投标文件。",
     "cmms_7acf87e02": "提醒团队需要完成的目标。在右侧，您可以交给它一份文件或给它写一条指示。",
@@ -11971,7 +11961,6 @@
     "cmms_83118621d": "需要复核",
     "cmms_832993670": "已确定：{date} · 由 {name} 授权",
     "cmms_833384c4f": "{count} 件投诉已超过 7 天未结",
-    "cmms_83adc7bce": "自主权与记忆",
     "cmms_83bab0856": "工作已移交。所选团队创建工单后才算交付：该团队可在“待决定”下找到。",
     "cmms_83edd6f01": "例如：9:00-11:30 在现场，补充 2 kg R32，更换 1 个过滤器。",
     "cmms_841036961": "请写下消息。",
@@ -13577,6 +13566,7 @@
     "cmms_0c8aafcfa": "这些联系人由团队的智能体写入。在此保存后，它们即归您所有。",
     "cmms_cd612e87a": "{currency}，团队账簿的币种",
     "cmms_d8b21a674": "已准备",
-    "cmms_4091d5de3": "此后 {client} 的每份月度报告都将直接发布到其页面，不再先询问您。不会发送任何电子邮件。"
+    "cmms_4091d5de3": "此后 {client} 的每份月度报告都将直接发布到其页面，不再先询问您。不会发送任何电子邮件。",
+    "cmms_3b38507f6": "点击可设置团队的时区，以及协调员和成员每隔多少分钟重新开始工作。"
   }
 }

@@ -732,45 +732,16 @@
             <CompanyRenderLimit :key="charter.id" :charter="charter" />
           </section>
 
-          <section v-show="teamSettingsSection === 'autonomy'" class="charter-card">
-            <div class="charter-card__head">
-              <span class="material-symbols-outlined">verified_user</span>
-              <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecAutonomy') }}</h3>
-            </div>
-            <div class="charter-card__grid">
-              <label class="charter-field">
-                <span>{{ $t('companyScreen.setAutonomy') }}</span>
-                <select :aria-label="$t('companyScreen.setAutonomy')" v-model="charterDraft.autonomy" class="company-admin-select">
-                  <option value="guided">{{ $t('companyScreen.setAutonomyGuided') }}</option>
-                  <option value="balanced">{{ $t('companyScreen.setAutonomyBalanced') }}</option>
-                  <option value="autonomous">{{ $t('companyScreen.setAutonomyFree') }}</option>
-                </select>
-              </label>
-              <label class="charter-field">
-                <span>{{ $t('companyScreen.setMemory') }}</span>
-                <select :aria-label="$t('companyScreen.setMemory')" v-model="charterDraft.memory" class="company-admin-select">
-                  <option value="full">{{ $t('companyScreen.setMemoryFull') }}</option>
-                  <option value="summarized">{{ $t('companyScreen.setMemorySummary') }}</option>
-                  <option value="session">{{ $t('companyScreen.setMemorySession') }}</option>
-                </select>
-              </label>
-              <label v-tip="$t('companyScreen.setZoneTip')" class="charter-field">
-                <span>{{ $t('companyScreen.setZone') }}</span>
-                <input v-model.trim="charterDraft.timezone" class="input is-medium" placeholder="Europe/Paris" />
-              </label>
-              <label class="charter-field">
-                <span>{{ $t('companyScreen.setDailyBrief') }}</span>
-                <input v-model="charterDraft.dailyBrief" type="checkbox" class="charter-toggle" />
-              </label>
-            </div>
-          </section>
-
           <section v-show="teamSettingsSection === 'cadence'" class="charter-card">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">schedule</span>
               <h3 class="fira-sans-condensed-black-italic">{{ $t('companyScreen.setSecCadence') }}</h3>
             </div>
             <div class="charter-card__grid">
+              <label v-tip="$t('companyScreen.setZoneTip')" class="charter-field charter-field--wide">
+                <span>{{ $t('companyScreen.setZone') }}</span>
+                <input v-model.trim="charterDraft.timezone" class="input is-medium" placeholder="Europe/Paris" />
+              </label>
               <label v-tip="$t('companyScreen.setCoordinatorCadenceTip')" class="charter-field">
                 <span>{{ $t('companyScreen.setCoordinatorCadence') }}</span>
                 <input v-model.number="charterDraft.ceoMin" class="input is-medium" type="number" min="1" step="1" />
@@ -791,8 +762,7 @@
               <label v-tip="$t('companyScreen.setTextModeTip')" class="charter-field">
                 <span>{{ $t('companyScreen.setTextMode') }}</span>
                 <select :aria-label="$t('companyScreen.setTextMode')" v-model="charterDraft.llmMode" class="company-admin-select">
-                  <option value="swap">{{ $t('companyScreen.setTextSwap') }}</option>
-                  <option value="sequential">{{ $t('companyScreen.setTextSequential') }}</option>
+                  <option value="sequential">{{ $t('companyScreen.setTextOne') }}</option>
                   <option value="parallel">{{ $t('companyScreen.setTextParallel') }}</option>
                 </select>
               </label>
@@ -1282,6 +1252,7 @@ import { shownError } from "../../i18n/registerHold.js";
 import { taskDescription } from "../../services/company/taskPresentation.js";
 import { i18n } from "../../i18n/index.js";
 import { validZone, deviceZone } from "../../shared/proposalDay.js";
+import { textModeChoice, textModeSaved } from "../../services/company/charter.js";
 import { companionAvatar, formatModelLabel, formatRoleTitle } from "../../services/company/presentation.js";
 import { buildWorkspaceBlueprint, hydrateWorkspaceChannels } from "../../services/company/workspaceBlueprints.js";
 
@@ -1386,7 +1357,6 @@ export default {
       { id: 'identity', label: i18n.t('companyScreen.setSecIdentity'), icon: 'badge' },
       { id: 'style', label: i18n.t('companyScreen.setSecStyle'), icon: 'chat' },
       { id: 'money', label: i18n.t('companyScreen.setSecMoney'), icon: 'account_balance_wallet' },
-      { id: 'autonomy', label: i18n.t('companyScreen.setSecAutonomy'), icon: 'verified_user' },
       { id: 'cadence', label: i18n.t('companyScreen.setSecCadence'), icon: 'schedule' },
       { id: 'execution', label: i18n.t('companyScreen.setSecExecution'), icon: 'memory' },
       { id: 'privacy', label: i18n.t('companyScreen.setSecPrivacy'), icon: 'lock' },
@@ -1404,7 +1374,7 @@ export default {
       perHeartbeatSpendCap: 0,
       ceoMin: 60,
       roleMin: 30,
-      llmMode: "swap",
+      llmMode: "sequential",
       llmMaxConcurrent: 2,
       diffusionMode: "sequential",
       diffusionMaxConcurrent: 1,
@@ -1412,10 +1382,7 @@ export default {
       language: "auto",
       responseDetail: "balanced",
       instructions: "",
-      autonomy: "balanced",
-      memory: "full",
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-      dailyBrief: true,
       providers: false,
     });
     // A team that keeps records stays on this device unless its owner turns the providers on.
@@ -1441,7 +1408,7 @@ export default {
       charterDraft.perHeartbeatSpendCap = props.charter.rules?.perHeartbeatSpendCap || 0;
       charterDraft.ceoMin = props.charter.heartbeat?.ceoMin || 60;
       charterDraft.roleMin = props.charter.heartbeat?.roleMin || 30;
-      charterDraft.llmMode = props.charter.execution?.llm?.mode || "swap";
+      charterDraft.llmMode = textModeChoice(props.charter.execution?.llm?.mode);
       charterDraft.llmMaxConcurrent = props.charter.execution?.llm?.maxConcurrent || 2;
       charterDraft.diffusionMode = props.charter.execution?.diffusion?.mode || "sequential";
       charterDraft.diffusionMaxConcurrent = props.charter.execution?.diffusion?.maxConcurrent || 1;
@@ -1449,10 +1416,7 @@ export default {
       charterDraft.language = props.charter.experience?.language || "auto";
       charterDraft.responseDetail = props.charter.experience?.responseDetail || "balanced";
       charterDraft.instructions = props.charter.experience?.instructions || "";
-      charterDraft.autonomy = props.charter.experience?.autonomy || "balanced";
-      charterDraft.memory = props.charter.experience?.memory || "full";
       charterDraft.timezone = props.charter.experience?.timezone || deviceZone() || "UTC";
-      charterDraft.dailyBrief = props.charter.experience?.dailyBrief !== false;
       charterDraft.providers = providersSwitchedOn(asTeam(props.charter));
     }
 
@@ -1486,7 +1450,7 @@ export default {
           ...(next.execution || {}),
           llm: {
             ...(next.execution?.llm || {}),
-            mode: charterDraft.llmMode || "swap",
+            mode: textModeSaved(charterDraft.llmMode, props.charter.execution?.llm?.mode),
             maxConcurrent: Math.max(1, Math.min(8, Number(charterDraft.llmMaxConcurrent) || 1)),
           },
           diffusion: {
@@ -1505,10 +1469,7 @@ export default {
           language: charterDraft.language,
           responseDetail: charterDraft.responseDetail,
           instructions: props.charter.experience?.instructions || "",
-          autonomy: charterDraft.autonomy,
-          memory: charterDraft.memory,
           timezone: zone,
-          dailyBrief: charterDraft.dailyBrief,
         };
         // The switch is the owner's yes, and only a records team has one: anything else leaves it off.
         if (keepsRecords(asTeam(next))) next.privacy = { ...(next.privacy || {}), providers: charterDraft.providers === true };
@@ -3557,7 +3518,8 @@ hr {
 }
 .charter-card__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Two fields side by side where each keeps room for its longest choice; one per row below that. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: var(--bz-space-3);
 }
 .charter-field {

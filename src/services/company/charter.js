@@ -27,6 +27,16 @@ export const EXECUTION_MODES = {
   SWAP: "swap",
 };
 
+// What the owner chooses for text models: one at a time, or several at once. Two stored names mean one at a
+// time ("swap" and "sequential") and nothing tells them apart when a team runs, so the settings show one choice.
+export const textModeChoice = (mode) => (mode === EXECUTION_MODES.PARALLEL ? "parallel" : "sequential");
+// What that choice saves. A team keeps the one-at-a-time name it already had, so saving another setting rewrites
+// nothing; a team that leaves "several at once" gets the name new teams start with.
+export function textModeSaved(choice, stored) {
+  if (choice === "parallel") return EXECUTION_MODES.PARALLEL;
+  return stored === EXECUTION_MODES.SWAP || stored === EXECUTION_MODES.SEQUENTIAL ? stored : EXECUTION_MODES.SWAP;
+}
+
 /**
  * Pipeline classes the dispatcher tracks for execution-mode purposes.
  * - "llm"        : text + reasoning calls (CEO, CFO, Counsel, Producer:text, etc.)

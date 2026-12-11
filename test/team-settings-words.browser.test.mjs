@@ -1,6 +1,6 @@
 // An owner who reads French, Spanish or Japanese opens the team settings and finds every section, label, option and
-// tip in that language (review 34 found "Timezone", "Currency" and "Autonomy" in English on a French screen), and a
-// control that changes something says what when it is pointed at.
+// tip in that language (review 34 found "Timezone", "Currency" and "Autonomy" in English on a French screen), every
+// control says what it changes when it is pointed at, and no choice is cut in its closed field at any width.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -14,12 +14,29 @@ const sections = {
   identity: { title: 'setSecIdentity', fields: ['setName'] },
   style: { title: 'setSecStyle', fields: ['setVoice', 'setLanguage', 'setDetail'], options: ['setVoiceDirect', 'setVoiceAnalytical', 'setVoiceWarm', 'setVoiceFormal', 'setLanguageAuto', 'setLanguageEn', 'setLanguageFr', 'setDetailBrief', 'setDetailBalanced', 'setDetailThorough'] },
   money: { title: 'setSecMoney', fields: ['setCurrency', 'setReserve', 'setSpendCap'] },
-  autonomy: { title: 'setSecAutonomy', fields: ['setAutonomy', 'setMemory', 'setZone', 'setDailyBrief'], options: ['setAutonomyGuided', 'setAutonomyBalanced', 'setAutonomyFree', 'setMemoryFull', 'setMemorySummary', 'setMemorySession'] },
-  cadence: { title: 'setSecCadence', fields: ['setCoordinatorCadence', 'setTeammateCadence'] },
-  execution: { title: 'setSecExecution', fields: ['setTextMode', 'setTextLimit', 'setMediaMode', 'setMediaLimit'], options: ['setTextSwap', 'setTextSequential', 'setTextParallel', 'setMediaSequential', 'setMediaParallel'] },
+  cadence: { title: 'setSecCadence', fields: ['setZone', 'setCoordinatorCadence', 'setTeammateCadence'] },
+  execution: { title: 'setSecExecution', fields: ['setTextMode', 'setTextLimit', 'setMediaMode', 'setMediaLimit'], options: ['setTextOne', 'setTextParallel', 'setMediaSequential', 'setMediaParallel'] },
 };
-// The controls nothing reads yet (test/team-settings-words.test.mjs): they are named and promise nothing.
-const silent = new Set(['setAutonomy', 'setMemory', 'setDailyBrief']);
+// Each choice of each closed field of the open section, measured in the field's own type against the room it has.
+const cutChoices = (page) => page.evaluate(() => {
+  const cut = [];
+  for (const select of document.querySelectorAll('.company-team-settings .charter-card select')) {
+    if (!select.offsetParent) continue;
+    const style = getComputedStyle(select), probe = document.createElement('span');
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${style.font};letter-spacing:${style.letterSpacing};text-transform:${style.textTransform}`;
+    document.body.append(probe);
+    // A field that draws its own arrow keeps it in its padding; the system's arrow takes its place inside the box.
+    const arrow = style.appearance === 'none' || style.webkitAppearance === 'none' ? 0 : 24;
+    const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - arrow;
+    for (const option of select.options) {
+      probe.textContent = option.textContent.trim();
+      const width = probe.getBoundingClientRect().width;
+      if (width > room) cut.push(`“${probe.textContent}” needs ${Math.ceil(width)}px and has ${Math.floor(room)}px`);
+    }
+    probe.remove();
+  }
+  return cut;
+});
 
 test('the team settings are read in the owner’s language, each control with what it changes', { skip: !url, timeout: 180000 }, async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -40,6 +57,9 @@ test('the team settings are read in the owner’s language, each control with wh
       const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale('fr');
       const charter = reactive(makeCharter({ name: 'Froid Service Caraïbes', mission: 'Tenir la maintenance des installations frigorifiques de nos clients.', roles: { CEO: { companion: 'alex' } } }));
       charter.id = 'froid'; charter.status = 'paused';
+      // A team from before: it stored the other name of "one at a time", and three settings the form no longer shows.
+      charter.execution.llm.mode = 'sequential';
+      charter.experience = { ...charter.experience, autonomy: 'guided', memory: 'session', dailyBrief: false };
       const state = reactive({ ...store.state, audit: [], goals: [], approvals: [], catalog: [], issues: [] });
       window.fixture = { state, charter, i18n, saves: [] }; store.refreshActive = async () => {};
       store.update = async (next) => { window.fixture.saves.push(next); Object.assign(charter, next); };
@@ -78,8 +98,8 @@ test('the team settings are read in the owner’s language, each control with wh
       for (const key of section.fields) {
         const field = settings.locator('.charter-card:visible label.charter-field').filter({ has: page.locator('span', { hasText: new RegExp(`^${word(key, 'fr').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
         await field.locator('span').first().hover();
-        if (silent.has(key)) { await page.waitForTimeout(500); assert.equal(await page.getByRole('tooltip').count(), 0, `${key} promises nothing`); }
-        else { const tip = page.getByRole('tooltip'); await tip.waitFor(); assert.ok((await tip.innerText()).includes(word(`${key}Tip`, 'fr')), `${id}: ${key} says what it changes`); }
+        const tip = page.getByRole('tooltip'); await tip.waitFor();
+        assert.ok((await tip.innerText()).includes(word(`${key}Tip`, 'fr')), `${id}: ${key} says what it changes`);
         await page.mouse.move(0, 0); await page.getByRole('tooltip').waitFor({ state: 'hidden' });
       }
     }
@@ -92,12 +112,57 @@ test('the team settings are read in the owner’s language, each control with wh
     await page.getByLabel(word('setVoice', 'fr'), { exact: true }).selectOption({ label: word('setVoiceFormal', 'fr') });
     await page.getByRole('button', { name: word('setSave', 'fr'), exact: true }).click();
     await page.getByText(word('setSaved', 'fr'), { exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => window.fixture.saves.at(-1).experience.tone), 'formal');
+    const saved = () => page.evaluate(() => { const c = window.fixture.saves.at(-1); return { tone: c.experience.tone, autonomy: c.experience.autonomy, memory: c.experience.memory, dailyBrief: c.experience.dailyBrief, text: c.execution.llm.mode }; });
+    // The three settings that left the form are not in it, and what the team had stored for them is kept as it was.
+    assert.equal(await settings.locator('input[type="checkbox"]:not([role="switch"])').count(), 0, 'no daily brief switch');
+    assert.equal(await categories.getByRole('button').count(), 7, 'the section that held them is gone');
+    assert.deepEqual(await saved(), { tone: 'formal', autonomy: 'guided', memory: 'session', dailyBrief: false, text: 'sequential' }, 'saving another setting rewrites neither them nor the stored name of “one at a time”');
+
+    // A team that stored either name of "one at a time" reads as that one choice; "several at once" and back saves
+    // the name new teams start with.
+    await categories.getByRole('button', { name: word('setSecExecution', 'fr'), exact: true }).click();
+    const text = page.getByLabel(word('setTextMode', 'fr'), { exact: true });
+    assert.equal(await text.evaluate((select) => select.selectedOptions[0].textContent.trim()), word('setTextOne', 'fr'));
+    assert.equal(await page.getByLabel(word('setTextLimit', 'fr'), { exact: true }).isDisabled(), true, 'the limit serves several at once only');
+    await text.selectOption({ label: word('setTextParallel', 'fr') });
+    assert.equal(await page.getByLabel(word('setTextLimit', 'fr'), { exact: true }).isDisabled(), false);
+    await page.getByRole('button', { name: word('setSave', 'fr'), exact: true }).click();
+    await page.getByText(word('setSaved', 'fr'), { exact: true }).waitFor();
+    assert.equal((await saved()).text, 'parallel');
+    await text.selectOption({ label: word('setTextOne', 'fr') });
+    await page.getByRole('button', { name: word('setSave', 'fr'), exact: true }).click();
+    await page.getByText(word('setSaved', 'fr'), { exact: true }).waitFor();
+    assert.equal((await saved()).text, 'swap');
+    for (const stored of ['swap', 'sequential', 'parallel']) {
+      await page.evaluate((mode) => { window.fixture.charter.execution.llm.mode = mode; }, stored);
+      await page.getByRole('button', { name: word('setReset', 'fr'), exact: true }).click();
+      assert.equal(await text.evaluate((select) => select.selectedOptions[0].textContent.trim()), word(stored === 'parallel' ? 'setTextParallel' : 'setTextOne', 'fr'), `a team that stored “${stored}”`);
+    }
+
+    // No choice is cut in its closed field: at desktop, at the constrained width and on a phone, in every language.
+    // The measure is no formality: a field squeezed on purpose is reported.
+    await text.evaluate((select) => { select.style.width = '90px'; });
+    assert.ok((await cutChoices(page)).length, 'a field too narrow for its choices is seen');
+    await text.evaluate((select) => { select.style.width = ''; });
+    for (const width of [1440, 720, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      for (const locale of locales) {
+        await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+        const tabs = page.getByRole('navigation', { name: word('setCategories', locale), exact: true });
+        for (const [id, section] of Object.entries(sections)) {
+          if (!section.options) continue;
+          await tabs.getByRole('button', { name: word(section.title, locale), exact: true }).click();
+          assert.deepEqual(await cutChoices(page), [], `${locale} at ${width}: ${id}`);
+        }
+      }
+    }
+    await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
+    await page.setViewportSize({ width: 1440, height: 1000 });
 
     if (shots) for (const theme of ['default', 'light']) for (const width of [1440, 720]) {
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
       await page.setViewportSize({ width, height: 1000 });
-      for (const [id, pointed] of [['style', 'setLanguage'], ['money', 'setSpendCap'], ['autonomy', 'setZone'], ['execution', 'setTextMode']]) {
+      for (const [id, pointed] of [['style', 'setLanguage'], ['money', 'setSpendCap'], ['cadence', 'setZone'], ['execution', 'setTextMode']]) {
         await page.mouse.move(0, 0);
         await categories.getByRole('button', { name: word(sections[id].title, 'fr'), exact: true }).click();
         const field = settings.locator('.charter-card:visible label.charter-field').filter({ hasText: word(pointed, 'fr') }).first();

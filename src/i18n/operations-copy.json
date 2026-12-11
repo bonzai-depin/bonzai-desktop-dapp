@@ -3841,14 +3841,8 @@
     "Financial safeguards": "cmms_ac4790aff",
     "Cliquez pour fixer la devise, la réserve à ne pas entamer et le plafond de dépense à chaque passage.": "cmms_2611d6e61",
     "Click to set the currency, the reserve that must not be touched and the spending cap per run.": "cmms_2611d6e61",
-    "Autonomie et mémoire": "cmms_83adc7bce",
-    "Autonomy and memory": "cmms_83adc7bce",
-    "Cliquez pour régler la liberté laissée à l’équipe, ce qu’elle retient des conversations, le fuseau horaire et le point quotidien.": "cmms_7abe49894",
-    "Click to set how much freedom the team has, what it remembers from conversations, the time zone and the daily briefing.": "cmms_7abe49894",
     "Rythme de travail": "cmms_bbf9f01b2",
     "Work pace": "cmms_bbf9f01b2",
-    "Cliquez pour régler, en minutes, à quelle fréquence le coordinateur et les membres reprennent leur travail.": "cmms_368167b31",
-    "Click to set, in minutes, how often the coordinator and the members resume their work.": "cmms_368167b31",
     "Enregistrer les réglages": "cmms_a47974c53",
     "Vos changements ne s’appliquent qu’après l’enregistrement. Le second bouton rétablit les derniers réglages enregistrés.": "cmms_70db44024",
     "Your changes apply only after saving. The second button restores the last saved settings.": "cmms_70db44024",
@@ -6681,7 +6675,9 @@
     "Préparé": "cmms_d8b21a674",
     "prepared": "cmms_d8b21a674",
     "Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed.": "cmms_4091d5de3",
-    "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail.": "cmms_4091d5de3"
+    "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail.": "cmms_4091d5de3",
+    "Cliquez pour régler le fuseau horaire de l’équipe et, en minutes, à quelle fréquence le coordinateur et les membres reprennent leur travail.": "cmms_3b38507f6",
+    "Click to set the team’s time zone and, in minutes, how often the coordinator and the members resume their work.": "cmms_3b38507f6"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9238,10 +9234,7 @@
     "cmms_ed9330cf9": "Click to choose the team’s tone, its working language and the level of detail of its replies.",
     "cmms_ac4790aff": "Financial safeguards",
     "cmms_2611d6e61": "Click to set the currency, the reserve that must not be touched and the spending cap per run.",
-    "cmms_83adc7bce": "Autonomy and memory",
-    "cmms_7abe49894": "Click to set how much freedom the team has, what it remembers from conversations, the time zone and the daily briefing.",
     "cmms_bbf9f01b2": "Work pace",
-    "cmms_368167b31": "Click to set, in minutes, how often the coordinator and the members resume their work.",
     "cmms_a47974c53": "Save settings",
     "cmms_70db44024": "Your changes apply only after saving. The second button restores the last saved settings.",
     "cmms_625c89265": "The agent marketplace",
@@ -10711,7 +10704,8 @@
     "cmms_0c8aafcfa": "These contacts were written by the team’s agent. Saved here, they become yours.",
     "cmms_cd612e87a": "{currency}, from the team’s ledger",
     "cmms_d8b21a674": "Prepared",
-    "cmms_4091d5de3": "Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed."
+    "cmms_4091d5de3": "Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed.",
+    "cmms_3b38507f6": "Click to set the team’s time zone and, in minutes, how often the coordinator and the members resume their work."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -13268,10 +13262,7 @@
     "cmms_ed9330cf9": "Cliquez pour choisir le ton de l’équipe, sa langue de travail et le niveau de détail de ses réponses.",
     "cmms_ac4790aff": "Garde-fous financiers",
     "cmms_2611d6e61": "Cliquez pour fixer la devise, la réserve à ne pas entamer et le plafond de dépense à chaque passage.",
-    "cmms_83adc7bce": "Autonomie et mémoire",
-    "cmms_7abe49894": "Cliquez pour régler la liberté laissée à l’équipe, ce qu’elle retient des conversations, le fuseau horaire et le point quotidien.",
     "cmms_bbf9f01b2": "Rythme de travail",
-    "cmms_368167b31": "Cliquez pour régler, en minutes, à quelle fréquence le coordinateur et les membres reprennent leur travail.",
     "cmms_a47974c53": "Enregistrer les réglages",
     "cmms_70db44024": "Vos changements ne s’appliquent qu’après l’enregistrement. Le second bouton rétablit les derniers réglages enregistrés.",
     "cmms_625c89265": "Le marché des agents",
@@ -14741,6 +14732,7 @@
     "cmms_0c8aafcfa": "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.",
     "cmms_cd612e87a": "{currency}, la devise du grand livre de l’équipe",
     "cmms_d8b21a674": "Préparé",
-    "cmms_4091d5de3": "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail."
+    "cmms_4091d5de3": "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail.",
+    "cmms_3b38507f6": "Cliquez pour régler le fuseau horaire de l’équipe et, en minutes, à quelle fréquence le coordinateur et les membres reprennent leur travail."
   }
 }
