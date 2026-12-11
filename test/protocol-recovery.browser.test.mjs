@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { moduleStub } from "./helpers/module-stub.mjs";
 const url = process.env.BONZAI_UI_URL;
+// The wallet and recovery services stood in for: each stand-in has every export of its module, read from its source,
+// so an export added there cannot stop the page loading in a clean run.
+const WEB3 = "src/services/web3.service.js", RECOVERY = "src/services/protocolRecovery.js";
 test(
   "onchain recovery is explicit, wallet-scoped and readable at desktop and mobile widths",
   { skip: !url, timeout: 60000 },
@@ -26,16 +30,18 @@ test(
 ;CONFIG.contributionEconomy.jobEscrowAddress='0x0000000000000000000000000000000000000002';CONFIG.stakingEconomy.revenueRouterAddress='0x0000000000000000000000000000000000000003';CONFIG.mintPool.contractAddress='0x0000000000000000000000000000000000000005';`,
         });
       });
+      const web3Stub = await moduleStub(WEB3, `export const web3Service={state:{walletAddress:'0x0000000000000000000000000000000000000001'},getProvider:async()=>({})};`);
       await page.route("**/src/services/web3.service.js*", (r) =>
         r.fulfill({
           contentType: "application/javascript",
-          body: `export const web3Service={state:{walletAddress:'0x0000000000000000000000000000000000000001'},getProvider:async()=>({})};`,
+          body: web3Stub,
         }),
       );
+      const recoveryStub = await moduleStub(RECOVERY, `export const discoverPayments=async()=>{window.reads++;return [{kind:'payment',currency:'0x0000000000000000000000000000000000000002',amount:'25.0',symbol:'AGENT'}];};export const discoverRoyalties=async()=>({rows:[],next:1,hasMore:false});export const claimRecovered=async(row,wallet,recipient)=>{window.claims.push({row,wallet,recipient});};export const discoverWalletJobs=async()=>({rows:[{id:'0x'+'a'.repeat(64),deadline:1,status:1,expired:true}],next:1,hasMore:false});export const finalizeExpiredJob=async()=>{window.expired++;};export const setNativeRewardRecipient=async()=>{};export const rollEmptyRewards=async()=>{};export const inspectRecoveryJob=async(id)=>({id,status:6,isParty:true,isArbitrator:false,amount:'25',symbol:'AGENT',proposer:'0x0000000000000000000000000000000000000002',workerBps:2500,hasPendingRoyalties:true,pendingRoyalties:'1',fallbackAt:1,canFallback:true});export const routeRecoveryFees=async(id,action)=>{window.routed={id,action};};export const settleRecoveryJob=async(id,action,bps)=>{window.settled={id,action,bps};};`);
       await page.route("**/src/services/protocolRecovery.js*", (r) =>
         r.fulfill({
           contentType: "application/javascript",
-          body: `export const discoverPayments=async()=>{window.reads++;return [{kind:'payment',currency:'0x0000000000000000000000000000000000000002',amount:'25.0',symbol:'AGENT'}];};export const discoverRoyalties=async()=>({rows:[],next:1,hasMore:false});export const claimRecovered=async(row,wallet,recipient)=>{window.claims.push({row,wallet,recipient});};export const discoverWalletJobs=async()=>({rows:[{id:'0x'+'a'.repeat(64),deadline:1,status:1,expired:true}],next:1,hasMore:false});export const finalizeExpiredJob=async()=>{window.expired++;};export const setNativeRewardRecipient=async()=>{};export const rollEmptyRewards=async()=>{};export const inspectRecoveryJob=async(id)=>({id,status:6,isParty:true,isArbitrator:false,amount:'25',symbol:'AGENT',proposer:'0x0000000000000000000000000000000000000002',workerBps:2500,hasPendingRoyalties:true,pendingRoyalties:'1',fallbackAt:1,canFallback:true});export const routeRecoveryFees=async(id,action)=>{window.routed={id,action};};export const settleRecoveryJob=async(id,action,bps)=>{window.settled={id,action,bps};};`,
+          body: recoveryStub,
         }),
       );
       await page.goto(url + "/src/assets/tokens.css");
@@ -138,10 +144,11 @@ test("each transaction receipt says its status in the owner's language", { skip:
     const page = await browser.newPage(), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const wallet = "0x0000000000000000000000000000000000000001";
-    await page.route("**/src/services/web3.service.js*", (r) => r.fulfill({ contentType: "application/javascript",
-      body: `export const web3Service={state:{walletAddress:'${wallet}'},getProvider:async()=>({})};` }));
+    const web3Stub = await moduleStub(WEB3, `export const web3Service={state:{walletAddress:'${wallet}'},getProvider:async()=>({})};`);
+    await page.route("**/src/services/web3.service.js*", (r) => r.fulfill({ contentType: "application/javascript", body: web3Stub }));
+    const recoveryStub = await moduleStub(RECOVERY, "export const discoverPayments=async()=>[];export const discoverRoyalties=async()=>({rows:[],next:1,hasMore:false});export const claimRecovered=async()=>{};export const discoverWalletJobs=async()=>({rows:[],next:1,hasMore:false});export const finalizeExpiredJob=async()=>{};export const setNativeRewardRecipient=async()=>{};export const rollEmptyRewards=async()=>{};export const inspectRecoveryJob=async()=>null;export const routeRecoveryFees=async()=>{};export const settleRecoveryJob=async()=>{};");
     await page.route("**/src/services/protocolRecovery.js*", (r) => r.fulfill({ contentType: "application/javascript",
-      body: "export const discoverPayments=async()=>[];export const discoverRoyalties=async()=>({rows:[],next:1,hasMore:false});export const claimRecovered=async()=>{};export const discoverWalletJobs=async()=>({rows:[],next:1,hasMore:false});export const finalizeExpiredJob=async()=>{};export const setNativeRewardRecipient=async()=>{};export const rollEmptyRewards=async()=>{};export const inspectRecoveryJob=async()=>null;export const routeRecoveryFees=async()=>{};export const settleRecoveryJob=async()=>{};" }));
+      body: recoveryStub }));
     await page.goto(url + "/src/assets/tokens.css");
     await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="app"></div>');
     await page.evaluate(async (wallet) => {
