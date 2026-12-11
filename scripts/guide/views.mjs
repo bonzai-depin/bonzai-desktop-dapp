@@ -8,6 +8,8 @@
 //         pending   not swept yet; its counts may only go down (test/fixtures/guide-baseline.json)
 //         company   the team screens, swept by the maintenance session; counts may only go down
 //         unmounted no file imports it; kept, not deleted, and checked to stay unimported
+//   tips  every     a tooltip on every control and field of its files, not only on the icon-only or disable-able
+//                   ones every view owes; set on a view swept for its tips before the rest, whatever its state
 //
 // A swept view names its tour, an id of APP_TOURS in src/services/guide/tours.js; a view whose sub-screens exclude
 // each other names one per sub-screen (`tours`), as VIEW_TOURS picks them.
@@ -57,7 +59,7 @@ export const VIEWS = [
   { id: "memory", kind: "view", name: "Memory graph", files: at("MemoryGraph.vue"), state: "pending", reason: PENDING },
   { id: "benchmark", kind: "view", name: "Performance benchmark", files: at("PerformanceBenchmark.vue"), state: "pending", reason: PENDING },
   { id: "harness", kind: "view", name: "Harness", files: at("HarnessView.vue"), state: "pending", reason: PENDING },
-  { id: "licenses", kind: "view", name: "Model licenses", files: at("ModelLicenses.vue"), state: "pending", reason: PENDING },
+  { id: "licenses", kind: "view", name: "Model licenses", files: at("ModelLicenses.vue"), state: "pending", reason: `${PENDING}: its tour; tips on every control (review 36)`, tips: "every" },
 
   // F. Teams: the maintenance session keeps src/components/company/** and its tours.
   { id: "company", kind: "view", name: "Teams, their views, dialogs and agent market", under: C + "company/", files: at("Company.vue", "AgentWorkersPanel.vue", "SmartAgentJobsPanel.vue", "SmartAgentHireModal.vue"), state: "company", reason: "company: pending" },

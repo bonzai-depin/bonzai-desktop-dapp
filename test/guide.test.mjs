@@ -131,6 +131,20 @@ test("a swept view owes nothing: tips, names, no title, every word from a catalo
   }
 });
 
+// The untipped count holds a view to tips on icon-only and disable-able controls. A view held to `tips: "every"`
+// (review 36: the licenses view's search, filters, rows and Clear filters had none) owes one on each control and field.
+test("a view held to a tip on every control has one on each control and field", () => {
+  const every = VIEWS.filter((v) => v.tips === "every");
+  assert.ok(every.some((v) => v.id === "licenses"), "the licenses view is held to it");
+  for (const view of VIEWS) assert.ok(view.tips === undefined || view.tips === "every", `${view.id}: tips`);
+  for (const view of every) for (const path of view.files) {
+    const file = inspect(path, phrases);
+    assert.ok(file.controls.length + file.fields.length > 0, `${path}: no control was read`);
+    const bare = [...file.controls.filter((c) => !c.tip), ...file.fields.filter((f) => !f.tip)].map((c) => `${c.tag}:${c.line}`);
+    assert.deepEqual(bare, [], `${path}: controls or fields without a tooltip`);
+  }
+});
+
 test("a key declared as built at run time is one the view still builds, from words written in it", () => {
   for (const [path, declared] of Object.entries(DYNAMIC_KEYS)) {
     assert.ok(VIEWS.some((v) => v.state === "swept" && v.files.includes(path)), `${path} is declared but is not in a swept view`);

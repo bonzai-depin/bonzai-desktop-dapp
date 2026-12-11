@@ -9,54 +9,57 @@
       <span class="bz-license__count" role="status">{{ $t('rcLicenses.count', { visible: filteredRows.length, total: rows.length }) }}</span>
     </header>
 
-    <section class="bz-license__toolbar" :aria-label="$t('rcLicenses.filters')">
-      <label class="bz-license__field bz-license__search">
-        <span>{{ $t('rcLicenses.search') }}</span>
-        <input v-model="search" type="search" class="bz-field-input" :placeholder="$t('rcLicenses.searchHint')" />
-      </label>
-      <label class="bz-license__field">
-        <span>{{ $t('rcLicenses.modality') }}</span>
-        <select class="bz-field-input" v-model="activeModality">
-          <option value="all">{{ $t('rcLicenses.all') }}</option>
-          <option v-for="modality in modalities" :key="modality" :value="modality">{{ modalityLabel(modality) }}</option>
-        </select>
-      </label>
-      <label class="bz-license__field">
-        <span>{{ $t('rcLicenses.installation') }}</span>
-        <select class="bz-field-input" v-model="activeInstallation">
-          <option value="all">{{ $t('rcLicenses.all') }}</option>
-          <option value="installed">{{ $t('rcLicenses.installed') }}</option>
-          <option value="missing">{{ $t('rcLicenses.missing') }}</option>
-          <option value="unknown">{{ $t('rcLicenses.unknown') }}</option>
-        </select>
-      </label>
-      <label class="bz-license__field">
-        <span>{{ $t('rcLicenses.license') }}</span>
-        <select class="bz-field-input" v-model="activeLicense">
-          <option value="all">{{ $t('rcLicenses.all') }}</option>
-          <option v-for="license in licenseFilters" :key="license" :value="license">{{ licenseLabel(license) }}</option>
-        </select>
-      </label>
-      <label class="bz-license__field">
-        <span>{{ $t('rcLicenses.sort') }}</span>
-        <select class="bz-field-input" v-model="sortMode">
-          <option value="name">{{ $t('rcLicenses.model') }}</option>
-          <option value="license">{{ $t('rcLicenses.license') }}</option>
-          <option value="modality">{{ $t('rcLicenses.modality') }}</option>
-        </select>
-      </label>
-    </section>
-    <div class="bz-license__actions">
-      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="checkingInstalled" v-tip="$t('rcLicenses.refreshInstalledTip')" @click="checkInstalled">
-        {{ checkingInstalled ? $t('rcLicenses.checking') : $t('rcLicenses.refreshInstalled') }}
-      </button>
-      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="refreshingMetadata || !unverifiedRepos.length" v-tip="$t('rcLicenses.refreshMetadataTip')" @click="refreshMetadata">
-        {{ refreshingMetadata ? $t('rcLicenses.refreshing') : $t('rcLicenses.refreshMetadata') }}
-      </button>
-      <button v-if="hasFilters" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="clearFilters">{{ $t('rcLicenses.clearFilters') }}</button>
+    <!-- The filters, the list's actions and what they say are one group: sections sit further apart than its parts. -->
+    <div class="bz-license__filters">
+      <section class="bz-license__toolbar" :aria-label="$t('rcLicenses.filters')">
+        <label class="bz-license__field bz-license__search">
+          <span>{{ $t('rcLicenses.search') }}</span>
+          <input v-model="search" type="search" class="bz-field-input" :placeholder="$t('rcLicenses.searchHint')" v-tip="$t('rcLicenses.searchTip')" />
+        </label>
+        <label class="bz-license__field">
+          <span>{{ $t('rcLicenses.modality') }}</span>
+          <select class="bz-field-input" v-model="activeModality" v-tip="$t('rcLicenses.modalityTip')">
+            <option value="all">{{ $t('rcLicenses.all') }}</option>
+            <option v-for="modality in modalities" :key="modality" :value="modality">{{ modalityLabel(modality) }}</option>
+          </select>
+        </label>
+        <label class="bz-license__field">
+          <span>{{ $t('rcLicenses.installation') }}</span>
+          <select class="bz-field-input" v-model="activeInstallation" v-tip="$t('rcLicenses.installationTip')">
+            <option value="all">{{ $t('rcLicenses.all') }}</option>
+            <option value="installed">{{ $t('rcLicenses.installed') }}</option>
+            <option value="missing">{{ $t('rcLicenses.missing') }}</option>
+            <option value="unknown">{{ $t('rcLicenses.unknown') }}</option>
+          </select>
+        </label>
+        <label class="bz-license__field">
+          <span>{{ $t('rcLicenses.license') }}</span>
+          <select class="bz-field-input" v-model="activeLicense" v-tip="$t('rcLicenses.licenseTip')">
+            <option value="all">{{ $t('rcLicenses.all') }}</option>
+            <option v-for="license in licenseFilters" :key="license" :value="license">{{ licenseLabel(license) }}</option>
+          </select>
+        </label>
+        <label class="bz-license__field">
+          <span>{{ $t('rcLicenses.sort') }}</span>
+          <select class="bz-field-input" v-model="sortMode" v-tip="$t('rcLicenses.sortTip')">
+            <option value="name">{{ $t('rcLicenses.model') }}</option>
+            <option value="license">{{ $t('rcLicenses.license') }}</option>
+            <option value="modality">{{ $t('rcLicenses.modality') }}</option>
+          </select>
+        </label>
+      </section>
+      <div class="bz-license__actions">
+        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="checkingInstalled" v-tip="$t('rcLicenses.refreshInstalledTip')" @click="checkInstalled">
+          {{ checkingInstalled ? $t('rcLicenses.checking') : $t('rcLicenses.refreshInstalled') }}
+        </button>
+        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="refreshingMetadata || !unverifiedRepos.length" v-tip="$t('rcLicenses.refreshMetadataTip')" @click="refreshMetadata">
+          {{ refreshingMetadata ? $t('rcLicenses.refreshing') : $t('rcLicenses.refreshMetadata') }}
+        </button>
+        <button v-if="hasFilters" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" v-tip="$t('rcLicenses.clearFiltersTip')" @click="clearFilters">{{ $t('rcLicenses.clearFilters') }}</button>
+      </div>
+      <p class="bz-license__notice" role="status">{{ metadataMessage || $t('rcLicenses.metadataHint') }}</p>
+      <p v-if="installationUnavailable" class="bz-license__notice">{{ $t('rcLicenses.installationHint') }}</p>
     </div>
-    <p class="bz-license__notice" role="status">{{ metadataMessage || $t('rcLicenses.metadataHint') }}</p>
-    <p v-if="installationUnavailable" class="bz-license__notice">{{ $t('rcLicenses.installationHint') }}</p>
 
     <section class="bz-license__table" :aria-label="$t('views.licenses.title')" :aria-busy="checkingInstalled">
       <div class="bz-license__row bz-license__row--head" aria-hidden="true">
@@ -81,7 +84,7 @@
             <!-- Reads the files this computer holds against their published checksums; nothing is downloaded. -->
             <button v-if="row.installed === true && rowPipelines(row).length && !busy(row)" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" v-tip="$t('rcLicenses.checkFilesTip')" @click="checkFiles(row)">{{ $t('rcLicenses.checkFiles') }}</button>
           </div>
-          <button class="bz-license__view" type="button" :aria-expanded="expandedId === row.id" :aria-controls="detailId(row)" :aria-label="$t('rcLicenses.detailsFor', { name: row.name })" @click="expandedId = expandedId === row.id ? '' : row.id">
+          <button class="bz-license__view" type="button" :aria-expanded="expandedId === row.id" :aria-controls="detailId(row)" :aria-label="$t('rcLicenses.detailsFor', { name: row.name })" v-tip="expandedId === row.id ? $t('rcLicenses.closeTip') : $t('rcLicenses.viewTip')" @click="expandedId = expandedId === row.id ? '' : row.id">
             {{ expandedId === row.id ? $t('common.close') : $t('rcLicenses.view') }}
             <span class="material-symbols-outlined" aria-hidden="true">{{ expandedId === row.id ? 'expand_less' : 'expand_more' }}</span>
           </button>
@@ -101,7 +104,7 @@
             <p>{{ row.imported ? $t('rcLicenses.importedHint') : $t('rcLicenses.termsHint') }}</p>
             <ul v-if="row.sources.length" class="bz-license__sources">
               <li v-for="source in row.sources" :key="source.url">
-                <a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.label }}<span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></a>
+                <a :href="source.url" target="_blank" rel="noopener noreferrer" v-tip="$t('rcLicenses.sourceTip')">{{ source.label }}<span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></a>
               </li>
             </ul>
           </div>
@@ -116,7 +119,7 @@
       <div v-if="!filteredRows.length" class="bz-license__empty">
         <strong>{{ checkingInstalled ? $t('rcLicenses.checking') : $t('rcLicenses.noMatches') }}</strong>
         <p>{{ $t('rcLicenses.noMatchesHint') }}</p>
-        <button v-if="hasFilters" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="clearFilters">{{ $t('rcLicenses.clearFilters') }}</button>
+        <button v-if="hasFilters" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" v-tip="$t('rcLicenses.clearFiltersTip')" @click="clearFilters">{{ $t('rcLicenses.clearFilters') }}</button>
       </div>
     </section>
   </div>
@@ -423,14 +426,16 @@ onUnmounted(() => { disposed = true; for (const controller of controllers) contr
 .bz-license__title { margin: 0; }
 .bz-license__copy { max-width: 70ch; margin: var(--bz-space-2) 0 0; color: var(--bz-fg-mid); }
 .bz-license__count { font-family: var(--bz-font-metric); font-size: var(--bz-type-metric-dense); flex-shrink: 0; color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
-.bz-license__toolbar { display: grid; grid-template-columns: minmax(var(--license-wide), 2fr) repeat(4, minmax(calc(var(--license-narrow) + var(--bz-space-4)), 1fr)); gap: var(--bz-space-3); margin: var(--bz-space-5) 0 var(--bz-space-3); }
+/* Sections (the header, the filters, the list) sit --bz-space-6 apart; the filters' parts, --bz-space-3. */
+.bz-license__filters { display: grid; gap: var(--bz-space-3); margin: var(--bz-space-6) 0; }
+.bz-license__toolbar { display: grid; grid-template-columns: minmax(var(--license-wide), 2fr) repeat(4, minmax(calc(var(--license-narrow) + var(--bz-space-4)), 1fr)); gap: var(--bz-space-3); }
 .bz-license__field { display: grid; gap: var(--bz-space-1); min-width: 0; font-size: var(--bz-size-meta); color: var(--bz-fg-mid); }
 /* The filters are the shared field (.bz-field-input), as the search is: one height, one face. */
 .bz-license__field select { min-width: 0; }
 .bz-license__actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 .bz-license__actions button { min-height: var(--license-target); }
-.bz-license__notice { margin: var(--bz-space-2) 0; color: var(--bz-fg-mid); font-size: var(--bz-size-meta); }
-.bz-license__table { margin-top: var(--bz-space-4); border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-card); overflow: hidden; }
+.bz-license__notice { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-size-meta); }
+.bz-license__table { border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-card); overflow: hidden; }
 .bz-license__row { display: grid; grid-template-columns: minmax(var(--license-wide), 1.8fr) minmax(calc(var(--bz-space-8) + var(--bz-space-5)), .6fr) minmax(calc(var(--bz-space-8) * 2), 1fr) minmax(var(--license-narrow), .7fr) minmax(var(--bz-space-8), auto); gap: var(--bz-space-3); align-items: center; padding: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
 .bz-license__row > * { min-width: 0; overflow-wrap: anywhere; }
 .bz-license__row:first-child { border-top: 0; }
