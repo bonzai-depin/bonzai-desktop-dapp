@@ -7,7 +7,11 @@ import {
   monthDays,
   scopedOperations,
   dayKey,
+  nextStep,
+  PROCESS_ACTION_LABELS,
 } from "../src/services/company/gmaoPresentation.js";
+import { interventionProgress, PROCESS_ACTIONS } from "../src/services/company/gmaoProcess.js";
+import { readFileSync } from "node:fs";
 test("human evidence and purchasing cannot be silently approved by an agent", () => {
   for (const action of [
     { type: "gmao.updateQuote", status: "purchase_order_received" },
@@ -95,4 +99,54 @@ test("a job is titled by its client's reference wherever it is shown", async () 
   // The screens that title a job use that one rule, not the internal number.
   const view = (await import("node:fs")).readFileSync(new URL("../src/components/company/CompanyGmao.vue", import.meta.url), "utf8");
   assert.doesNotMatch(view, /woFor\((editor|m)\)\?\.workOrderNumber/);
+});
+
+// ── The dossier's next-step banner names its step (review 67) ──
+// On sold work that was carried out, the banner read "PROCHAINE ÉTAPE / Continuer" beside a "Continuer" button: the
+// process asked for no step of its own there, and the banner fell back on the button's word instead of the step the
+// dossier's state calls for, "Préparer la facture".
+test("every step the process can ask for has its own words, and the banner never reads the button's word", () => {
+  // Every action the process assigns is in its list, and every one in the list has words: a step cannot be added
+  // without them.
+  const source = readFileSync(new URL("../src/services/company/gmaoProcess.js", import.meta.url), "utf8");
+  const assigned = new Set([...source.slice(source.indexOf("export function interventionProgress")).matchAll(/\baction = ([^;]+);/g)].flatMap((m) => [...m[1].matchAll(/"(\w+)"/g)].map((q) => q[1])));
+  assert.ok(assigned.delete("advance"), "the process still leaves the plain next state to the dossier");
+  assert.deepEqual([...assigned].sort(), [...PROCESS_ACTIONS].sort());
+  assert.deepEqual(Object.keys(PROCESS_ACTION_LABELS).sort(), [...PROCESS_ACTIONS].sort());
+  // A dossier at each point of the process: the step it asks for, and what the banner names.
+  const quote = (status) => ({ quotes: [{ workOrderId: "w", status }] });
+  const fact = (type, purchaseOrder) => ({ workOrderId: "w", eventType: `process_${type}`, ...(purchaseOrder ? { evidence: { purchaseOrder } } : {}) });
+  const ordered = { status: "assigned", quoteStatus: "purchase_order_received", purchaseOrder: "PO1" };
+  const walk = [
+    [{ status: "cancelled" }, {}, null, "Voir le dossier"],
+    [{ status: "completed", closureStatus: "closed" }, {}, null, "Voir le dossier"],
+    // Sold work carried out: the dossier is closed and its invoice is still to prepare.
+    [{ status: "completed", closureStatus: "closed", billingStatus: "ready_to_invoice" }, {}, null, "Préparer la facture"],
+    [{ status: "completed", billingStatus: "invoice_draft" }, {}, "close", "Clôturer après accord client"],
+    [{ status: "restored", serviceAcceptanceReceivedAt: 1 }, {}, "billing_requested", "Transmettre à la facturation"],
+    [{ status: "restored", repairMode: "with_quote" }, { events: [fact("service_acceptance_requested")] }, "acceptance", "Enregistrer le service fait"],
+    [{ status: "restored", repairMode: "with_quote" }, {}, "service_acceptance_requested", "Demander le service fait"],
+    [{ status: "restored" }, {}, "close", "Clôturer après accord client"],
+    [{ status: "on_site" }, {}, "advance", "Saisir le compte-rendu"],
+    [ordered, {}, "purchase_order_signed", "Valider le BC signé"],
+    [ordered, { events: [fact("purchase_order_signed", "PO1")] }, "purchase_order_returned", "Valider le retour du BC"],
+    [{ status: "triaged" }, quote("sent"), "quoteReview", "Ouvrir le devis"],
+    [{ status: "triaged" }, quote("draft"), "quoteReview", "Ouvrir le devis"],
+    [{ status: "triaged", repairMode: "with_quote" }, {}, "procurement", "Suivre la proforma"],
+    [{ status: "reported" }, {}, "advance", "Confirmer la réception"],
+  ];
+  const met = new Set();
+  for (const [order, data, action, banner] of walk) {
+    const wo = { id: "w", ...order }, process = interventionProgress(wo, data);
+    assert.equal(process.action, action, JSON.stringify(order));
+    assert.equal(nextStep(wo, process, []), banner, JSON.stringify(order));
+    if (action && action !== "advance") met.add(action);
+  }
+  assert.deepEqual([...met].sort(), [...PROCESS_ACTIONS].sort(), "the walk meets every step of the process");
+  // Whatever the process and the state hold, the banner has a step to name and it is not the button's word.
+  for (const status of ["reported", "triaged", "assigned", "acknowledged", "en_route", "on_site", "waiting_parts", "restored", "completed", "cancelled", "unheard_of"])
+    for (const action of [null, "advance", "unheard_of", ...PROCESS_ACTIONS]) {
+      const said = nextStep({ id: "w", status }, { action }, []);
+      assert.ok(said && said !== "Continuer", `${status} / ${action}: "${said}"`);
+    }
 });

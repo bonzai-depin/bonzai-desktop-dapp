@@ -10,6 +10,12 @@ export const DECLARED_STAGES = Object.freeze({
   waiting: { code: "working", label: "Intervention en attente" },
 });
 
+/**
+ * Every step the process can ask for by name (`action` below). "advance" and no action at all are not steps of the
+ * process: the dossier's state says what comes next then. Each one here has its words in gmaoPresentation.js.
+ */
+export const PROCESS_ACTIONS = Object.freeze(["purchase_order_signed", "purchase_order_returned", "quoteReview", "procurement", "service_acceptance_requested", "acceptance", "billing_requested", "close"]);
+
 /** OI stages from Process.pdf. Technician completion and manager closure differ. */
 export function interventionProgress(wo, data = {}) {
   const events = (data.events || []).filter((e) => e.workOrderId === wo.id);

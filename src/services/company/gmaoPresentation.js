@@ -72,6 +72,25 @@ export function nextAction(wo, procurements = []) {
     }[wo.status] || "Voir le dossier"
   );
 }
+/** The words of each step the process can ask for (gmaoProcess.js PROCESS_ACTIONS): one for every action. */
+export const PROCESS_ACTION_LABELS = Object.freeze({
+  purchase_order_signed: "Valider le BC signé",
+  purchase_order_returned: "Valider le retour du BC",
+  service_acceptance_requested: "Demander le service fait",
+  billing_requested: "Transmettre à la facturation",
+  close: "Clôturer après accord client",
+  acceptance: "Enregistrer le service fait",
+  quoteReview: "Ouvrir le devis",
+  procurement: "Suivre la proforma",
+});
+/**
+ * What the dossier's next-step banner names (review 67): the process's own step when it asks for one, else what the
+ * work order's state calls for, "Préparer la facture" on completed work that is ready to invoice. Never the bare
+ * "Continuer": that is the button's word, and a banner that read it beside the button named no step at all.
+ */
+export function nextStep(wo, process, procurements = []) {
+  return PROCESS_ACTION_LABELS[process?.action] || nextAction(wo, procurements);
+}
 export function scopedOperations(data, clientId) {
   const sites = (data.sites || []).filter(
       (s) => !clientId || s.clientId === clientId,

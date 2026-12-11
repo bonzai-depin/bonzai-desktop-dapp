@@ -1957,7 +1957,8 @@ import {
   workOrderIntakePayload,
   statusLabel as rawStatusLabel,
   statusTone,
-  nextAction as rawNextAction,
+  nextStep,
+  PROCESS_ACTION_LABELS,
   scopedOperations,
   monthDays,
   dayKey,
@@ -1965,9 +1966,11 @@ import {
 } from "../../services/company/gmaoPresentation.js";
 const statusLabel = value => ui(rawStatusLabel(value));
 const processFor = w => interventionProgress(w, data.value);
-const processActionLabel = step => ui(({purchase_order_signed:'Valider le BC signé',purchase_order_returned:'Valider le retour du BC',service_acceptance_requested:'Demander le service fait',billing_requested:'Transmettre à la facturation',close:'Clôturer après accord client',acceptance:'Enregistrer le service fait',quoteReview:'Ouvrir le devis',procurement:'Suivre la proforma'}[step]) || 'Continuer');
+// A step of the process in the owner's language; "" for anything that is not one.
+const processActionLabel = step => (PROCESS_ACTION_LABELS[step] ? ui(PROCESS_ACTION_LABELS[step]) : "");
 const stateFor = w => { const p = processFor(w), d = p.declared; return d ? {cls:'process-' + d.code + ' is-declared', label:ui('{state} · déclaré', {state:ui(d.label)})} : {cls:'process-' + p.code, label:ui(p.label)}; };
-const nextAction = (value, purchases) => processFor(value).action !== 'advance' ? processActionLabel(processFor(value).action) : ui(rawNextAction(value,purchases));
+// The banner names the step: the process's, else the one the dossier's state calls for. Never the button's "Continuer".
+const nextAction = (value, purchases) => ui(nextStep(value, processFor(value), purchases));
 import { needsMessageReview } from "../../services/company/workspaceNavigation.js";
 import { importIntakeFile } from "../../services/company/intakeFiles.js";
 import { STATUS_UPDATE_EVENTS, STATUS_UPDATE_CHANNELS } from "../../shared/statusUpdates.js";
@@ -2702,7 +2705,7 @@ const titles = {
 // A channel is offered only when the team has its connector.
 const statusChannels = computed(() => Object.entries(STATUS_UPDATE_CHANNELS).filter(([, kind]) => (store.state.connectors || []).some(c => c.kind === kind && c.status === 'active')).map(([channel]) => channel));
 const statusMailChanged = computed(() => { const saved = editor.value?.settings?.statusMail; return !saved?.auto || JSON.stringify([saved.channels || ['email'], saved.events || Object.keys(STATUS_UPDATE_EVENTS), saved.sender || '', saved.smsSender || '', saved.approvedBy]) !== JSON.stringify([form.statusMailChannels, form.statusMailEvents, form.statusMailChannels?.includes('email') ? form.statusMailSender : (saved.sender || ''), form.statusMailChannels?.includes('sms') ? form.statusMailSmsSender : (saved.smsSender || ''), form.statusMailApprover]); });
-const editorTitle = computed(() => editor.value?.type === "process" ? processActionLabel(editor.value.step) : titles[editor.value?.type] || ui("Dossier"));
+const editorTitle = computed(() => (editor.value?.type === "process" && processActionLabel(editor.value.step)) || titles[editor.value?.type] || ui("Dossier"));
 const pricingAsset = computed(() => data.value.assets.find(a => a.id === woFor(editor.value || {})?.assetId));
 const pricingRules = computed(() => (quotePricingProfile.value?.rules || CCTP_PRICING_RULES).filter(rule => rule.section === pricingAsset.value?.technicalSection && (!rule.domain || rule.domain === pricingAsset.value?.domainCode)));
 const quotePricingProfile = computed(() => {

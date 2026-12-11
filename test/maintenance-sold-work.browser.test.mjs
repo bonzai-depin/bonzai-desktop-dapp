@@ -35,12 +35,12 @@ const SOLD = {
 const WORDS = {
   fr: { quote: 'Préparer un devis', pricing: 'Prix fixé par l’équipe Ventes Froid', why: 'Tant que cette équipe suit le dossier, aucun devis n’est préparé ici.', none: 'Pas encore de prix',
     sold: 'Vendu par l’équipe Ventes Froid', proof: 'Accord du client : Bon pour accord du 02/12', proofTtc: 'Accord du client : Devis signé le 05/12',
-    ht: /^4[\s  ]800,00[\s  ]€ HT$/, ttc: /^1[\s  ]200,00[\s  ]€ TTC$/, next: 'Continuer', amount: 'Montant HT (€)',
+    ht: /^4[\s  ]800,00[\s  ]€ HT$/, ttc: /^1[\s  ]200,00[\s  ]€ TTC$/, next: 'Continuer', step: 'Préparer la facture', amount: 'Montant HT (€)',
     from: 'Le montant part de ce que le client a accepté.', enter: 'Ce prix n’est pas exprimé hors taxes : saisissez le montant HT.', save: 'Enregistrer',
     rate: 'TVA (%)', rateMissing: 'Taux de TVA manquant', rateNone: 'Aucun devis ni contrat ne donne le taux de TVA de ces travaux : saisissez-le.', rateEnter: 'Saisissez le taux de TVA pour enregistrer la facture.', total: /^5[\s  ]208,00[\s  ]€$/ },
   en: { quote: 'Prepare quote', pricing: 'Price set by Ventes Froid', why: 'While that team follows the case, no quote is prepared here.', none: 'No price yet',
     sold: 'Sold by Ventes Froid', proof: 'Customer’s agreement: Bon pour accord du 02/12', proofTtc: 'Customer’s agreement: Devis signé le 05/12',
-    ht: /^€4,800\.00 excl\. VAT$/, ttc: /^€1,200\.00 incl\. VAT$/, next: 'Continue', amount: 'Amount excluding VAT (€)',
+    ht: /^€4,800\.00 excl\. VAT$/, ttc: /^€1,200\.00 incl\. VAT$/, next: 'Continue', step: 'Prepare invoice', amount: 'Amount excluding VAT (€)',
     from: 'The amount starts from what the customer agreed to.', enter: 'This price is not given before tax: enter the amount excluding VAT.', save: 'Save',
     rate: 'VAT (%)', rateMissing: 'VAT rate missing', rateNone: 'No quote and no contract give the VAT rate for this work: enter it.', rateEnter: 'Enter the VAT rate to save the invoice.', total: /^€5,208\.00$/ },
 };
@@ -147,6 +147,8 @@ for (const locale of ['fr', 'en'])
       assert.match((await line.locator('.sold-work__amount').innerText()).trim(), w.ht);
       assert.equal(await dossier(page).locator('[data-sold=pricing]').count(), 0, 'the price is agreed: nobody is setting it any more');
       assert.equal(await dossier(page).getByRole('button', { name: w.quote, exact: true }).isDisabled(), false, 'a later finding can be priced here');
+      // The banner names the step the button carries out (review 67): it read the button's own word, "Continuer".
+      assert.equal((await dossier(page).locator('.ops-dossier-next h3').innerText()).trim(), w.step);
       // ── The invoice: the form opens on the agreed amount and says where it comes from.
       await dossier(page).getByRole('button', { name: new RegExp(`^${w.next}`) }).click();
       const form = page.locator('dialog[open]').filter({ has: page.locator('[data-sold=invoice]') });
