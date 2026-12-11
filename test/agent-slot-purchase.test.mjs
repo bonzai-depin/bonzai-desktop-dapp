@@ -35,13 +35,18 @@ const provider = {
   // What the network says a transaction called, by hash (its calldata).
   getTransaction: async id => transactions.get(id) ?? null,
 };
-// The wallet submits: the transaction has a hash and a nonce before anything is confirmed.
-const signer = { provider, getAddress: async () => wallet, sendTransaction: async tx => { sent.push(tx); return { ...tx, hash: hash(sent.length), from: wallet, nonce: sent.length + 4, chainId: BigInt(chainId) }; } };
+// The wallet submits: the transaction has a hash and a nonce before anything is confirmed. `account` is the one the
+// wallet has connected; `walletGate`, when set, holds the next submission until it resolves (a wallet not answering).
+let account = wallet, walletGate = null;
+const signer = { provider, getAddress: async () => account, sendTransaction: async tx => {
+  const gate = walletGate; walletGate = null; if (gate) await gate;
+  sent.push(tx); return { ...tx, hash: hash(sent.length), from: account, nonce: sent.length + 4, chainId: BigInt(chainId) };
+} };
 globalThis.__slotWeb3 = { state: { walletAddress: wallet }, getProvider: async () => provider, switchNetwork: async () => {}, getBrowserProvider: async () => ({ getSigner: async () => signer }) };
 const url = new URL('../src/services/agentSlotMint.js', import.meta.url);
 let source = (await readFile(url, 'utf8')).replace(/^import \{ web3Service \} from .*;$/m, 'const web3Service=globalThis.__slotWeb3;');
 source = source.replace(/from ['"]([^'"]+)['"]/g, (_, spec) => `from '${spec.startsWith('.') ? new URL(spec, url).href : import.meta.resolve(spec)}'`);
-const { readSlotSale, mintAgentSlot, slotPurchaseFor, pendingSlotPurchase, checkSlotPurchases, slotCheckFailure, slotKind } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { readSlotSale, mintAgentSlot, slotPurchaseFor, pendingSlotPurchase, checkSlotPurchases, slotCheckFailure, slotKind, slotPurchaseInWallet, stopWaitingForWallet, WALLET_PATIENCE } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const { recordTransaction } = await import('../src/services/transactionJournal.js');
 CONFIG.smartAgentIssuance.contractAddress = collection;
 const stored = id => JSON.parse(saved.get(KEY) || '[]').find(row => row.originalHash === id);
@@ -232,4 +237,44 @@ test('a receipt that cannot be read leaves its purchase pending with the reason,
   await checkSlotPurchases();
   assert.deepEqual([41, 43].map(n => stored(hash(n)).status), ['confirmed', 'reverted']);
   assert.equal(slotCheckFailure(stored(hash(41))), null, 'read at last, the reason is gone');
+});
+
+// Review 36, D2: the hold on a purchase in the wallet's hands was the whole module's, with no way out: a wallet that
+// never answered stopped every purchase, by any account, until the app restarted. It is the account's, has no
+// timeout (a late answer could still submit), and after two minutes the owner may stop waiting; the journal's guard
+// still finds a purchase the wallet did send.
+test('a purchase in the wallet\'s hands holds only its account, and the owner may stop waiting for it', async () => {
+  const other = '0x' + '5'.repeat(40);
+  assert.equal(WALLET_PATIENCE, 120000, 'two minutes');
+  let answer; walletGate = new Promise(resolve => { answer = resolve; });
+  receiptFails = true;
+  const first = mintAgentSlot(await readSlotSale(wallet), { agentId: 'rose' }).catch(error => error);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const held = slotPurchaseInWallet(wallet);
+  assert.ok(held && held.since <= Date.now(), 'held, since it reached the wallet');
+  await assert.rejects(mintAgentSlot(await readSlotSale(wallet), { agentId: 'iris' }), error => error.confirmationPending, 'the same account waits');
+  // Another account: its purchase is not held by this one.
+  account = other; globalThis.__slotWeb3.state.walletAddress = other;
+  const before = sent.length;
+  await assert.rejects(mintAgentSlot(await readSlotSale(other), { agentId: 'lily' }), error => error.confirmationPending && error.transactionHash === hash(before + 1));
+  assert.equal(sent.length, before + 1, 'the other account\'s purchase reached the wallet');
+  assert.equal(slotPurchaseInWallet(other), null);
+  account = wallet; globalThis.__slotWeb3.state.walletAddress = wallet;
+  // From here receipts read, as not yet mined.
+  receiptFails = false;
+
+  // The owner stops waiting: the hold goes, and the wait it held ends without a purchase said.
+  stopWaitingForWallet(wallet);
+  assert.equal(slotPurchaseInWallet(wallet), null);
+  assert.equal((await first).stoppedWaiting, true);
+  // The wallet answers late: what it sent is journaled, and the journal's guard holds the next purchase on it.
+  answer();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const late = hash(before + 2);
+  assert.equal(stored(late)?.status, 'pending', 'the late submission is journaled');
+  const count = sent.length;
+  await assert.rejects(mintAgentSlot(await readSlotSale(wallet), { agentId: 'iris' }), error => error.confirmationPending && error.transactionHash === late);
+  assert.equal(sent.length, count, 'no second purchase reached the wallet');
+  for (const id of [late, hash(before + 1)]) receipts.set(id, { hash: id, status: 1 });
+  await checkSlotPurchases();
 });

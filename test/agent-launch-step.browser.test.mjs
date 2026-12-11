@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -310,6 +311,90 @@ test('only the connected account\'s slot purchase shows and blocks; a blocked pu
     await page.evaluate(() => window.releaseWallet());
     await pendingLine(page, 20).waitFor();
     assert.equal(await page.getByRole('status').filter({ hasText: 'waiting in your wallet' }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Review 36, D2: a wallet that never answered held every purchase until the app restarted. The hold has no timeout,
+// as a late answer could still submit; after two minutes the step offers to stop waiting, with a tip to check the
+// wallet first. Stopping ends the wait without a failure, and a purchase the wallet sends late is still found.
+test('a purchase the wallet does not answer can be stopped after two minutes, and a late one is still found', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.clock.install();
+    await mountWithChain(page, [], A);
+    await page.evaluate(() => { const submit = window.chain.wallet; window.chain.wallet = (tx) => new Promise((resolve) => { window.answer = () => resolve(submit(tx)); }); });
+    await button(page, 'Review a new slot').click();
+    await button(page, 'Confirm purchase').click();
+    await page.waitForFunction(() => window.answer);
+    const stop = button(page, 'Stop waiting');
+    await page.clock.runFor(60000);
+    assert.equal(await stop.count(), 0, 'not before two minutes');
+    assert.ok(await button(page, 'Confirm purchase').isDisabled(), 'the step waits for the wallet');
+    await page.clock.runFor(61000);
+    await stop.waitFor();
+    assert.match(await described(stop), /Check your wallet first: a purchase it already sent will still be found\./);
+    await stop.click();
+    await stop.waitFor({ state: 'detached' });
+    assert.ok(!(await button(page, 'Confirm purchase').isDisabled()), 'the step no longer waits');
+    assert.equal(await page.getByRole('alert').count(), 0, 'stopping is not a failure');
+    // The wallet answers late: the purchase is journaled, shows pending and holds the next.
+    await page.evaluate(() => window.answer());
+    await pendingLine(page, 20).waitFor();
+    assert.ok(await button(page, 'Review a new slot').isDisabled());
+
+    // Review 36: the transaction link read 4.34:1 on the panel and 4.10 on a card in the accent; the steps sat 24 px
+    // apart. The link reads at 4.5:1 or more on what is behind it, in every theme, and the steps are 32 px apart.
+    const themes = [...new Set([...readFileSync(new URL('../src/assets/themes.css', import.meta.url), 'utf8').matchAll(/data-theme=["']([a-z0-9-]+)["']/g)].map((m) => m[1]))];
+    assert.ok(themes.length > 20, 'every theme');
+    const link = pendingLine(page, 20).locator('a');
+    const low = [];
+    for (const theme of themes) {
+      const ratio = await link.evaluate((element, theme) => {
+        document.documentElement.dataset.theme = theme;
+        const context = document.createElement('canvas').getContext('2d');
+        const luminance = (color) => {
+          context.clearRect(0, 0, 1, 1); context.fillStyle = color; context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+        };
+        let behind = element, bg = 'rgba(0, 0, 0, 0)';
+        while (behind && (bg = getComputedStyle(behind).backgroundColor).match(/rgba\(.*, 0\)$|transparent/)) behind = behind.parentElement;
+        const values = [luminance(getComputedStyle(element).color), luminance(behind ? bg : getComputedStyle(document.documentElement).getPropertyValue('--bz-canvas'))].sort((x, y) => y - x);
+        return (values[0] + 0.05) / (values[1] + 0.05);
+      }, theme);
+      if (ratio < 4.5) low.push(`${theme} ${ratio.toFixed(2)}`);
+    }
+    assert.deepEqual(low, [], 'the transaction link reads at 4.5:1 or more');
+    const gaps = await page.locator('.agent-next__steps > li').evaluateAll((items) => items.slice(1).map((item, i) => Math.round(item.getBoundingClientRect().top - items[i].getBoundingClientRect().bottom)));
+    assert.ok(gaps.length >= 2 && gaps.every((gap) => gap === 32), `the steps are 32 px apart: ${gaps}`);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Review 36, D2: the hold on a purchase in the wallet's hands is the account's. Another account connected meanwhile
+// is not held by it: it buys, and its own purchase reaches the wallet.
+test('a purchase in the wallet\'s hands does not hold another account', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await mountWithChain(page, [], A);
+    await page.evaluate(() => { const submit = window.chain.wallet; window.chain.wallet = (tx) => { window.chain.wallet = submit; return new Promise(() => {}); }; });
+    await button(page, 'Review a new slot').click();
+    await button(page, 'Confirm purchase').click();
+    await page.waitForFunction(() => window.chain.sent === 1);
+    assert.ok(await button(page, 'Review a new slot').isDisabled(), 'the account that sent it waits');
+    await page.evaluate((b) => { window.web3Service.state.__v_raw.walletAddress = b; }, B);
+    const review = button(page, 'Review a new slot');
+    await page.waitForFunction(() => ![...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Review a new slot')?.disabled);
+    await review.click();
+    await button(page, 'Confirm purchase').click();
+    // The wallet's second submission: hash 21.
+    await pendingLine(page, 21).waitFor();
+    assert.equal(await page.evaluate(() => window.chain.sent), 2, 'the other account\'s purchase reached the wallet');
+    assert.equal(await page.getByRole('alert').count(), 0);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

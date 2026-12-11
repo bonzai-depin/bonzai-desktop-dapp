@@ -86,16 +86,37 @@ export async function readSlotSale(wallet = web3Service.state.walletAddress) {
   const reason = slotSaleState({ start: Number(start), end: Number(end), now: block.timestamp, supply, maxSupply, minted, limit, launcher });
   return { address, wallet, price: price.toString(), priceDisplay: ethers.formatEther(price), reserve: reserve.toString(), reserveDisplay: ethers.formatEther(reserve), reason, start: Number(start), end: Number(end), remaining: (limit - minted).toString() };
 }
-// One purchase reaches the wallet at a time. From before the guard until the purchase is journaled or the wallet
-// refuses it, the journal cannot yet show it, so the guard alone would let a second through.
-let buying = false;
+// One purchase per account reaches the wallet at a time. From before the guard until the purchase is journaled or the
+// wallet refuses it, the journal cannot yet show it, so the guard alone would let a second through. The hold is the
+// account's: another account's purchase never waits on it. It has no timeout, as a late answer from the wallet could
+// still submit; after WALLET_PATIENCE the owner may stop waiting (stopWaitingForWallet), and the journal's guard
+// still finds a purchase the wallet did send.
+export const WALLET_PATIENCE = 2 * 60 * 1000;
+const buying = new Map();
+const accountOf = wallet => String(wallet || '').toLowerCase();
+/** The account's purchase in the wallet's hands, not yet journaled: `{ since }`, or null. */
+export const slotPurchaseInWallet = (wallet = web3Service.state.walletAddress) => buying.get(accountOf(wallet)) || null;
+/** Stops waiting for the account's purchase in the wallet: the next one may go, as the owner checked the wallet. */
+export function stopWaitingForWallet(wallet = web3Service.state.walletAddress) {
+  const hold = buying.get(accountOf(wallet));
+  if (!hold) return;
+  buying.delete(accountOf(wallet));
+  hold.stop();
+}
 export async function mintAgentSlot(reviewed, { agentId = '' } = {}) {
-  if (buying) throw Object.assign(new Error('Another slot purchase is waiting for the wallet.'), { confirmationPending: true });
-  buying = true;
+  const account = accountOf(reviewed?.wallet);
+  if (buying.has(account)) throw Object.assign(new Error('Another slot purchase is waiting for the wallet.'), { confirmationPending: true });
+  let stop;
+  const stopped = new Promise(resolve => { stop = resolve; });
+  const hold = { since: Date.now(), stop };
+  buying.set(account, hold);
   let waiting;
   try {
-    ({ waiting } = await submitSlotPurchase(reviewed, agentId));
-  } finally { buying = false; }
+    // Stopped by the owner, the purchase is no longer waited for here; whatever the wallet does is the journal's.
+    const submitted = await Promise.race([submitSlotPurchase(reviewed, agentId), stopped.then(() => null)]);
+    if (!submitted) throw Object.assign(new Error('Stopped waiting for the wallet.'), { stoppedWaiting: true });
+    ({ waiting } = submitted);
+  } finally { if (buying.get(account) === hold) buying.delete(account); }
   const receipt = await waiting;
   return { transactionHash: receipt.hash };
 }
