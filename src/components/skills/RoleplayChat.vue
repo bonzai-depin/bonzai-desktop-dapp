@@ -1116,224 +1116,61 @@
       <p v-if="journeyStartError" class="bz-notice bz-notice--danger" role="alert" :tabindex="journeyStartError.detail ? 0 : undefined"
         v-tip="journeyStartError.detail ? { name: $t('agentScreen.errorDetail'), text: journeyStartError.detail } : ''">{{ said(journeyStartError) }}</p>
 
-      <!-- Spending Management Section -->
-      <div
+      <!-- The companion's agent wallet: what it earns is paid there and stays there. -->
+      <section
         v-if="selectedCompanion && hasAccess && selectedCompanion.agentWallet"
-        class="spending-management-section models__activity--payouts mb-5"
+        class="models__activity--payouts roleplay-block roleplay-wallet"
       >
-        <h3
-          class="fira-sans-condensed-black-italic has-text-white has-text-left is-size-3 mb-4"
-        >
-          <span class="material-symbols-outlined mr-2 is-size-2">
-            account_balance_wallet
-          </span>
-          {{ $t('roleplayChat.walletOf', { name: selectedCompanion?.name }) }}
-        </h3>
-        <hr />
-
-        <div class="columns mt-4">
-          <!-- Left column: Wallet & Balance -->
-          <div class="column is-6">
-            <!-- Wallet Card -->
-            <div class="wallet-card skill-card">
-              <div class="wallet-header">
-                <span class="material-symbols-outlined">wallet</span>
-                <span>{{ $t('roleplayChat.agentWallet', { network: economyNetwork.name }) }}</span>
-              </div>
-
-              <div class="wallet-address" v-if="agentWalletAddress">
-                <p class="address-label">Address</p>
-                <p class="address-value">
-                  {{ truncateAddress(agentWalletAddress) }}
-                </p>
-                <button
-                  class="bz-btn bz-btn--sm is-ghost"
-                  @click="copyWalletAddress"
-                  v-tip="{ name: $t('roleplayChat.copyAddress'), text: $t('roleplayChat.copyAddressTip') }"
-                >
-                  <span class="material-symbols-outlined">content_copy</span>
-                </button>
-              </div>
-
-              <div class="wallet-balance">
-                <p class="balance-label">Balance</p>
-                <p
-                  class="balance-value"
-                  :class="{
-                    'is-low': parseFloat(agentWalletBalance || 0) < 0.001,
-                  }"
-                >
-                  {{ agentWalletBalance || "0.000" }} ETH
-                </p>
-                <button
-                  class="bz-btn bz-btn--sm is-info bz-btn--ghost"
-                  @click="refreshAgentWalletBalance"
-                  :disabled="isRefreshingBalance"
-                >
-                  <span
-                    v-if="isRefreshingBalance"
-                    class="material-symbols-outlined rotating"
-                  >
-                    progress_activity
-                  </span>
-                  <span v-else class="material-symbols-outlined">refresh</span>
-                </button>
-              </div>
-
-              <p class="is-size-7 has-text-grey mt-2">Revenue received by this companion remains in its wallet.</p>
-            </div>
-
-            <!-- Daily Spending Stats -->
-            <div v-if="companionPaymentsEnabled" class="spending-stats skill-card mt-3">
-              <div class="spending-stats-header">
-                <span class="material-symbols-outlined">trending_up</span>
-                <span>Today's Spending</span>
-              </div>
-
-              <div class="spending-progress">
-                <div class="progress-bar-container">
-                  <div
-                    class="progress-bar-fill"
-                    :style="{ width: dailySpendingPercentage + '%' }"
-                    :class="{
-                      'bz-btn--agent-cta': dailySpendingPercentage > 75,
-                      'bz-btn--destructive': dailySpendingPercentage >= 100,
-                    }"
-                  ></div>
-                </div>
-                <div class="spending-amounts">
-                  <span class="spent-amount">
-                    {{ dailySpentAmount.toFixed(6) }} ETH
-                  </span>
-                  <span class="limit-amount">
-                    / {{ settings.autonomous.dailySpendingLimit }} ETH
-                  </span>
-                </div>
-              </div>
-
-              <p
-                v-if="dailySpendingPercentage >= 100"
-                class="is-size-7 has-text-danger mt-2"
-              >
-                Daily limit reached - no more purchases today
-              </p>
-            </div>
-          </div>
-
-          <!-- Right column: Spending Limits & Preferences -->
-          <div class="column is-6">
-            <!-- Spending Limits -->
-            <div v-if="companionPaymentsEnabled" class="spending-limits skill-card">
-              <div class="spending-limits-header">
-                <span class="material-symbols-outlined">tune</span>
-                <span>Spending Controls</span>
-              </div>
-
-              <!-- Enable Purchases Toggle -->
-              <div class="field mb-3">
-                <label class="checkbox has-text-grey-light">
-                  <input
-                    type="checkbox"
-                    v-model="settings.autonomous.enablePurchases"
-                  />
-                  <span class="ml-2">Allow purchases from recommendations</span>
-                </label>
-              </div>
-
-              <!-- Max per Transaction -->
-              <div
-                class="field mb-3"
-                v-if="companionPaymentsEnabled && settings.autonomous.enablePurchases"
-              >
-                <label class="label has-text-grey-light is-size-7">
-                  Max per transaction
-                </label>
-                <div class="control">
-                  <div class="select is-small skill-fullwidth">
-                    <select v-model="settings.autonomous.maxPurchaseAmount">
-                      <option value="0.0005">0.0005 ETH (~$1)</option>
-                      <option value="0.001">0.001 ETH (~$2)</option>
-                      <option value="0.0025">0.0025 ETH (~$5)</option>
-                      <option value="0.005">0.005 ETH (~$10)</option>
-                      <option value="0.01">0.01 ETH (~$20)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Daily Limit -->
-              <div
-                class="field mb-3"
-                v-if="companionPaymentsEnabled && settings.autonomous.enablePurchases"
-              >
-                <label class="label has-text-grey-light is-size-7">
-                  Daily spending limit
-                </label>
-                <div class="control">
-                  <div class="select is-small skill-fullwidth">
-                    <select v-model="settings.autonomous.dailySpendingLimit">
-                      <option value="0.001">0.001 ETH (~$2)</option>
-                      <option value="0.005">0.005 ETH (~$10)</option>
-                      <option value="0.01">0.01 ETH (~$20)</option>
-                      <option value="0.025">0.025 ETH (~$50)</option>
-                      <option value="0.05">0.05 ETH (~$100)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Transaction History Preview -->
-            <div class="tx-history-preview skill-card mt-3">
-              <div class="tx-history-header">
-                <span class="material-symbols-outlined">receipt_long</span>
-                <span>Recent Transactions</span>
-                <button
-                  class="bz-btn bz-btn--sm is-ghost"
-                  @click="showTransactionHistory = true"
-                >
-                  View All
-                </button>
-              </div>
-
-              <div
-                v-if="transactionHistory && transactionHistory.length > 0"
-                class="tx-list"
-              >
-                <div
-                  v-for="tx in transactionHistory.slice(0, 3)"
-                  :key="tx.timestamp"
-                  class="tx-item"
-                >
-                  <span class="tx-type">
-                    <span
-                      class="material-symbols-outlined"
-                      style="font-size: 14px"
-                    >
-                      {{
-                        tx.type === "purchase_intent_approved"
-                          ? "shopping_cart"
-                          : "send"
-                      }}
-                    </span>
-                  </span>
-                  <span class="tx-details">
-                    {{ tx.item || tx.service || "Payment" }}
-                  </span>
-                  <span class="tx-amount">
-                    {{ tx.amountEth || tx.estimatedCost || "--" }}
-                  </span>
-                </div>
-              </div>
-              <p v-else class="is-size-7 has-text-grey-light has-text-centered">
-                No transactions yet
-              </p>
-            </div>
-          </div>
+        <div class="section-header">
+          <h3 class="bz-h2 roleplay-section-title">
+            <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">account_balance_wallet</span>
+            {{ $t('roleplayChat.walletOf', { name: selectedCompanion?.name }) }}
+          </h3>
         </div>
-      </div>
-
-
+        <p class="roleplay-wallet__lede">{{ $t('roleplayChat.walletRevenue') }}</p>
+        <dl class="roleplay-wallet__facts">
+          <div class="roleplay-wallet__fact">
+            <dt>{{ $t('roleplayChat.agentWallet', { network: economyNetwork.name }) }}</dt>
+            <dd>
+              <code class="roleplay-wallet__address">{{ truncateAddress(agentWalletAddress || selectedCompanion.agentWallet) }}</code>
+              <button
+                type="button"
+                class="bz-btn bz-btn--sm bz-btn--ghost roleplay-wallet__icon"
+                @click="copyWalletAddress"
+                v-tip="{ name: $t('roleplayChat.copyAddress'), text: $t('roleplayChat.copyAddressTip') }"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
+              </button>
+              <span v-if="walletCopied" class="roleplay-wallet__note" role="status">
+                <span class="material-symbols-outlined roleplay-wallet__done" aria-hidden="true">check</span>{{ $t('shellScreen.copied') }}
+              </span>
+            </dd>
+          </div>
+          <div class="roleplay-wallet__fact">
+            <dt>{{ $t('roleplayChat.walletBalance') }}</dt>
+            <dd>
+              <span v-if="isRefreshingBalance" role="status">{{ $t('roleplayChat.walletReading') }}</span>
+              <span
+                v-else-if="walletBalanceError"
+                class="roleplay-wallet__unread"
+                role="alert"
+                tabindex="0"
+                v-tip="{ name: $t('agentScreen.errorDetail'), text: walletBalanceError }"
+              ><span class="material-symbols-outlined roleplay-wallet__failed" aria-hidden="true">error</span>{{ $t('roleplayChat.walletUnread') }}</span>
+              <span v-else class="roleplay-wallet__balance">{{ walletBalanceText }}</span>
+              <button
+                type="button"
+                class="bz-btn bz-btn--sm bz-btn--ghost roleplay-wallet__icon"
+                :disabled="isRefreshingBalance"
+                @click="refreshAgentWalletBalance"
+                v-tip="{ name: $t('roleplayChat.walletRefresh'), text: $t('roleplayChat.walletRefreshTip', { network: economyNetwork.name }) }"
+              >
+                <span class="material-symbols-outlined" :class="{ rotating: isRefreshingBalance }" aria-hidden="true">refresh</span>
+              </button>
+            </dd>
+          </div>
+        </dl>
+      </section>
 
       <!-- Start Button (gated by access level) -->
       <div class="control has-text-centered models__activity--payouts roleplay-start-panel">
@@ -1987,177 +1824,6 @@
       </div>
       </div>
     </div>
-
-    <!-- Transaction History Modal -->
-    <div class="modal" :class="{ 'is-active': showTransactionHistory }">
-      <div
-        class="bz-modal-backdrop"
-        @click="showTransactionHistory = false"
-      ></div>
-      <div class="bz-modal-panel" style="max-width: 600px">
-        <header class="bz-modal-head" style="background: var(--bz-card)">
-          <p class="bz-modal-title has-text-white">
-            <span
-              class="material-symbols-outlined mr-2"
-              style="vertical-align: middle"
-            >
-              history
-            </span>
-            x402 Transaction History
-          </p>
-          <BzCloseButton
-            size="sm"
-            aria-label="Close transaction history"
-            @click="showTransactionHistory = false"
-          />
-        </header>
-        <section
-          class="bz-modal-body"
-          style="background: #16213e; max-height: 400px; overflow-y: auto"
-        >
-          <!-- Summary Stats -->
-          <div
-            class="level mb-4 p-3"
-            style="background: rgba(0, 0, 0, 0.3); border-radius: 8px"
-          >
-            <div class="level-item has-text-centered">
-              <div>
-                <p class="heading has-text-grey-light">Today's Spending</p>
-                <p class="title is-5 has-text-warning">
-                  ${{ dailySpentAmount?.toFixed(2) || "0.00" }}
-                </p>
-              </div>
-            </div>
-            <div class="level-item has-text-centered">
-              <div>
-                <p class="heading has-text-grey-light">Daily Limit</p>
-                <p class="title is-5 has-text-info">
-                  ${{ settings?.autonomous?.dailySpendingLimit || 5 }}
-                </p>
-              </div>
-            </div>
-            <div class="level-item has-text-centered">
-              <div>
-                <p class="heading has-text-grey-light">Total Transactions</p>
-                <p class="title is-5 has-text-white">
-                  {{ transactionHistory?.length || 0 }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Transaction List -->
-          <div v-if="transactionHistory && transactionHistory.length > 0">
-            <div
-              v-for="tx in transactionHistory"
-              :key="tx.id"
-              class="transaction-item mb-3 p-3"
-              :class="{
-                'has-background-success-dark': tx.status === 'success',
-                'has-background-danger-dark':
-                  tx.status === 'error' || tx.status === 'failed',
-              }"
-              style="border-radius: 8px; background: rgba(255, 255, 255, 0.05)"
-            >
-              <div
-                class="is-flex is-justify-content-space-between is-align-items-center"
-              >
-                <div>
-                  <p class="has-text-white is-size-6 mb-1">
-                    <span
-                      class="material-symbols-outlined mr-1"
-                      style="font-size: 16px; vertical-align: middle"
-                    >
-                      {{
-                        tx.status === "success"
-                          ? "check_circle"
-                          : tx.status === "error"
-                            ? "error"
-                            : "pending"
-                      }}
-                    </span>
-                    {{ tx.service || "Unknown Service" }}
-                  </p>
-                  <p class="has-text-grey-light is-size-7">
-                    {{ $d(tx.timestamp) }}
-                  </p>
-                  <p class="has-text-grey is-size-7" v-if="tx.provider">
-                    Provider: {{ truncateAddress(tx.provider) }}
-                  </p>
-                </div>
-                <div class="has-text-right">
-                  <p class="has-text-success is-size-5 has-text-weight-bold">
-                    -${{ parseFloat(tx.amount || 0).toFixed(2) }}
-                  </p>
-                  <p class="has-text-grey-light is-size-7">
-                    {{
-                      tx.chainId === 8453
-                        ? "Base"
-                        : tx.chainId === 42161
-                          ? "Arbitrum"
-                          : "Unknown"
-                    }}
-                  </p>
-                </div>
-              </div>
-              <p v-if="tx.error" class="has-text-danger is-size-7 mt-2">
-                Error: {{ tx.error }}
-              </p>
-            </div>
-          </div>
-
-          <!-- Empty State -->
-          <div v-else class="has-text-centered py-6">
-            <span
-              class="material-symbols-outlined has-text-grey"
-              style="font-size: 48px"
-            >
-              receipt_long
-            </span>
-            <p class="has-text-grey-light mt-3">No transactions yet</p>
-            <p class="has-text-grey is-size-7 mt-1">
-              Enable autonomous purchases and your companion's x402 payments
-              will appear here.
-            </p>
-          </div>
-        </section>
-        <footer
-          class="bz-modal-foot is-justify-content-flex-end"
-          style="
-            background: var(--bz-card);
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
-          "
-        >
-          <button
-            class="bz-btn bz-btn--ghost"
-            @click="showTransactionHistory = false"
-          >
-            Close
-          </button>
-          <button
-            class="bz-btn bz-btn--primary bz-btn--ghost"
-            @click="refreshAgentWalletBalance"
-            :disabled="isRefreshingBalance"
-          >
-            <span
-              v-if="isRefreshingBalance"
-              class="material-symbols-outlined rotating mr-1"
-              style="font-size: 16px"
-            >
-              progress_activity
-            </span>
-            <span
-              class="material-symbols-outlined mr-1"
-              style="font-size: 16px"
-              v-else
-            >
-              refresh
-            </span>
-            Refresh Balance
-          </button>
-        </footer>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -2221,8 +1887,6 @@ import { getAvailableAgentWorkflows, normalizeAssignedWorkflowIds, getAgentWorkf
 import { io } from "socket.io-client";
 import { agentWalletService } from "../../services/agentWallet.service.js";
 import { walletProviderService } from "../../services/walletProvider.service.js";
-import { purchaseExecutorService } from "../../services/purchaseExecutor.service.js";
-import { sellerRegistryService } from "../../services/sellerRegistry.service.js";
 import { useBonzaiWeb3 } from "../../composables/useBonzaiWeb3.js";
 import { useAgentCreator } from "../../composables/useAgentCreator.js";
 import { useAgentLaunch } from "../../composables/useAgentLaunch.js";
@@ -2561,7 +2225,6 @@ export default {
       if (event.target.checked) localStorage.setItem('bonzai:minimax-h3-terms', 'accepted');
       else { localStorage.removeItem('bonzai:minimax-h3-terms'); settings.value.enableVideo = false; }
     };
-    const companionPaymentsEnabled = false;
 
     // Message queue for handling messages during generation
     const pendingMessages = ref([]);
@@ -3071,85 +2734,35 @@ export default {
     const tokenLaunchResult = ref(null); // { success, tokenAddress, pairAddress, error }
     const refreshingLaunchId = ref(null);
 
-    // x402 Agent Wallet state (ETH-only)
+    // The companion's agent wallet. Companion wallets are revenue-only: what the companion earns is paid there. Payments
+    // by agents go through the job market's approval flow, not this view.
     const agentWalletAddress = ref(null);
-    const agentWalletBalance = ref(null); // ETH balance as string
+    const agentWalletBalance = ref(null); // in the economy network's currency, as a string
     const isRefreshingBalance = ref(false);
-    const showTransactionHistory = ref(false);
-    const transactionHistory = ref([]); // Array of transaction records
-    const dailySpentAmount = ref(0); // Track daily spending
-
-    // Seller registry state
-    const showSellerRegistry = ref(false);
-    const registrySellers = ref([]);
-    const newCustomSeller = ref({
-      name: "",
-      category: "entertainment",
-      endpoint: "",
-      description: "",
-      chainId: 8453,
-      priceRange: "",
+    const walletBalanceError = ref(null); // what the network said when the balance could not be read, for the tip
+    const walletCopied = ref(false);
+    let walletCopiedTimer = 0;
+    // The balance in the owner's number format, in the economy network's currency.
+    const walletBalanceText = computed(() => {
+      const amount = Number(agentWalletBalance.value);
+      if (agentWalletBalance.value == null || !Number.isFinite(amount)) return "—";
+      const symbol = CONFIG.networks[ECONOMY_NETWORK_KEY]?.currency?.symbol || "";
+      return `${new Intl.NumberFormat(i18n.locale.value, { maximumFractionDigits: 6 }).format(amount)} ${symbol}`.trim();
     });
-
-    // Computed: daily spending percentage for progress bar
-    const dailySpendingPercentage = computed(() => {
-      const limit =
-        parseFloat(settings.value.autonomous.dailySpendingLimit) || 0.005;
-      const spent = dailySpentAmount.value || 0;
-      return Math.min((spent / limit) * 100, 100);
-    });
-
-    // Seller registry helpers
-    const loadSellerRegistry = async () => {
-      await sellerRegistryService.initRegistry();
-      registrySellers.value = await sellerRegistryService.getAllSellers();
-    };
-
-    const toggleSellerEnabled = async (sellerId, enabled) => {
-      await sellerRegistryService.toggleSeller(sellerId, enabled);
-      registrySellers.value = await sellerRegistryService.getAllSellers();
-    };
-
-    const addCustomSellerEntry = async () => {
-      const s = newCustomSeller.value;
-      if (!s.name || !s.endpoint) return;
-      await sellerRegistryService.addCustomSeller({
-        name: s.name,
-        category: s.category,
-        type: "x402_external",
-        description: s.description || s.name,
-        endpoint: s.endpoint,
-        contractAddress: null,
-        chainId: s.chainId || 8453,
-        priceRange: s.priceRange || "Variable",
-        enabled: true,
-      });
-      newCustomSeller.value = {
-        name: "",
-        category: "entertainment",
-        endpoint: "",
-        description: "",
-        chainId: 8453,
-        priceRange: "",
-      };
-      registrySellers.value = await sellerRegistryService.getAllSellers();
-    };
-
-    const removeCustomSeller = async (sellerId) => {
-      await sellerRegistryService.removeSeller(sellerId);
-      registrySellers.value = await sellerRegistryService.getAllSellers();
-    };
 
     // A purchase kept in a session saved before companion wallets became revenue-only, named in the owner's language.
     const PURCHASE_KINDS = { content_nft_mint: "purchaseMinted", companion_token_buyback: "purchaseBuyback", other_companion_token: "purchaseOtherTokens", bonzai_token: "purchaseBonzai" };
     const formatPurchaseResult = (msg) => msg.purchaseDetails || i18n.t(`roleplayChat.${PURCHASE_KINDS[msg.purchaseType] || "purchaseDone"}`);
 
-    // Copy wallet address to clipboard
+    // Copies the agent wallet's address and says so for a moment.
     const copyWalletAddress = async () => {
-      if (!agentWalletAddress.value) return;
+      const address = agentWalletAddress.value || selectedCompanion.value?.agentWallet;
+      if (!address) return;
       try {
-        await navigator.clipboard.writeText(agentWalletAddress.value);
-        console.log("[Roleplay] Wallet address copied to clipboard");
+        await navigator.clipboard.writeText(address);
+        walletCopied.value = true;
+        clearTimeout(walletCopiedTimer);
+        walletCopiedTimer = setTimeout(() => { walletCopied.value = false; }, 2000);
       } catch (e) {
         console.error("[Roleplay] Failed to copy address:", e);
       }
@@ -3498,7 +3111,6 @@ export default {
 
       // Load x402 agent wallet for this companion
       await loadAgentWallet();
-      await loadTransactionHistory();
 
       // Handle both old (responseMode string) and new (checkbox) settings formats
       const savedSettings = session.settings || {};
@@ -3855,7 +3467,7 @@ export default {
     // ═══════════════════════════════════════════════════════════════════════════
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // x402 AGENT WALLET METHODS
+    // AGENT WALLET METHODS
     // ═══════════════════════════════════════════════════════════════════════════
 
     /**
@@ -3908,7 +3520,7 @@ export default {
      */
     const truncateAddress = (address) => {
       if (!address) return "";
-      return `${address.slice(0, 6)}...${address.slice(-4)}`;
+      return `${address.slice(0, 6)}…${address.slice(-4)}`;
     };
 
     /**
@@ -3949,116 +3561,26 @@ export default {
     };
 
     /**
-     * Refresh agent wallet balance (Base network)
+     * Reads the agent wallet's balance on the economy network.
      */
     const refreshAgentWalletBalance = async () => {
       if (!selectedCompanion.value?.id || !agentWalletAddress.value) return;
 
       isRefreshingBalance.value = true;
+      walletBalanceError.value = null;
       try {
         const balance = await walletProviderService.getAgentWalletBalance(
           selectedCompanion.value.id,
           CONFIG.agentWallet.defaultChainId,
         );
         agentWalletBalance.value = balance;
-        console.log(`[x402] Balance updated: ${balance} ETH`);
       } catch (e) {
-        console.error("[x402] Failed to refresh balance:", e);
+        console.error("[Roleplay] Could not read the agent wallet's balance:", e);
         agentWalletBalance.value = null;
+        walletBalanceError.value = e?.message || String(e);
       } finally {
         isRefreshingBalance.value = false;
       }
-    };
-
-    /**
-     * Load transaction history from storage
-     */
-    const loadTransactionHistory = async () => {
-      if (!selectedCompanion.value?.id) {
-        transactionHistory.value = [];
-        return;
-      }
-
-      try {
-        const key = `x402-transactions-${selectedCompanion.value.id}`;
-        const stored = await window.electronAPI?.store?.get(key, []);
-        transactionHistory.value = stored || [];
-
-        // Calculate daily spending (sum of amountEth)
-        const today = new Date().toDateString();
-        dailySpentAmount.value = transactionHistory.value
-          .filter((tx) => new Date(tx.timestamp).toDateString() === today)
-          .reduce((sum, tx) => sum + parseFloat(tx.amountEth || 0), 0);
-
-        console.log(
-          `[x402] Loaded ${transactionHistory.value.length} transactions, daily spent: ${dailySpentAmount.value.toFixed(6)} ETH`,
-        );
-      } catch (e) {
-        console.error("[x402] Failed to load transaction history:", e);
-        transactionHistory.value = [];
-      }
-    };
-
-    /**
-     * Log a new transaction
-     */
-    const logTransaction = async (transaction) => {
-      if (!selectedCompanion.value?.id) return;
-
-      const tx = {
-        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        timestamp: Date.now(),
-        companionId: selectedCompanion.value.id,
-        companionName: selectedCompanion.value.name,
-        ...transaction,
-      };
-
-      transactionHistory.value.unshift(tx);
-
-      // Update daily spending
-      dailySpentAmount.value += parseFloat(transaction.amount || 0);
-
-      // Persist
-      try {
-        const key = `x402-transactions-${selectedCompanion.value.id}`;
-        // Keep last 100 transactions
-        const toStore = transactionHistory.value.slice(0, 100);
-        await window.electronAPI?.store?.set(key, toStore);
-        console.log(`[x402] Transaction logged: ${tx.service} - $${tx.amount}`);
-      } catch (e) {
-        console.error("[x402] Failed to save transaction:", e);
-      }
-    };
-
-    /**
-     * Check if a purchase is allowed based on settings (ETH amounts)
-     */
-    const canMakePurchase = () => ({
-      allowed: false,
-      reason: 'Companion wallets are revenue-only',
-    });
-
-    const executeX402Payment = async () => ({
-      success: false,
-      error: 'Companion wallets are revenue-only',
-    });
-
-    /**
-     * Parse a cost string (from LLM purchaseIntent) into an ETH amount
-     */
-    const parsePurchaseCost = (costString) => {
-      if (!costString) return 0;
-      const s = costString.toString().toLowerCase();
-      // Direct ETH amounts: "0.001 ETH", "0.002"
-      const ethMatch = s.match(/([\d.]+)\s*eth/i);
-      if (ethMatch) return parseFloat(ethMatch[1]) || 0;
-      // Dollar amounts: "$5", "$2.50" → convert at ~$2000/ETH
-      const usdMatch = s.match(/\$?([\d.]+)/);
-      if (usdMatch) {
-        const usd = parseFloat(usdMatch[1]) || 0;
-        return usd > 0 ? usd / 2000 : 0;
-      }
-      return 0;
     };
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -5174,7 +4696,6 @@ export default {
 
       // Load x402 agent wallet for this companion
       await loadAgentWallet();
-      await loadTransactionHistory();
     };
 
     const selectScenario = (scenario) => {
@@ -6997,39 +6518,6 @@ export default {
             suggestedResponses.value = result.response.suggestedResponses;
           }
 
-          // Handle purchase intent if detected
-          if (
-            companionPaymentsEnabled && !storyAction &&
-            result.response.purchaseIntent &&
-            settings.value.autonomous.enablePurchases
-          ) {
-            const msg = chatHistory.value[assistantMessageIndex];
-            if (msg) {
-              msg.purchaseIntent = result.response.purchaseIntent;
-              console.log(
-                "[Roleplay] Purchase intent detected:",
-                result.response.purchaseIntent.item,
-              );
-
-              // Auto-execute if the originating message was autonomous
-              if (msg.isAutonomous && agentWalletAddress.value) {
-                const payResult = await purchaseExecutorService.executePurchase(
-                  selectedCompanion.value.id,
-                  result.response.purchaseIntent,
-                  settings.value.autonomous,
-                  selectedCompanion.value,
-                  { history: chatHistory.value },
-                );
-                msg.purchaseApproved = true;
-                msg.purchaseExecuted = payResult.success;
-                msg.purchaseTxHash = payResult.txHash || null;
-                msg.purchaseType = payResult.type || null;
-                msg.purchaseDetails = payResult.details || null;
-                msg.purchaseError = payResult.success ? null : payResult.error;
-              }
-            }
-          }
-
           // Log smart image decision for debugging
           if (result.meta?.imageSkipped) {
             console.log(
@@ -7687,31 +7175,17 @@ export default {
       getMintedBadgeText,
       getMintedBadgeTitle,
       getMintedExplorerUrl,
-      // x402 Agent Wallet
-      companionPaymentsEnabled,
+      // The companion's agent wallet
       agentWalletAddress,
       agentWalletBalance,
       isRefreshingBalance,
-      showTransactionHistory,
-      transactionHistory,
-      dailySpentAmount,
-      dailySpendingPercentage,
+      walletBalanceError,
+      walletBalanceText,
+      walletCopied,
       copyWalletAddress,
       truncateAddress,
       refreshAgentWalletBalance,
       loadAgentWallet,
-      loadTransactionHistory,
-      logTransaction,
-      canMakePurchase,
-      executeX402Payment,
-      // Seller registry
-      showSellerRegistry,
-      registrySellers,
-      newCustomSeller,
-      loadSellerRegistry,
-      toggleSellerEnabled,
-      addCustomSellerEntry,
-      removeCustomSeller,
       formatPurchaseResult,
       // Voice generation
       isGeneratingVoice,
@@ -8520,211 +7994,18 @@ export default {
   resize: vertical;
 }
 
-/* Spending Management Section */
-.spending-management-section {
-  background: var(--bz-scrim-soft);
-  border-radius: 12px;
-  padding: 1.5rem;
-}
-
-/* Wallet Card */
-.wallet-card {
-  background: linear-gradient(
-    135deg,
-    rgba(50, 115, 220, 0.2),
-    rgba(138, 43, 226, 0.1)
-  );
-  border: 1px solid rgba(50, 115, 220, 0.3);
-  border-radius: 8px;
-}
-
-.wallet-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 600;
-  margin-bottom: 1rem;
-  color: var(--bz-fg);
-}
-
-.wallet-header .material-symbols-outlined {
-  font-size: 20px;
-  color: #3273dc;
-}
-
-.wallet-address {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-}
-
-.wallet-address .address-label {
-  font-size: 0.7rem;
-  color: var(--bz-fg-low);
-  min-width: 50px;
-}
-
-.wallet-address .address-value {
-  font-family: monospace;
-  font-size: 0.85rem;
-  color: #3273dc;
-}
-
-.wallet-balance {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.wallet-balance .balance-label {
-  font-size: 0.7rem;
-  color: var(--bz-fg-low);
-  min-width: 50px;
-}
-
-.wallet-balance .balance-value {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: #39d582;
-}
-
-.wallet-balance .balance-value.is-low {
-  color: #ffdd57;
-}
-
-/* Spending Stats */
-.spending-stats-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 600;
-  margin-bottom: 0.75rem;
-  color: var(--bz-fg);
-}
-
-.spending-stats-header .material-symbols-outlined {
-  font-size: 18px;
-  color: #8a2be2;
-}
-
-.spending-progress {
-  margin-bottom: 0.5rem;
-}
-
-.progress-bar-container {
-  height: 8px;
-  background: var(--bz-border);
-  border-radius: 4px;
-  overflow: hidden;
-  margin-bottom: 0.5rem;
-}
-
-.progress-bar-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #39d582, #8a2be2);
-  border-radius: 4px;
-  transition: width 0.3s ease;
-}
-
-.progress-bar-fill.is-warning {
-  background: linear-gradient(90deg, #ffdd57, #ff9800);
-}
-
-.progress-bar-fill.is-danger {
-  background: linear-gradient(90deg, #ff9800, #ff3860);
-}
-
-.spending-amounts {
-  display: flex;
-  align-items: baseline;
-  gap: 0.25rem;
-  font-size: 0.85rem;
-}
-
-.spent-amount {
-  font-weight: 600;
-  color: var(--bz-fg);
-}
-
-.limit-amount {
-  color: var(--bz-fg-low);
-}
-
-/* Spending Limits */
-.spending-limits-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 600;
-  margin-bottom: 0.75rem;
-  color: var(--bz-fg);
-}
-
-.spending-limits-header .material-symbols-outlined {
-  font-size: 18px;
-  color: #8a2be2;
-}
-
-/* Transaction History Preview */
-.tx-history-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 600;
-  margin-bottom: 0.75rem;
-  color: var(--bz-fg);
-}
-
-.tx-history-header .material-symbols-outlined {
-  font-size: 18px;
-  color: #8a2be2;
-}
-
-.tx-history-header .button {
-  margin-left: auto;
-  font-size: 0.7rem;
-}
-
-.tx-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.tx-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  background: var(--bz-canvas);
-  border-radius: 4px;
-  font-size: 0.8rem;
-}
-
-.tx-type {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  background: rgba(138, 43, 226, 0.3);
-  border-radius: 50%;
-  color: #8a2be2;
-}
-
-.tx-details {
-  flex: 1;
-  color: var(--bz-fg-mid);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tx-amount {
-  color: #39d582;
-  font-weight: 500;
-}
+/* The companion's agent wallet: its address and balance on the economy network. */
+.roleplay-wallet__lede { margin: 0 0 var(--bz-space-4); color: var(--bz-fg-mid); font-size: var(--bz-size-body); line-height: var(--bz-line-body); text-align: left; }
+.roleplay-wallet__facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--bz-space-3); margin: 0; }
+.roleplay-wallet__fact { padding: var(--bz-space-3) var(--bz-space-4); border: 1px solid var(--bz-border); border-radius: var(--bz-radius-md); background: var(--bz-card); text-align: left; }
+.roleplay-wallet__fact dt { margin: 0 0 var(--bz-space-1); color: var(--bz-fg-mid); font-size: var(--bz-size-meta); line-height: var(--bz-line-tight); }
+.roleplay-wallet__fact dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-2); min-height: 28px; margin: 0; color: var(--bz-fg); font-size: var(--bz-size-body); line-height: var(--bz-line-tight); }
+.roleplay-wallet__address { padding: 0; background: transparent; color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-size-body); }
+.roleplay-wallet__balance { font-variant-numeric: tabular-nums; }
+.roleplay-wallet__icon { width: 28px; padding: 0; justify-content: center; }
+.roleplay-wallet__note, .roleplay-wallet__unread { display: inline-flex; align-items: center; gap: var(--bz-space-1); color: var(--bz-fg); font-size: var(--bz-size-meta); }
+.roleplay-wallet__done { color: var(--bz-success); font-size: var(--bz-size-body); }
+.roleplay-wallet__failed { color: var(--bz-danger); font-size: var(--bz-size-body); }
 
 /* Rotating animation for refresh buttons */
 :deep(.rotating) {
@@ -10000,36 +9281,6 @@ hr {
   opacity: 0.5;
   cursor: not-allowed;
   pointer-events: none;
-}
-
-/* x402 Agent Wallet Status */
-.agent-wallet-status {
-  background: var(--bz-scrim);
-  border: 1px solid var(--bz-border);
-  border-radius: 8px;
-}
-
-.agent-wallet-status .button {
-  border-color: var(--bz-border-strong);
-}
-
-/* Transaction History */
-.transaction-item {
-  border: 1px solid var(--bz-border);
-  transition: all 0.2s;
-}
-
-.transaction-item:hover {
-  border-color: var(--bz-border-strong);
-  background: var(--bz-card) !important;
-}
-
-.transaction-item.has-background-success-dark {
-  border-left: 3px solid var(--bz-emerald-500);
-}
-
-.transaction-item.has-background-danger-dark {
-  border-left: 3px solid var(--bz-danger);
 }
 
 /* Missed messages banner */

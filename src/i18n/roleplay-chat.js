@@ -128,6 +128,12 @@ const rows = {
   exportScenarioTip: ['Saves {name} and its picture to a file you can import later.', '将 {name} 及其图片保存为文件，之后可以再导入。', '{name}과(와) 그림을 나중에 가져올 수 있는 파일로 저장합니다.', '{name} と画像を、後で読み込めるファイルに保存します。', 'Guarda {name} y su imagen en un archivo que puedes importar después.', 'Enregistre {name} et son image dans un fichier à importer plus tard.', 'Сохраняет «{name}» и изображение в файл, который можно импортировать позже.'],
   copyAddress: ['Copy address', '复制地址', '주소 복사', 'アドレスをコピー', 'Copiar dirección', 'Copier l’adresse', 'Копировать адрес'],
   copyAddressTip: ['Copies the agent wallet’s address.', '复制代理钱包的地址。', '에이전트 지갑 주소를 복사합니다.', 'エージェントウォレットのアドレスをコピーします。', 'Copia la dirección de la cartera del agente.', 'Copie l’adresse du portefeuille de l’agent.', 'Копирует адрес кошелька агента.'],
+  walletRevenue: ['Revenue this companion receives stays in its wallet.', '该伙伴收到的收入会留在它的钱包中。', '이 컴패니언이 받은 수익은 지갑에 그대로 남습니다.', 'このコンパニオンが受け取った収益は、そのウォレットに残ります。', 'Los ingresos que recibe este compañero se quedan en su cartera.', 'Les revenus que reçoit ce compagnon restent dans son portefeuille.', 'Доход, который получает этот компаньон, остаётся в его кошельке.'],
+  walletBalance: ['Balance', '余额', '잔액', '残高', 'Saldo', 'Solde', 'Баланс'],
+  walletReading: ['Reading…', '正在读取…', '읽는 중…', '読み取り中…', 'Leyendo…', 'Lecture…', 'Чтение…'],
+  walletUnread: ['Could not be read', '无法读取', '읽을 수 없습니다', '読み取れませんでした', 'No se pudo leer', 'Lecture impossible', 'Не удалось прочитать'],
+  walletRefresh: ['Read the balance again', '重新读取余额', '잔액 다시 읽기', '残高を読み直す', 'Volver a leer el saldo', 'Relire le solde', 'Прочитать баланс снова'],
+  walletRefreshTip: ['Reads this wallet’s balance on {network}.', '读取此钱包在 {network} 上的余额。', '{network}에서 이 지갑의 잔액을 읽습니다.', '{network} 上のこのウォレットの残高を読み取ります。', 'Lee el saldo de esta cartera en {network}.', 'Lit le solde de ce portefeuille sur {network}.', 'Читает баланс этого кошелька в сети {network}.'],
 
   // The conversation
   fullscreenOn: ['Enter fullscreen', '进入全屏', '전체 화면', '全画面表示', 'Pantalla completa', 'Plein écran', 'Во весь экран'],

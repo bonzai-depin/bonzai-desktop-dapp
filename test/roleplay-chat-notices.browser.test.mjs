@@ -8,6 +8,7 @@ import { roleplayStudioMessages } from '../src/i18n/roleplay-studio.js';
 import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
 import { messages } from '../src/i18n/messages.js';
+import { shellScreenMessages } from '../src/i18n/screen-shell.js';
 import { routeModuleStub } from './helpers/module-stub.mjs';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
@@ -670,6 +671,126 @@ test('at the app’s smallest window the latest reply and the composer share the
     assert.equal(await page.locator('.bz-page-header').isVisible(), false);
     await page.setViewportSize({ width: 1280, height: 1000 });
     assert.equal(await page.locator('.bz-page-header').isVisible(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// A companion's agent wallet, in French. Companion wallets are revenue-only: the card shows the address, which copies,
+// and the balance in the economy network's currency and the owner's number format; a balance that could not be read
+// says so, with what the network said in the tip. Nothing of the old spending controls, purchase settings or
+// transaction history is left; payments by agents go through the job market's approval flow.
+test('a companion’s wallet reads in French: the address copies, the balance is in the network’s currency, and a failed read says so', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    const address = '0x1234567890abcdef1234567890abcdef1234abcd';
+    await mountRoster(page, { companion: { ...mira, agentWallet: address } });
+    // The wallet provider, stood in for: no key on this device, so the view shows the companion's own address, and the
+    // balance is the stand-in's answer or its failure.
+    const network = await page.evaluate(async () => {
+      const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+      const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
+      const { walletProviderService } = await import(from('/services/walletProvider\\.service\\.js'));
+      const { CONFIG, ECONOMY_NETWORK_KEY } = await import(from('/config/web3\\.config\\.js'));
+      window.balance = { value: '0.012345678', reads: [] };
+      walletProviderService.getAgentWalletCredentials = async () => null;
+      walletProviderService.getAgentWalletBalance = async (id, chainId) => {
+        window.balance.reads.push(chainId);
+        if (window.balance.error) throw new Error(window.balance.error);
+        return window.balance.value;
+      };
+      const economy = CONFIG.networks[ECONOMY_NETWORK_KEY];
+      return { name: economy.name, symbol: economy.currency.symbol, chainId: economy.chainId };
+    });
+    const selector = page.getByRole('region', { name: 'Companion selector' });
+    await selector.getByRole('button', { name: 'Mira Sol', exact: true }).first().click();
+    await selector.getByRole('button', { name: 'Selected', exact: true }).waitFor();
+    await page.evaluate(() => window.setLocale('fr'));
+    const tipOf = (locator) => locator.evaluate((element) => element.__bzTip);
+    const said = (locator) => locator.evaluate((element) => { const copy = element.cloneNode(true); copy.querySelectorAll('[aria-hidden="true"]').forEach((icon) => icon.remove()); return copy.textContent.trim(); });
+    const amount = (value) => `${new Intl.NumberFormat('fr', { maximumFractionDigits: 6 }).format(value)} ${network.symbol}`;
+    const wallet = page.locator('.roleplay-wallet');
+    await wallet.getByRole('heading', { name: fill(fr.walletOf, { name: 'Mira Sol' }) }).waitFor();
+    assert.equal((await wallet.locator('.roleplay-wallet__lede').textContent()).trim(), fr.walletRevenue);
+    assert.deepEqual((await wallet.locator('dt').allTextContents()).map((text) => text.trim()), [fill(fr.agentWallet, { network: network.name }), fr.walletBalance]);
+    assert.equal((await wallet.locator('.roleplay-wallet__address').textContent()).trim(), '0x1234…abcd');
+    // The balance is read on the economy network, and shown in its currency.
+    await wallet.locator('.roleplay-wallet__balance').filter({ hasText: network.symbol }).waitFor();
+    assert.equal((await wallet.locator('.roleplay-wallet__balance').textContent()).trim(), amount(0.012345678));
+    assert.deepEqual([...new Set(await page.evaluate(() => window.balance.reads))], [network.chainId]);
+
+    // Copying the address says so.
+    const copy = wallet.getByRole('button', { name: fr.copyAddress, exact: true });
+    assert.equal((await tipOf(copy)).text, fr.copyAddressTip);
+    await copy.click();
+    assert.equal(await said(wallet.getByRole('status')), shellScreenMessages.fr.shellScreen.copied);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), address);
+
+    // A balance that could not be read says so; what the network said is in the tip. Reading it again clears it.
+    const failure = 'could not detect network (event="noNetwork", code=NETWORK_ERROR)';
+    await page.evaluate((failure) => { window.balance.error = failure; }, failure);
+    const refresh = wallet.getByRole('button', { name: fr.walletRefresh, exact: true });
+    assert.equal((await tipOf(refresh)).text, fill(fr.walletRefreshTip, { network: network.name }));
+    await refresh.click();
+    const unread = wallet.getByRole('alert');
+    await unread.waitFor();
+    assert.equal(await said(unread), fr.walletUnread);
+    assert.deepEqual(await tipOf(unread), { name: agentScreenMessages.fr.agentScreen.errorDetail, text: failure });
+    await page.evaluate(() => { delete window.balance.error; window.balance.value = '1.5'; });
+    await refresh.click();
+    await wallet.locator('.roleplay-wallet__balance').filter({ hasText: network.symbol }).waitFor();
+    assert.equal((await wallet.locator('.roleplay-wallet__balance').textContent()).trim(), amount(1.5));
+    assert.equal(await wallet.getByRole('alert').count(), 0);
+
+    // Revenue-only: no spending controls, purchase settings or transaction history in the card or behind it.
+    assert.equal(await wallet.locator('input, select').count(), 0);
+    assert.equal(await wallet.getByRole('button').count(), 2);
+    assert.equal(await page.getByText(/Recent Transactions|Transaction History|Spending Controls|Today's Spending|Allow purchases/).count(), 0);
+
+    // The card's words are legible in every theme.
+    const themes = [...new Set([...fs.readFileSync(new URL('../src/assets/themes.css', import.meta.url), 'utf8').matchAll(/data-theme=["']([a-z0-9-]+)["']/g)].map((m) => m[1]))];
+    const low = await page.evaluate((themes) => {
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const pixel = (colors) => { context.clearRect(0, 0, 1, 1); for (const color of colors) { context.fillStyle = color; context.fillRect(0, 0, 1, 1); } return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const luminance = (rgb) => rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      // What is behind the words: their own layers up to the page, laid on the theme's canvas.
+      const canvasColor = () => { const probe = document.createElement('i'); probe.style.background = 'var(--bz-canvas)'; document.body.appendChild(probe); const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; };
+      const behind = (element) => {
+        const layers = [];
+        for (let at = element; at; at = at.parentElement) {
+          const bg = getComputedStyle(at).backgroundColor;
+          if (!/rgba\(.*, 0\)$|transparent/.test(bg)) { layers.unshift(bg); if (!bg.startsWith('rgba')) return pixel(layers); }
+        }
+        return pixel([canvasColor(), ...layers]);
+      };
+      const found = [];
+      for (const theme of themes) {
+        document.documentElement.dataset.theme = theme;
+        for (const element of document.querySelectorAll('.roleplay-wallet__lede, .roleplay-wallet dt, .roleplay-wallet__address, .roleplay-wallet__balance, .roleplay-wallet .roleplay-section-title')) {
+          const [a, b] = [luminance(pixel([getComputedStyle(element).color])), luminance(behind(element))].sort((x, y) => y - x);
+          if ((a + 0.05) / (b + 0.05) < 4.5) found.push(`${theme} ${element.textContent.trim()} ${((a + 0.05) / (b + 0.05)).toFixed(2)}`);
+        }
+      }
+      delete document.documentElement.dataset.theme;
+      return found;
+    }, themes);
+    assert.ok(themes.length > 20, 'every theme');
+    assert.deepEqual(low, []);
+    if (process.env.BONZAI_UI_SCREENSHOTS) {
+      await page.evaluate(() => { document.body.style.background = 'var(--bz-canvas)'; });
+      for (const theme of ['default', 'light']) {
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+        await wallet.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-wallet-fr-${theme}.png` });
+      }
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
