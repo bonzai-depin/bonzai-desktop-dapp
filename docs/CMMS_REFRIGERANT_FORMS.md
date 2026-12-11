@@ -66,9 +66,36 @@ lui-même. Rien n’est déclaré ni envoyé.
   `gmao.fluidYearPrepared` est écrite avant que le fichier existe. Une cellule qui commencerait
   par `=`, `+`, `-` ou `@` est gardée comme du texte.
 
+### Contrôles par seuil de charge
+
+Les contrôles de l’année sont aussi rangés par seuil de charge de l’équipement. Les dossiers
+n’enregistrent pas la charge : le responsable saisit, équipement par équipement, ce que dit la
+plaque (fluide, charge en kg, tonnes équivalent CO2, système de détection de fuite, étiquetage
+« hermétiquement scellé »). Ces chiffres sont gardés sur la fiche de l’équipement
+(`metadata.refrigerant`, trace `gmao.assetCharge`).
+
+| Seuil (annexe I, t éq. CO2) | Seuil (annexe II, section 1, kg) | Contrôle au moins tous les | Avec système de détection |
+| --- | --- | --- | --- |
+| moins de 5 | moins de 1 | aucun contrôle demandé | — |
+| de 5 à moins de 50 | de 1 à moins de 10 | 12 mois | 24 mois |
+| de 50 à moins de 500 | de 10 à moins de 100 | 6 mois | 12 mois |
+| 500 ou plus | 100 ou plus | 3 mois | 6 mois |
+
+- Scellé hermétiquement et étiqueté : aucun contrôle demandé sous 10 t éq. CO2 ou sous 2 kg.
+- Le tonnage n’est jamais calculé à partir d’une table de potentiels de réchauffement : c’est
+  celui de la plaque. Un gaz de l’annexe II, section 1 (R-1234yf, R-1234ze, R-1233zd,
+  R-1336mzz, R-1224yd, R-1132, R-1132a, R-1233xf) est rangé par sa charge en kg.
+- Un équipement sans le chiffre nécessaire n’est dans aucun seuil : il est listé sous « Seuil
+  non établi » avec le chiffre qui manque, et ses contrôles restent affichés. Il n’est jamais
+  rangé sous le seuil faute de chiffre.
+- L’écran dit combien de contrôles sont enregistrés dans l’année pour chaque équipement et
+  l’intervalle que le règlement demande. Il ne conclut pas à la place du responsable.
+- Non couvert : la dérogation des bâtiments résidentiels (moins de 3 kg, scellé), les
+  appareillages électriques, les équipements mobiles.
+
 Vérifié le 11 décembre 2026 sur EUR-Lex (texte du Journal officiel) : règlement (UE) 2024/573,
-article 5, contrôles d’étanchéité à partir de 5 tonnes équivalent CO2 de gaz de l’annexe I ou
-de 1 kg de gaz de la section 1 de l’annexe II, et leurs fréquences par seuil de charge. Non
+article 5, paragraphes 1 et 6 (seuils et fréquences ci-dessus), définition 26 du système de
+détection de fuite, liste de la section 1 de l’annexe II. Non
 vérifié : les articles du code de l’environnement sur la déclaration annuelle (Légifrance a
 refusé la lecture automatisée ce jour-là) et la liste exacte des rubriques déclarées. Les
 chiffres ne sont donc pas rangés par rubrique : ils sont donnés par fluide et par équipement.
@@ -88,6 +115,7 @@ Tests : `test/cerfa-15497.test.mjs` (avec un formulaire de substitution portant 
 de champs ; le fichier officiel n’est pas dans le dépôt), `test/fixtures/company/fluid-forms.js`.
 
 Chiffres de l’année : `src/shared/refrigerantYear.js` (compte, lignes de l’export, CSV),
-`gmaoFluidForms.js` (`year`, `noteYear`), `src/components/company/CompanyRefrigerantYear.vue`.
-Tests : `test/refrigerant-year.test.mjs`, `test/refrigerant-year.browser.test.mjs`, et la même
-fixture.
+`src/shared/leakCheckBands.js` (seuils), `gmaoFluidForms.js` (`year`, `noteYear`, `saveCharge`),
+`src/components/company/CompanyRefrigerantYear.vue`.
+Tests : `test/refrigerant-year.test.mjs`, `test/leak-check-bands.test.mjs`,
+`test/refrigerant-year.browser.test.mjs`, et la même fixture.

@@ -2,6 +2,7 @@ import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import { interventionSheets, normalizeOperator, CERFA_15497 } from "../../../shared/cerfa15497.js";
 import { refrigerantYear, recordYear } from "../../../shared/refrigerantYear.js";
+import { normalizeCharge } from "../../../shared/leakCheckBands.js";
 
 /**
  * Refrigerant intervention sheets, prepared from the fluid records of a work order. This reads
@@ -53,13 +54,18 @@ export function notePrepared(companyId, { workOrderId, preparedBy } = {}) {
  */
 export function year(companyId, { year: asked } = {}) {
   team(companyId);
-  const assets = new Map(db().prepare("SELECT id, asset_code, equipment_type, brand, model_reference, serial_number FROM gmao_assets WHERE company_id=?").all(companyId).map((a) => [a.id, assetLabel(a)]));
+  const held = db().prepare(`SELECT a.id, a.asset_code, a.equipment_type, a.brand, a.model_reference, a.serial_number, a.metadata, s.name AS site
+    FROM gmao_assets a LEFT JOIN gmao_sites s ON s.id=a.site_id WHERE a.company_id=? ORDER BY a.created_at, a.rowid`).all(companyId);
+  const assets = new Map(held.map((a) => [a.id, assetLabel(a)]));
   const records = db().prepare(`SELECT r.id, r.data, r.work_order_id, o.work_order_number, o.client_oi_number, COALESCE(s.name, rs.name) AS site
     FROM gmao_case_records r LEFT JOIN gmao_work_orders o ON o.id=r.work_order_id LEFT JOIN gmao_sites s ON s.id=o.site_id LEFT JOIN gmao_sites rs ON rs.id=r.site_id
     WHERE r.company_id=? AND r.kind='fluid' ORDER BY r.created_at, r.rowid`).all(companyId)
     .map((r) => { const data = parse(r.data); return { ...data, id: r.id, workOrderId: r.work_order_id || null, order: r.client_oi_number || r.work_order_number || "", site: r.site || "", equipment: assets.get(data.assetId) || "" }; });
   const years = [...new Set(records.map(recordYear).filter(Boolean))].sort().reverse();
-  return { years, ...refrigerantYear({ year: /^\d{4}$/.test(String(asked ?? "")) ? String(asked) : years[0] || "", records }) };
+  // The equipment that holds refrigerant: any with the plate's figures on record, and any a fluid record names.
+  const named = new Set(records.map((r) => r.assetId).filter(Boolean));
+  const equipment = held.map((a) => ({ assetId: a.id, equipment: assets.get(a.id), site: a.site || "", charge: parse(a.metadata).refrigerant || null })).filter((e) => e.charge || named.has(e.assetId));
+  return { years, ...refrigerantYear({ year: /^\d{4}$/.test(String(asked ?? "")) ? String(asked) : years[0] || "", records, equipment }) };
 }
 
 /** Leaves a trace that a year's figures were exported, by whom. The file is the owner's to check and to file. */
@@ -70,4 +76,20 @@ export function noteYear(companyId, { year: of, preparedBy } = {}) {
   if (!by) throw new Error("Name who prepares this.");
   audit.append(companyId, { kind: "gmao", action: "gmao.fluidYearPrepared", status: "prepared", note: String(of), actor: by });
   return { noted: true };
+}
+
+/**
+ * Keeps what the plate of a piece of equipment says of its refrigerant: the fluid, the charge in kg, the tonnage
+ * in CO2 equivalent, whether a leakage detection system is fitted and whether it is labelled hermetically sealed.
+ * The leak-check threshold is read from these (leakCheckBands.js). Kept on the equipment's own sheet, beside what
+ * it already holds, and logged.
+ */
+export function saveCharge(companyId, input = {}) {
+  team(companyId);
+  const row = db().prepare("SELECT id, metadata FROM gmao_assets WHERE id=? AND company_id=?").get(String(input.assetId || ""), companyId);
+  if (!row) throw new Error("Equipment not found in this team.");
+  const charge = normalizeCharge(input);
+  db().prepare("UPDATE gmao_assets SET metadata=?, updated_at=? WHERE id=? AND company_id=?").run(JSON.stringify({ ...parse(row.metadata), refrigerant: charge }), Date.now(), row.id, companyId);
+  audit.append(companyId, { kind: "gmao", action: "gmao.assetCharge", status: "saved", assetId: row.id });
+  return { saved: true, charge };
 }

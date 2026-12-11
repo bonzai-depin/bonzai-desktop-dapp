@@ -25,7 +25,7 @@ test("a year's charges and recoveries are summed fluid by fluid, each figure wit
   ]);
   // A citation says where the figure is: the dossier, the site, the equipment, the day, the mass.
   assert.deepEqual(year.fluids[1].charged[1], { id: "c2", workOrderId: "w1", order: "OT-2026-090", site: "Siège", equipment: "NRD-001 · Groupe extérieur", circuit: "Circuit 1", operation: "added", date: "2026-11-18", kg: 0.35 });
-  assert.deepEqual([year.year, year.checks, year.uncounted], ["2026", [], []]);
+  assert.deepEqual([year.year, year.checks, year.uncounted, year.thresholds], ["2026", [], [], []]);
   // Each figure is the sum of what it cites, to the milligram, with no float drift.
   const drift = refrigerantYear({ year: 2026, records: [0.1, 0.2, 0.000001].map((quantityKg) => rec({ quantityKg })) }).fluids[0];
   assert.equal(drift.chargedKg, 0.300001);
@@ -65,7 +65,37 @@ test("a record that cannot be counted is named with its reason, never counted as
   assert.deepEqual(refrigerantYear({ year: 2019, records: [rec({ id: "nodate", date: "" }), rec({ id: "ok" })] }).uncounted.map((u) => u.id), ["nodate"]);
   assert.deepEqual([recordYear({ date: "2026-12-31" }), recordYear({ date: "2026-13-01" }), recordYear({}), recordYear(null)], ["2026", "", "", ""]);
   // Nothing recorded is an empty year, not an error.
-  assert.deepEqual(refrigerantYear({ year: 2026 }), { year: "2026", fluids: [], checks: [], uncounted: [] });
+  assert.deepEqual(refrigerantYear({ year: 2026 }), { year: "2026", thresholds: [], fluids: [], checks: [], uncounted: [] });
+});
+
+test("the year's leak checks are set against each equipment's charge threshold; one with no figure stands in no band", () => {
+  const check = (id, date, more = {}) => rec({ id, operation: "leak_test", quantityKg: null, date, leakResult: "not_found", ...more });
+  const year = refrigerantYear({ year: 2026,
+    records: [check("k1", "2026-02-01"), check("k2", "2026-08-01"), check("k3", "2026-05-05", { assetId: "a2" }), check("k0", "2025-08-01"), check("k4", "2026-04-04", { assetId: "a5" })],
+    equipment: [
+      { assetId: "a2", equipment: "SUD-004 · Split", site: "Agence Sud", charge: null },
+      { assetId: "a4", equipment: "CAV-001 · Vitrine", site: "Siège", charge: { fluid: "R-134a", chargeKg: 0.4, co2eTonnes: 0.57, sealed: true } },
+      { assetId: "a1", equipment: "NRD-001 · Groupe extérieur", site: "Siège", charge: { fluid: "R-410A", chargeKg: 30, co2eTonnes: 62.6, detection: true } },
+      { assetId: "a3", equipment: "TOI-002 · Rooftop", site: "Siège", charge: { fluid: "R-32", chargeKg: 9, co2eTonnes: 6.1 } },
+      { assetId: "a5", equipment: "LAB-001 · Refroidisseur", site: "Siège", charge: { fluid: "R-1234ze", co2eTonnes: 0.01 } },
+      { equipment: "no id" },
+    ] });
+  assert.deepEqual(year.thresholds.map((t) => [t.assetId, t.band, t.basis, t.months, t.missing, t.made, t.records.map((r) => r.id)]), [
+    ["a1", "b", "co2e", 12, null, 2, ["k1", "k2"]],
+    // Not checked this year: a fact about the records, said as zero checks on a named equipment.
+    ["a3", "a", "co2e", 12, null, 0, []],
+    ["a4", "below", "co2e", null, null, 0, []],
+    // No figure on record: no band, the missing figure named, and its checks still shown.
+    ["a2", null, "co2e", null, "co2e", 1, ["k3"]],
+    ["a5", null, "kg", null, "kg", 1, ["k4"]],
+  ]);
+  // The plate's figures are carried as entered, for the owner to check against the plate.
+  assert.deepEqual([year.thresholds[0].fluid, year.thresholds[0].chargeKg, year.thresholds[0].co2eTonnes, year.thresholds[0].detection, year.thresholds[0].sealed, year.thresholds[0].site], ["R-410A", 30, 62.6, true, false, "Siège"]);
+  // The export gives each equipment its line, with no band where there is none.
+  assert.deepEqual(yearLines(year).filter((l) => l.kind === "equipment").map((l) => [l.equipment, l.fluid, l.kg, l.co2eTonnes, l.band, l.months, l.missing, l.made]), [
+    ["NRD-001 · Groupe extérieur", "410A", 30, 62.6, "b", 12, null, 2], ["TOI-002 · Rooftop", "32", 9, 6.1, "a", 12, null, 0], ["CAV-001 · Vitrine", "134A", 0.4, 0.57, "below", null, null, 0],
+    ["SUD-004 · Split", "", null, null, null, null, "co2e", 1], ["LAB-001 · Refroidisseur", "1234ZE", null, 0.01, null, null, "kg", 1],
+  ]);
 });
 
 test("the export lists each total above the records it is the sum of, then the checks, then what was not counted", () => {
@@ -105,7 +135,7 @@ test("the export's column titles and line kinds are whole in every language", ()
   assert.ok(locales.length >= 7);
   for (const locale of locales) {
     const words = companyScreenMessages[locale].companyScreen;
-    assert.deepEqual([words.fluidCsvColumns.split("|").length, words.fluidCsvKinds.split("|").length], [11, 4], locale);
+    assert.deepEqual([words.fluidCsvColumns.split("|").length, words.fluidCsvKinds.split("|").length], [15, 5], locale);
     assert.ok([...words.fluidCsvColumns.split("|"), ...words.fluidCsvKinds.split("|")].every((w) => w.trim() === w && w.length > 0), locale);
   }
 });

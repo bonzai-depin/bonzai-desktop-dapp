@@ -10,8 +10,13 @@
  *  - "quantity": a charge or a recovery with no mass above zero.
  *  - "equipment": a leak check on no named equipment, which cannot be counted against any.
  * What the records never hold (fluid bought, ceded, in stock) is not a figure here at all.
+ *
+ * The year's leak checks are also set against each equipment's charge threshold (leakCheckBands.js). The threshold
+ * comes from the plate's figures the owner entered; an equipment with none is listed with the figure it lacks and
+ * stands in no band, so no band reads as fuller, or emptier, than the records show.
  */
 import { fluidName } from "./cerfa15497.js";
+import { leakBand, normalizeCharge, LEAK_BANDS } from "./leakCheckBands.js";
 
 export const UNCOUNTED_REASONS = Object.freeze(["undated", "fluid", "quantity", "equipment"]);
 const OPERATIONS = ["added", "recovered", "leak_test"];
@@ -28,10 +33,14 @@ export const recordYear = (record) => (realDay(record?.date) ? record.date.slice
  * @param year "2026" or 2026
  * @param records fluid records, each with what cites it: `{ id, workOrderId, order, site, assetId, equipment,
  *   circuit, refrigerant, operation, quantityKg, date, leakResult, technician }`
+ * @param equipment the equipment that holds refrigerant, each with the plate's figures where the owner entered
+ *   them: `{ assetId, equipment, site, charge: { fluid, chargeKg, co2eTonnes, detection, sealed } | null }`
  * @returns `{ year, fluids: [{ fluid, chargedKg, recoveredKg, charged: [cite], recovered: [cite] }],
- *   checks: [{ assetId, equipment, site, made, leaks, repaired, records: [cite] }], uncounted: [cite + reason] }`
+ *   checks: [{ assetId, equipment, site, made, leaks, repaired, records: [cite] }], uncounted: [cite + reason],
+ *   thresholds: [{ assetId, equipment, site, fluid, chargeKg, co2eTonnes, detection, sealed, basis, band, months,
+ *   missing, made, records: [cite] }] }`, highest band first, then what is under the threshold, then what has none.
  */
-export function refrigerantYear({ year, records = [] } = {}) {
+export function refrigerantYear({ year, records = [], equipment = [] } = {}) {
   const wanted = String(year ?? ""), fluids = new Map(), checks = new Map(), uncounted = [];
   const cite = (r, more = {}) => ({ id: r.id || "", workOrderId: r.workOrderId || null, order: r.order || "", site: r.site || "", equipment: r.equipment || "", circuit: r.circuit || "", operation: r.operation, date: realDay(r.date) ? r.date : "", ...more });
   for (const r of records) {
@@ -59,8 +68,14 @@ export function refrigerantYear({ year, records = [] } = {}) {
   }
   // By day, then by dossier; operations of one dossier on one day stay in the order they were recorded.
   const byDay = (a, b) => a.date.localeCompare(b.date) || a.order.localeCompare(b.order);
+  const order = [...LEAK_BANDS.map((b) => b[0]).reverse(), null];
+  const thresholds = equipment.filter((e) => e?.assetId).map((e) => {
+    const charge = normalizeCharge(e.charge || {}), made = checks.get(e.assetId);
+    return { assetId: e.assetId, equipment: e.equipment || "", site: e.site || "", ...charge, ...leakBand(charge), made: made?.made || 0, records: made ? [...made.records].sort(byDay) : [] };
+  }).sort((a, b) => order.indexOf(a.band) - order.indexOf(b.band) || a.site.localeCompare(b.site) || a.equipment.localeCompare(b.equipment) || a.assetId.localeCompare(b.assetId));
   return {
     year: wanted,
+    thresholds,
     fluids: [...fluids.values()].sort((a, b) => a.fluid.localeCompare(b.fluid, "en", { numeric: true }))
       .map(({ chargedMg, recoveredMg, ...row }) => ({ fluid: row.fluid, chargedKg: chargedMg / MG, recoveredKg: recoveredMg / MG, charged: row.charged.sort(byDay), recovered: row.recovered.sort(byDay) })),
     checks: [...checks.values()].sort((a, b) => a.site.localeCompare(b.site) || a.equipment.localeCompare(b.equipment) || a.assetId.localeCompare(b.assetId)).map((row) => ({ ...row, records: row.records.sort(byDay) })),
@@ -70,7 +85,8 @@ export function refrigerantYear({ year, records = [] } = {}) {
 
 /**
  * The year as the lines of a table the owner can check against the register: each total, then every record it is
- * the sum of, then the leak checks, then what was not counted. Words are left to the reader's language.
+ * the sum of, then the leak checks, then each equipment against its charge threshold, then what was not counted.
+ * Words are left to the reader's language.
  */
 export function yearLines(result = {}) {
   const lines = [];
@@ -80,6 +96,7 @@ export function yearLines(result = {}) {
     for (const c of cited) lines.push({ kind: "operation", fluid: f.fluid, operation, date: c.date, order: c.order, site: c.site, equipment: c.equipment, circuit: c.circuit, kg: c.kg });
   }
   for (const k of result.checks || []) for (const c of k.records) lines.push({ kind: "check", operation: "leak_test", date: c.date, order: c.order, site: c.site || k.site, equipment: c.equipment || k.equipment, circuit: c.circuit, result: c.result });
+  for (const e of result.thresholds || []) lines.push({ kind: "equipment", fluid: fluidName(e.fluid), site: e.site, equipment: e.equipment, kg: e.chargeKg, co2eTonnes: e.co2eTonnes, band: e.band, months: e.months, missing: e.missing, detection: e.detection, sealed: e.sealed, made: e.made });
   for (const u of result.uncounted || []) lines.push({ kind: "uncounted", fluid: u.fluid || "", operation: u.operation, date: u.date, order: u.order, site: u.site, equipment: u.equipment, circuit: u.circuit, reason: u.reason, said: u.said || "" });
   return lines;
 }

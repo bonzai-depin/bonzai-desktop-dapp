@@ -13,7 +13,7 @@ const { db } = get();
 const id = "fluids";
 for (const [team, name] of [[id, "Atelier Froid"], ["fluids-other", "Autre"]]) companies.save({ ...makeCharter({ name, mission: "Maintain client sites" }), id: team, name, status: "active", roles: { CEO: { companion: "a" } } });
 const acme = ops.saveClient(id, { name: "ACME", address: "5 avenue Exemple, 13000 Marseille" }), site = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id });
-const unit = gmao.saveAsset(id, { siteId: site.id, equipmentType: "Groupe extérieur", brand: "Marque A", modelReference: "RXS35", serialNumber: "SN-1" });
+const unit = gmao.saveAsset(id, { siteId: site.id, assetCode: "NRD-001", equipmentType: "Groupe extérieur", brand: "Marque A", modelReference: "RXS35", serialNumber: "SN-1" });
 const order = gmao.createWorkOrder(id, { siteId: site.id, title: "Fuite groupe froid" }), dry = gmao.createWorkOrder(id, { siteId: site.id, title: "Filtres" });
 const fluid = (data) => cases.saveRecord(id, { workOrderId: order.id, kind: "fluid", data: { assetId: unit.id, circuit: "Circuit 1", refrigerant: "R-410A", technician: "A. Martin", date: "2026-11-18", leakResult: "repaired", followup: "", ...data } });
 fluid({ operation: "leak_test", circuit: "Vanne de service" });
@@ -49,7 +49,7 @@ assert.deepEqual(db.prepare("SELECT action, status FROM audit_entries WHERE comp
 // The owner files the yearly declaration and keeps the register; the team prepares the figures. A figure must be
 // traceable to its operations, and an operation that cannot be counted must be named: left out in silence, the
 // year would read "nothing more was charged".
-const second = gmao.createWorkOrder(id, { siteId: site.id, title: "Mise en service split" }), split = gmao.saveAsset(id, { siteId: site.id, equipmentType: "Split", brand: "Marque B" });
+const second = gmao.createWorkOrder(id, { siteId: site.id, title: "Mise en service split" }), split = gmao.saveAsset(id, { siteId: site.id, assetCode: "NRD-002", equipmentType: "Split", brand: "Marque B" });
 const on = (workOrderId, data) => cases.saveRecord(id, { workOrderId, kind: "fluid", data: { assetId: split.id, circuit: "Liaison", refrigerant: "R32", technician: "B. Leroy", leakResult: "repaired", followup: "", ...data } });
 on(second.id, { operation: "added", quantityKg: 0.9, date: "2026-06-02" });
 on(second.id, { operation: "recovered", quantityKg: 2, date: "2025-12-30", refrigerant: "R-410A" });
@@ -81,8 +81,8 @@ const earlier = forms.year(id, { year: "2025" });
 assert.deepEqual([earlier.fluids.map((f) => [f.fluid, f.chargedKg, f.recoveredKg]), earlier.checks, earlier.uncounted.map((u) => u.id)], [[["410A", 0, 2]], [], ["undated"]]);
 assert.deepEqual(forms.year(id, { year: 2019 }).fluids, []);
 // Another team reads none of it.
-assert.deepEqual(forms.year("fluids-other", { year: 2026 }), { years: [], year: "2026", fluids: [], checks: [], uncounted: [] });
-assert.deepEqual(forms.year("fluids-other"), { years: [], year: "", fluids: [], checks: [], uncounted: [] });
+assert.deepEqual(forms.year("fluids-other", { year: 2026 }), { years: [], year: "2026", thresholds: [], fluids: [], checks: [], uncounted: [] });
+assert.deepEqual(forms.year("fluids-other"), { years: [], year: "", thresholds: [], fluids: [], checks: [], uncounted: [] });
 assert.throws(() => forms.year("nobody"), /Team not found/);
 // Reading the figures writes nothing: no record changed, nothing logged, nothing queued to leave.
 assert.equal(state(), untouched);
@@ -94,4 +94,37 @@ assert.throws(() => forms.noteYear("fluids-other-none", { year: 2026, preparedBy
 forms.noteYear(id, { year: 2026, preparedBy: " Camille Durand " });
 assert.deepEqual(db.prepare("SELECT status, note, extra FROM audit_entries WHERE company_id=? AND action='gmao.fluidYearPrepared'").all(id).map((e) => [e.status, e.note, JSON.parse(e.extra).actor]), [["prepared", "2026", "Camille Durand"]]);
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n, 0);
+// ── Leak checks against each equipment's charge threshold ───────────────────────────────────────────────────────
+// How often an equipment is checked depends on what its plate says it holds (Regulation (EU) 2024/573, Article 5).
+// The records hold no charge, so the owner enters the plate's figures; until then the equipment stands in no band
+// and is named with the figure it lacks, never placed under the threshold.
+// Named by their codes, so the order they are listed in is theirs and not that of a generated reference.
+const idle = gmao.saveAsset(id, { siteId: site.id, assetCode: "NRD-003", equipmentType: "Ventilo-convecteur" });
+const bands = () => forms.year(id, { year: 2026 }).thresholds.map((t) => [t.assetId, t.band, t.months, t.missing, t.made]);
+// Listed: the two the fluid records name. Not listed: an equipment with no fluid record and no figure.
+assert.deepEqual(bands(), [[unit.id, null, null, "co2e", 1], [split.id, null, null, "co2e", 0]]);
+db.prepare("UPDATE gmao_assets SET metadata=? WHERE id=?").run(JSON.stringify({ inventorySource: { filename: "parc.xlsx", sheet: "Clim", row: 7 }, fluid: "R410A" }), unit.id);
+const plate = forms.saveCharge(id, { assetId: unit.id, fluid: " R-410A ", chargeKg: "12,5", co2eTonnes: "26.1", detection: false, sealed: false });
+assert.deepEqual(plate, { saved: true, charge: { fluid: "R-410A", chargeKg: 12.5, co2eTonnes: 26.1, detection: false, sealed: false } });
+// Kept on the equipment's sheet beside what it already held.
+assert.deepEqual(JSON.parse(db.prepare("SELECT metadata FROM gmao_assets WHERE id=?").get(unit.id).metadata), { inventorySource: { filename: "parc.xlsx", sheet: "Clim", row: 7 }, fluid: "R410A", refrigerant: plate.charge });
+// 26.1 t: checked at least every 12 months, and the year's one check on it is counted against that.
+assert.deepEqual(bands(), [[unit.id, "a", 12, null, 1], [split.id, null, null, "co2e", 0]]);
+assert.deepEqual(forms.year(id, { year: 2026 }).thresholds[0].records.map((r) => [r.workOrderId, r.circuit]), [[order.id, "Vanne de service"]]);
+// With a detection system the time between checks doubles; over 50 t the band changes.
+forms.saveCharge(id, { assetId: unit.id, fluid: "R-410A", chargeKg: 30, co2eTonnes: 62.6, detection: true });
+assert.deepEqual(bands()[0], [unit.id, "b", 12, null, 1]);
+// An equipment with figures and no fluid record is listed too: it holds refrigerant, checked or not.
+forms.saveCharge(id, { assetId: idle.id, fluid: "R-32", chargeKg: 1.1, co2eTonnes: 0.74 });
+assert.deepEqual(bands(), [[unit.id, "b", 12, null, 1], [idle.id, "below", null, null, 0], [split.id, null, null, "co2e", 0]]);
+// Refused: a figure that is not a number, an equipment of another team, an equipment that does not exist.
+assert.throws(() => forms.saveCharge(id, { assetId: split.id, co2eTonnes: "beaucoup" }), /tonnage is a number/);
+assert.throws(() => forms.saveCharge(id, { assetId: split.id, chargeKg: -2 }), /charge is a number/);
+assert.throws(() => forms.saveCharge("fluids-other", { assetId: unit.id, co2eTonnes: 1 }), /Equipment not found in this team/);
+assert.throws(() => forms.saveCharge(id, { assetId: "nobody", co2eTonnes: 1 }), /Equipment not found in this team/);
+assert.throws(() => forms.saveCharge(id, {}), /Equipment not found in this team/);
+assert.equal(db.prepare("SELECT metadata FROM gmao_assets WHERE id=?").get(split.id).metadata, null, "a refused entry writes nothing");
+assert.deepEqual(db.prepare("SELECT status, extra FROM audit_entries WHERE company_id=? AND action='gmao.assetCharge' ORDER BY rowid").all(id).map((e) => [e.status, JSON.parse(e.extra).assetId]), [["saved", unit.id], ["saved", unit.id], ["saved", idle.id]]);
+// The other team still reads nothing of it.
+assert.deepEqual(forms.year("fluids-other", { year: 2026 }).thresholds, []);
 console.log("Fluid forms passed");

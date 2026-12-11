@@ -10,6 +10,10 @@ import { yearLines, toCsv } from "../../shared/refrigerantYear.js";
  * the leak checks made on each piece of equipment. The owner keeps the register and makes the yearly declaration;
  * this saves the counting. So each figure opens onto the records it is the sum of, and a record that cannot be
  * counted is named with the reason. Nothing is declared or sent: the export is a file the owner checks and files.
+ *
+ * The year's leak checks are also set against each equipment's charge threshold (Regulation (EU) 2024/573,
+ * Article 5). The threshold is read from the plate's figures, which the owner enters here; an equipment with none
+ * stands in no band and says which figure it lacks.
  */
 const props = defineProps({ companyId: { type: String, required: true } });
 const t = (key, params) => i18n.t(`companyScreen.${key}`, params);
@@ -21,9 +25,9 @@ async function load(year) {
   catch (e) { error.value = operationError(e, i18n.state.locale); }
   finally { loading.value = false; }
 }
-watch(() => props.companyId, () => { data.value = null; done.value = ""; if (open.value) load(); });
+watch(() => props.companyId, () => { data.value = null; done.value = ""; editing.value = ""; if (open.value) load(); });
 watch(open, (v) => { if (v) load(data.value?.year); });
-const pick = (year) => { done.value = ""; load(year); };
+const pick = (year) => { done.value = ""; editing.value = ""; load(year); };
 
 const number = (n, options) => new Intl.NumberFormat(i18n.state.locale, { maximumFractionDigits: 6, ...options }).format(n);
 const day = (date) => (date ? new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`)) : "");
@@ -37,6 +41,34 @@ const where = (c) => [day(c.date), c.order, c.site, c.equipment || t("fluidYearN
 const mass = (c) => `${operation(c.operation)} · ${number(c.kg)} kg`;
 const left = (u) => `${operation(u.operation)} · ${why(u)}`;
 const lines = computed(() => yearLines(data.value || {}));
+
+// Leak checks against each equipment's charge threshold: highest band first, then under it, then no band.
+const bandName = (band) => t({ c: "fluidBandC", b: "fluidBandB", a: "fluidBandA", below: "fluidBandBelow" }[band] || "fluidBandNone");
+const lacks = (e) => (e.missing ? t(e.missing === "kg" ? "fluidPlateNoKg" : "fluidPlateNoTonnes") : "");
+const groups = computed(() => {
+  const found = new Map();
+  for (const e of data.value?.thresholds || []) { const g = found.get(e.band) || { band: e.band, rows: [], checks: 0 }; g.rows.push(e); g.checks += e.made; found.set(e.band, g); }
+  return [...found.values()];
+});
+// What the plate says, as entered, then what follows from it.
+const plate = (e) => [e.equipment || t("fluidYearNoEquipment"), e.site, e.fluid, e.chargeKg != null && `${number(e.chargeKg)} kg`, e.co2eTonnes != null && t("fluidPlateTonnes", { tonnes: number(e.co2eTonnes) }), e.detection && t("fluidPlateDetection"), e.sealed && t("fluidPlateSealed"), e.months && t("fluidBandEvery", { months: e.months }), lacks(e)].filter(Boolean).join(" · ");
+const editing = ref(""), form = ref({ fluid: "", chargeKg: "", co2eTonnes: "", detection: false, sealed: false });
+function edit(e) {
+  if (editing.value === e.assetId) { editing.value = ""; return; }
+  const typed = (n) => (n == null ? "" : number(n, { useGrouping: false }));
+  form.value = { fluid: e.fluid || "", chargeKg: typed(e.chargeKg), co2eTonnes: typed(e.co2eTonnes), detection: !!e.detection, sealed: !!e.sealed };
+  editing.value = e.assetId; error.value = ""; done.value = "";
+}
+async function savePlate(e) {
+  if (busy.value) return;
+  busy.value = true; error.value = "";
+  try {
+    await gmaoApi.saveFluidCharge(props.companyId, { assetId: e.assetId, ...form.value });
+    editing.value = "";
+    data.value = await gmaoApi.fluidYear(props.companyId, { year: data.value.year });
+  } catch (err) { error.value = operationError(err, i18n.state.locale); }
+  finally { busy.value = false; }
+}
 const nameFirst = computed(() => (owner.value.trim() ? "" : t("approvalNameFirst")));
 
 async function exportYear() {
@@ -48,9 +80,11 @@ async function exportYear() {
     data.value = fresh;
     // The trace first: no file leaves without its line in the log.
     await gmaoApi.noteFluidYear(props.companyId, { year: fresh.year, preparedBy: owner.value.trim() });
-    const kinds = Object.fromEntries(["total", "operation", "check", "uncounted"].map((kind, i) => [kind, t("fluidCsvKinds").split("|")[i]]));
+    const kinds = Object.fromEntries(["total", "operation", "check", "uncounted", "equipment"].map((kind, i) => [kind, t("fluidCsvKinds").split("|")[i]]));
     const plain = (n) => (n == null ? "" : number(n, { useGrouping: false }));
-    const rows = [t("fluidCsvColumns").split("|"), ...yearLines(fresh).map((l) => [kinds[l.kind], fluid(l.fluid), operation(l.operation), l.date || "", l.order || "", l.site || "", l.equipment || "", l.circuit || "", plain(l.kg), l.result ? outcome(l.result) : "", l.reason ? why(l) : ""])];
+    // An equipment's line says where it stands: its band, or that it has none and the figure it lacks.
+    const stands = (l) => (l.kind !== "equipment" ? ["", "", "", ""] : [plain(l.co2eTonnes), l.band ? bandName(l.band) : `${bandName(null)} · ${lacks(l)}`, l.months ?? "", l.made]);
+    const rows = [t("fluidCsvColumns").split("|"), ...yearLines(fresh).map((l) => [kinds[l.kind], fluid(l.fluid), operation(l.operation), l.date || "", l.order || "", l.site || "", l.equipment || "", l.circuit || "", plain(l.kg), l.result ? outcome(l.result) : "", l.reason ? why(l) : "", ...stands(l)])];
     // A spreadsheet that writes 1,5 splits its columns on ";", one that writes 1.5 on ",".
     const url = URL.createObjectURL(new Blob([toCsv(rows, number(1.5).includes(",") ? ";" : ",")], { type: "text/csv;charset=utf-8" })), a = document.createElement("a");
     a.href = url; a.download = `refrigerant-year-${fresh.year}.csv`; a.click();
@@ -115,6 +149,35 @@ async function exportYear() {
             </ul>
           </template>
 
+          <template v-if="data.year && data.thresholds.length">
+            <h4>{{ t("fluidBandsTitle") }}</h4>
+            <p class="rfy-note">{{ t("fluidBandsNote") }}</p>
+            <ul class="rfy-list" data-part="bands">
+              <li v-for="g in groups" :key="g.band || 'none'" :data-band="g.band || 'none'">
+                <strong>{{ bandName(g.band) }}</strong>
+                <span>{{ g.band ? t("fluidBandLine", { equipment: g.rows.length, checks: g.checks, year: data.year }) : t("fluidBandNoneNote") }}</span>
+                <ul class="rfy-cited rfy-plates">
+                  <li v-for="e in g.rows" :key="e.assetId">
+                    <span>{{ plate(e) }}</span>
+                    <b>{{ t("fluidBandChecks", { year: data.year, made: e.made }) }}</b>
+                    <button v-tip="t('fluidPlateTip')" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="editing === e.assetId" @click="edit(e)">{{ e.missing ? t("fluidPlateEnter") : t("fluidPlateEdit") }}</button>
+                    <form v-if="editing === e.assetId" class="rfy-plate" @submit.prevent="savePlate(e)">
+                      <label><span>{{ t("fluidPlateFluid") }}</span><input v-model.trim="form.fluid" type="text" maxlength="40" autocomplete="off" /></label>
+                      <label><span>{{ t("fluidPlateKg") }}</span><input v-model.trim="form.chargeKg" type="text" inputmode="decimal" maxlength="12" autocomplete="off" /></label>
+                      <label><span>{{ t("fluidPlateCo2") }}</span><input v-model.trim="form.co2eTonnes" type="text" inputmode="decimal" maxlength="12" autocomplete="off" /></label>
+                      <label class="rfy-tick"><input v-model="form.detection" type="checkbox" /><span>{{ t("fluidPlateDetectionField") }}</span></label>
+                      <label class="rfy-tick"><input v-model="form.sealed" type="checkbox" /><span>{{ t("fluidPlateSealedField") }}</span></label>
+                      <div class="rfy-actions">
+                        <button v-tip="t('fluidPlateSaveTip')" type="submit" class="bz-btn bz-btn--primary bz-btn--sm" :class="{ 'bz-btn--running': busy }" :disabled="busy">{{ t("fluidPlateSave") }}</button>
+                        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="editing = ''">{{ t("fluidPlateCancel") }}</button>
+                      </div>
+                    </form>
+                  </li>
+                </ul>
+              </li>
+            </ul>
+          </template>
+
           <template v-if="data.uncounted.length">
             <h4>{{ t("fluidYearUncounted") }}</h4>
             <p class="rfy-note">{{ t("fluidYearUncountedNote") }}</p>
@@ -168,7 +231,17 @@ async function exportYear() {
 .rfy-cited li { display: flex; gap: var(--bz-space-1) var(--bz-space-4); flex-wrap: wrap; justify-content: space-between; min-width: 0; font-size: var(--bz-type-label); color: var(--bz-fg-mid); }
 .rfy-cited li > span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .rfy-cited b { font-weight: var(--bz-weight-strong); color: var(--bz-fg); font-variant-numeric: tabular-nums; }
+.rfy-plates li { align-items: center; }
+.rfy-plates .bz-btn { width: auto; flex: none; }
+.rfy-plate { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bz-space-3) var(--bz-space-4); min-width: 0; padding: var(--bz-space-3) 0 var(--bz-space-2); }
+.rfy-plate label { display: grid; gap: var(--bz-space-1); min-width: 0; font-size: var(--bz-type-body); align-content: start; }
+.rfy-plate label > span { font-weight: var(--bz-weight-strong); color: var(--bz-fg); overflow-wrap: anywhere; }
+.rfy-plate input[type="text"] { width: 100%; }
+.rfy-plate .rfy-tick { grid-column: 1 / -1; display: flex; gap: var(--bz-space-2); align-items: center; }
+.rfy-plate .rfy-tick > span { font-weight: var(--bz-weight-regular); }
+.rfy-plate .rfy-actions { grid-column: 1 / -1; }
 @media (max-width: 720px) {
+  .rfy-plate { grid-template-columns: minmax(0, 1fr); }
   .rfy-actions .bz-btn { flex: 1 1 100%; justify-content: center; }
   .rfy-export .rfy-actions { flex: 1 1 100%; }
 }

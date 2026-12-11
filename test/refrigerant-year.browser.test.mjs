@@ -2,6 +2,9 @@
 // from the dossiers, and the owner must be able to stand behind each one: a figure opens onto the records it is the
 // sum of, a record that cannot be counted is named with the reason (a silent zero would be declared as "nothing more
 // was charged"), and the export is a file in the owner's language, made under a name, that declares nothing.
+// The year's leak checks are also set against each equipment's charge threshold (Regulation (EU) 2024/573, Article 5):
+// the threshold is read from the plate's figures, which the owner enters here, and an equipment with none stands in
+// no band and says which figure it lacks.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -20,18 +23,28 @@ const WORDS = {
     uncounted: ["Chargé · sans date : il n’appartient à aucune année", "Chargé · le fluide « Fréon » n’est pas une désignation de fluide frigorigène"],
     notHeld: "Ce que les dossiers ne contiennent jamais n’est pas ici : fluide acheté, cédé ou en stock.", nameFirst: "Écrivez d’abord votre nom.", export: "Exporter ces chiffres (CSV)",
     exported: "Chiffres exportés. Vérifiez-les avec votre registre avant de déclarer : rien n’a été déclaré ni envoyé.", earlier: "Chargé : 0 kg (opérations : 0) · Récupéré : 2 kg (opérations : 1)", none: "Aucune opération sur un fluide n’est enregistrée.",
-    separator: ";", header: "Ligne;Fluide;Opération;Date;Dossier;Site;Équipement;Circuit;Quantité (kg);Résultat;Motif de non-comptage",
-    total: "Total;R-410A;Chargé;;;;;;1,55;;", line: "Opération;R-410A;Chargé;2026-11-18;OT-2026-090;SITE NORD;NRD-001 · Groupe extérieur;Circuit 1;1,2;;", check: "Contrôle d’étanchéité;;Contrôle d’étanchéité;2026-11-19;OT-2026-090;SITE NORD;NRD-001 · Groupe extérieur;Vanne de service;;fuite réparée;",
-    left: "Non compté;;Chargé;2026-07-01;OT-2026-041;SITE NORD;SUD-004 · Split;Liaison;;;le fluide « Fréon » n’est pas une désignation de fluide frigorigène" },
+    separator: ";", header: "Ligne;Fluide;Opération;Date;Dossier;Site;Équipement;Circuit;Quantité (kg);Résultat;Motif de non-comptage;t éq. CO2;Seuil de charge;Mois entre contrôles;Contrôles enregistrés",
+    total: "Total;R-410A;Chargé;;;;;;1,55;;;;;;", line: "Opération;R-410A;Chargé;2026-11-18;OT-2026-090;SITE NORD;NRD-001 · Groupe extérieur;Circuit 1;1,2;;;;;;", check: "Contrôle d’étanchéité;;Contrôle d’étanchéité;2026-11-19;OT-2026-090;SITE NORD;NRD-001 · Groupe extérieur;Vanne de service;;fuite réparée;;;;;",
+    left: "Non compté;;Chargé;2026-07-01;OT-2026-041;SITE NORD;SUD-004 · Split;Liaison;;;le fluide « Fréon » n’est pas une désignation de fluide frigorigène;;;;",
+    banded: "Équipement;R-410A;;;;SITE NORD;NRD-001 · Groupe extérieur;;12,5;;;26,1;De 5 à moins de 50 t éq. CO2 (gaz de l’annexe II : de 1 à moins de 10 kg);24;2", unbanded: "Équipement;;;;;SITE NORD;SUD-004 · Split;;;;;;Seuil non établi · tonnage équivalent CO2 non renseigné;;0",
+    bands: { title: "Contrôles d’étanchéité par seuil de charge", none: "Seuil non établi", noneNote: "Ils ne sont dans aucun seuil : il manque un chiffre de leur plaque. Saisissez-le pour les situer.", enter: "Saisir la plaque", edit: "Modifier", save: "Enregistrer", cancel: "Annuler",
+      lacking: ["NRD-001 · Groupe extérieur · SITE NORD · tonnage équivalent CO2 non renseigné", "SUD-004 · Split · SITE NORD · tonnage équivalent CO2 non renseigné"], made: ["Contrôles en 2026 : 2", "Contrôles en 2026 : 0"],
+      a: "De 5 à moins de 50 t éq. CO2 (gaz de l’annexe II : de 1 à moins de 10 kg)", aLine: "Équipements : 1 · Contrôles enregistrés en 2026 : 2", typed: ["12,5", "26,1"],
+      placed: "NRD-001 · Groupe extérieur · SITE NORD · R-410A · 12,5 kg · 26,1 t éq. CO2 · au moins tous les 12 mois", watched: "NRD-001 · Groupe extérieur · SITE NORD · R-410A · 12,5 kg · 26,1 t éq. CO2 · système de détection de fuite · au moins tous les 24 mois", earlier: "Contrôles en 2025 : 0" } },
   en: { title: "Refrigerant figures for the year", open: "See the figures", sub: /Nothing is declared or sent\.$/,
     r410: "Charged: 1.55 kg (operations: 2) · Recovered: 0.8 kg (operations: 1)", r32: "Charged: 0.9 kg (operations: 1) · Recovered: 0 kg (operations: 0)",
     cited: ["Nov 18, 2026 · OT-2026-090 · SITE NORD · NRD-001 · Groupe extérieur · Circuit 1", "Charged · 1.2 kg"], checks: "Checks: 2 · Leaks found: 1 · Repaired: 1", results: ["no leak found", "leak repaired"],
     uncounted: ["Charged · no date: it belongs to no year", "Charged · fluid “Fréon” is not a refrigerant designation"],
     notHeld: "What the dossiers never hold is not here: refrigerant bought, ceded or in stock.", nameFirst: "Write your name first.", export: "Export these figures (CSV)",
     exported: "Figures exported. Check them against your register before declaring: nothing was declared or sent.", earlier: "Charged: 0 kg (operations: 0) · Recovered: 2 kg (operations: 1)", none: "No refrigerant operation is recorded.",
-    separator: ",", header: "Line,Fluid,Operation,Date,Dossier,Site,Equipment,Circuit,Quantity (kg),Result,Reason not counted",
-    total: "Total,R-410A,Charged,,,,,,1.55,,", line: "Operation,R-410A,Charged,2026-11-18,OT-2026-090,SITE NORD,NRD-001 · Groupe extérieur,Circuit 1,1.2,,", check: "Leak check,,Leak check,2026-11-19,OT-2026-090,SITE NORD,NRD-001 · Groupe extérieur,Vanne de service,,leak repaired,",
-    left: "Not counted,,Charged,2026-07-01,OT-2026-041,SITE NORD,SUD-004 · Split,Liaison,,,fluid “Fréon” is not a refrigerant designation" },
+    separator: ",", header: "Line,Fluid,Operation,Date,Dossier,Site,Equipment,Circuit,Quantity (kg),Result,Reason not counted,t CO2e,Charge threshold,Months between checks,Checks recorded",
+    total: "Total,R-410A,Charged,,,,,,1.55,,,,,,", line: "Operation,R-410A,Charged,2026-11-18,OT-2026-090,SITE NORD,NRD-001 · Groupe extérieur,Circuit 1,1.2,,,,,,", check: "Leak check,,Leak check,2026-11-19,OT-2026-090,SITE NORD,NRD-001 · Groupe extérieur,Vanne de service,,leak repaired,,,,,",
+    left: "Not counted,,Charged,2026-07-01,OT-2026-041,SITE NORD,SUD-004 · Split,Liaison,,,fluid “Fréon” is not a refrigerant designation,,,,",
+    banded: "Equipment,R-410A,,,,SITE NORD,NRD-001 · Groupe extérieur,,12.5,,,26.1,5 to under 50 t CO2e (Annex II gas: 1 to under 10 kg),24,2", unbanded: "Equipment,,,,,SITE NORD,SUD-004 · Split,,,,,,Threshold not established · tonnes of CO2 equivalent not on record,,0",
+    bands: { title: "Leak checks by charge threshold", none: "Threshold not established", noneNote: "These stand in no band: a figure from their plate is missing. Enter it to place them.", enter: "Enter the plate", edit: "Edit", save: "Save", cancel: "Cancel",
+      lacking: ["NRD-001 · Groupe extérieur · SITE NORD · tonnes of CO2 equivalent not on record", "SUD-004 · Split · SITE NORD · tonnes of CO2 equivalent not on record"], made: ["Checks in 2026: 2", "Checks in 2026: 0"],
+      a: "5 to under 50 t CO2e (Annex II gas: 1 to under 10 kg)", aLine: "Equipment: 1 · Checks recorded in 2026: 2", typed: ["12.5", "26.1"],
+      placed: "NRD-001 · Groupe extérieur · SITE NORD · R-410A · 12.5 kg · 26.1 t CO2e · at least every 12 months", watched: "NRD-001 · Groupe extérieur · SITE NORD · R-410A · 12.5 kg · 26.1 t CO2e · leakage detection system · at least every 24 months", earlier: "Checks in 2025: 0" } },
 };
 
 // The team's fluid records as main reads them, counted by the product's own module: the page shows what main sends.
@@ -59,12 +72,17 @@ async function opened(browser, { locale = "fr", width = 1280, theme = "midnight"
     const { default: View } = await import("/src/components/company/CompanyRefrigerantYear.vue");
     const served = await fetch("/src/components/company/CompanyRefrigerantYear.vue").then((r) => r.text());
     const { i18n, createI18nPlugin } = await import(served.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
-    const { refrigerantYear, recordYear } = await import(served.match(/from ["']([^"']*\/src\/shared\/refrigerantYear\.js(?:\?[^"']*)?)["']/)[1]);
+    const counting = served.match(/from ["']([^"']*\/src\/shared\/refrigerantYear\.js(?:\?[^"']*)?)["']/)[1];
+    const { refrigerantYear, recordYear } = await import(counting);
+    const { normalizeCharge } = await import((await fetch(counting).then((r) => r.text())).match(/from ["']([^"']*\/src\/shared\/leakCheckBands\.js(?:\?[^"']*)?)["']/)[1]);
     const { vTip } = await import("/src/services/guide/tooltip.js");
     i18n.setLocale(locale);
-    const calls = (window.__calls = []);
+    const calls = (window.__calls = []), plates = {};
+    // The equipment the fluid records name, each with the plate's figures once the owner has entered them.
+    const equipment = () => [...new Map(records.filter((r) => r.assetId).map((r) => [r.assetId, { assetId: r.assetId, equipment: r.equipment, site: r.site }])).values()].map((e) => ({ ...e, charge: plates[e.assetId] || null }));
     const gmao = {
-      fluidYear: async (id, input = {}) => { calls.push(["fluidYear", id, input]); const years = [...new Set(records.map(recordYear).filter(Boolean))].sort().reverse(); return { years, ...refrigerantYear({ year: input.year || years[0] || "", records }) }; },
+      fluidYear: async (id, input = {}) => { calls.push(["fluidYear", id, input]); const years = [...new Set(records.map(recordYear).filter(Boolean))].sort().reverse(); return { years, ...refrigerantYear({ year: input.year || years[0] || "", records, equipment: equipment() }) }; },
+      saveFluidCharge: async (id, input) => { calls.push(["saveFluidCharge", id, input]); plates[input.assetId] = normalizeCharge(input); return { saved: true, charge: plates[input.assetId] }; },
       noteFluidYear: async (id, input) => { calls.push(["noteFluidYear", id, input]); return { noted: true }; },
     };
     window.electronAPI = { db: { gmao } };
@@ -106,6 +124,43 @@ for (const locale of ["fr", "en"]) {
       assert.deepEqual([await texts(checks.locator("> strong")), await texts(checks.locator("> span"))], [["NRD-001 · Groupe extérieur · SITE NORD"], [copy.checks]]);
       await checks.first().locator("summary").click();
       assert.deepEqual(await texts(checks.first().locator(".rfy-cited b")), copy.results);
+      // The same checks against each equipment's charge threshold. With no figure from its plate, an equipment
+      // stands in no band, says which figure it lacks, and keeps its checks in view.
+      const bands = page.locator('[data-part="bands"] > li'), words = copy.bands, plate = page.locator(".rfy-plate");
+      assert.ok((await texts(page.locator(".rfy h4"))).includes(words.title));
+      assert.deepEqual([await texts(bands.locator("> strong")), await texts(bands.locator("> span"))], [[words.none], [words.noneNote]]);
+      assert.deepEqual([await texts(bands.locator(".rfy-plates > li > span")), await texts(bands.locator(".rfy-plates > li > b")), await texts(bands.locator(".rfy-plates > li > button"))], [words.lacking, words.made, [words.enter, words.enter]]);
+      // The owner enters what the plate says; nothing is sent before "save", and "cancel" sends nothing.
+      await page.evaluate(() => { window.__calls.length = 0; });
+      await bands.locator(".rfy-plates > li > button").first().click();
+      assert.deepEqual([await plate.count(), await plate.locator('input[type="text"]').evaluateAll((all) => all.map((i) => i.value))], [1, ["", "", ""]]);
+      await page.getByRole("button", { name: words.cancel }).click();
+      assert.deepEqual([await plate.count(), await page.evaluate(() => window.__calls)], [0, []]);
+      await bands.locator(".rfy-plates > li > button").first().click();
+      const typed = plate.locator('input[type="text"]');
+      await typed.nth(0).fill("R-410A"); await typed.nth(1).fill(words.typed[0]); await typed.nth(2).fill(words.typed[1]);
+      await page.getByRole("button", { name: words.save }).click();
+      const banded = page.locator('[data-part="bands"] > li[data-band="a"]');
+      await banded.waitFor();
+      assert.deepEqual(await page.evaluate(() => window.__calls), [["saveFluidCharge", "maintenance", { assetId: "a1", fluid: "R-410A", chargeKg: words.typed[0], co2eTonnes: words.typed[1], detection: false, sealed: false }], ["fluidYear", "maintenance", { year: "2026" }]]);
+      // It now stands in its band, with the year's checks counted against it; the other still stands in none.
+      assert.deepEqual([await texts(bands.locator("> strong")), await texts(banded.locator("> span")), await texts(banded.locator(".rfy-plates > li > span")), await texts(banded.locator(".rfy-plates > li > button")), await plate.count()],
+        [[words.a, words.none], [words.aLine], [words.placed], [words.edit], 0]);
+      assert.deepEqual(await texts(page.locator('[data-part="bands"] > li[data-band="none"] .rfy-plates > li > span')), [words.lacking[1]]);
+      // Editing opens on what is on record, in the reader's number format; a detection system doubles the interval.
+      await banded.locator(".rfy-plates > li > button").click();
+      assert.deepEqual(await plate.locator('input[type="text"]').evaluateAll((all) => all.map((i) => i.value)), ["R-410A", ...words.typed]);
+      await plate.locator('input[type="checkbox"]').first().check();
+      await page.getByRole("button", { name: words.save }).click();
+      await banded.locator(".rfy-plates > li > span", { hasText: words.watched }).waitFor();
+      // What main refuses is said, and the form stays open on what was typed.
+      await page.locator('[data-part="bands"] > li[data-band="none"] .rfy-plates > li > button').click();
+      await plate.locator('input[type="text"]').nth(2).fill("beaucoup");
+      await page.getByRole("button", { name: words.save }).click();
+      await page.locator('.rfy [role="alert"]').waitFor();
+      assert.deepEqual([await plate.count(), await plate.locator('input[type="text"]').nth(2).inputValue(), await page.locator('[data-part="bands"] > li[data-band="none"] .rfy-plates > li').count()], [1, "beaucoup", 1]);
+      await page.getByRole("button", { name: words.cancel }).click();
+
       // What is in no figure is named, with the reason, beside what the dossiers never hold.
       assert.deepEqual(await texts(page.locator('[data-part="uncounted"] > li > span')), copy.uncounted);
       assert.match((await texts(page.locator('[data-part="uncounted"] > li > strong')))[1], /OT-2026-041 · SITE NORD · SUD-004 · Split · Liaison$/);
@@ -129,9 +184,9 @@ for (const locale of ["fr", "en"]) {
       assert.equal(file.charCodeAt(0), 0xfeff);
       const rows = file.slice(1).trimEnd().split("\r\n"), cells = rows.map((r) => r.split(copy.separator));
       assert.equal(rows[0], copy.header);
-      for (const expected of [copy.total, copy.line, copy.check, copy.left]) assert.ok(rows.includes(expected), `${expected}\n${rows.join("\n")}`);
-      assert.equal(rows.length, 1 + 3 + 4 + 2 + 2, "three totals, their four operations, two leak checks, two records not counted");
-      assert.ok(cells.every((c) => c.length === 11), "every line has the header's columns");
+      for (const expected of [copy.total, copy.line, copy.check, copy.left, copy.banded, copy.unbanded]) assert.ok(rows.includes(expected), `${expected}\n${rows.join("\n")}`);
+      assert.equal(rows.length, 1 + 3 + 4 + 2 + 2 + 2, "three totals, their four operations, two leak checks, two pieces of equipment, two records not counted");
+      assert.ok(cells.every((c) => c.length === 15), "every line has the header's columns");
       // Each total is the sum of the operation lines under it.
       const kg = (s) => Number(s.replace(",", "."));
       for (const total of cells.filter((c) => c[0] === cells[1][0])) {
@@ -145,6 +200,8 @@ for (const locale of ["fr", "en"]) {
       await year.selectOption("2025");
       await page.locator('[data-part="fluids"] > li > span', { hasText: copy.earlier }).waitFor();
       assert.deepEqual([await page.locator('[data-part="checks"]').count(), await texts(page.locator('[data-part="uncounted"] > li > span')), await page.locator('.rfy [role="status"]').count()], [0, [copy.uncounted[0]], 0]);
+      // The equipment keeps its band from one year to the next; the checks counted against it are that year's.
+      assert.deepEqual(await texts(page.locator('[data-part="bands"] > li[data-band="a"] .rfy-plates > li > b')), [copy.bands.earlier]);
       for (const width of [1280, 720]) { await page.setViewportSize({ width, height: 900 }); assert.deepEqual(await widening(page), [], `${locale} ${width}`); }
       assert.deepEqual(errors, []);
     } finally { await browser.close(); }
@@ -187,6 +244,14 @@ test("the year's figures, in both themes and at both widths", { skip: !url || !s
       await page.getByRole("button", { name: WORDS[locale].open }).click();
       await page.locator('[data-part="fluids"] > li').nth(1).locator("summary").click();
       await page.locator('[data-part="checks"] > li').first().locator("summary").click();
+      // One equipment placed in its band from its plate, the other with the plate's form open.
+      const words = WORDS[locale].bands, plate = page.locator(".rfy-plate");
+      await page.locator('[data-part="bands"] .rfy-plates > li > button').first().click();
+      await plate.locator('input[type="text"]').nth(0).fill("R-410A"); await plate.locator('input[type="text"]').nth(1).fill(words.typed[0]); await plate.locator('input[type="text"]').nth(2).fill(words.typed[1]);
+      await page.getByRole("button", { name: words.save }).click();
+      await page.locator('[data-part="bands"] > li[data-band="a"]').waitFor();
+      await page.locator('[data-part="bands"] > li[data-band="none"] .rfy-plates > li > button').click();
+      await plate.waitFor();
       await page.locator(".rfy-export input").fill("Camille Durand");
       await waitForFonts(page);
       await page.waitForTimeout(400);

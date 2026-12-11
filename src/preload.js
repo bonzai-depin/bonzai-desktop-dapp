@@ -424,6 +424,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       fluidSheets: (companyId, input) => ipcRenderer.invoke("db:gmao:fluidSheets", companyId, input),
       fluidYear: (companyId, input) => ipcRenderer.invoke("db:gmao:fluidYear", companyId, input),
       noteFluidYear: (companyId, input) => ipcRenderer.invoke("db:gmao:noteFluidYear", companyId, input),
+      saveFluidCharge: (companyId, input) => ipcRenderer.invoke("db:gmao:saveFluidCharge", companyId, input),
       noteFluidSheet: (companyId, input) => ipcRenderer.invoke("db:gmao:noteFluidSheet", companyId, input),
       manuals: (companyId) => ipcRenderer.invoke("db:gmao:manuals", companyId),
       saveManual: (companyId, input) => ipcRenderer.invoke("db:gmao:saveManual", companyId, input),
