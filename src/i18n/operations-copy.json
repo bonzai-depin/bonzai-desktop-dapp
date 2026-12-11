@@ -6690,7 +6690,9 @@
     "Une astreinte demande un nom, un début et une fin.": "cmms_9bfaeb3c7",
     "On-call needs a name, a start and an end.": "cmms_9bfaeb3c7",
     "La période d’astreinte doit finir après son début.": "cmms_03ab0977c",
-    "The on-call period must end after it starts.": "cmms_03ab0977c"
+    "The on-call period must end after it starts.": "cmms_03ab0977c",
+    "Enter the VAT rate: no quote and no contract give it for this work.": "cmms_914be4eec",
+    "Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux.": "cmms_914be4eec"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10729,7 +10731,8 @@
     "cmms_4df5a3afd": "Choose at least one working day.",
     "cmms_6ebdfe325": "Give an opening time and a later closing time.",
     "cmms_9bfaeb3c7": "On-call needs a name, a start and an end.",
-    "cmms_03ab0977c": "The on-call period must end after it starts."
+    "cmms_03ab0977c": "The on-call period must end after it starts.",
+    "cmms_914be4eec": "Enter the VAT rate: no quote and no contract give it for this work."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14768,6 +14771,7 @@
     "cmms_4df5a3afd": "Choisissez au moins un jour travaillé.",
     "cmms_6ebdfe325": "Indiquez une heure d’ouverture et une heure de fermeture plus tardive.",
     "cmms_9bfaeb3c7": "Une astreinte demande un nom, un début et une fin.",
-    "cmms_03ab0977c": "La période d’astreinte doit finir après son début."
+    "cmms_03ab0977c": "La période d’astreinte doit finir après son début.",
+    "cmms_914be4eec": "Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux."
   }
 }

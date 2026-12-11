@@ -2422,9 +2422,18 @@ export function saveInvoice(companyId, input = {}) {
     );
   // Work the sales team sold on this order has no maintenance quote: its invoice starts from what the customer agreed
   // to there, added to this team's own quote when the dossier has both.
+  const sold = soldWork.invoiceBase(companyId, workOrderId);
   const subtotalCents =
-    input.subtotalCents ?? existing?.subtotalCents ?? ((quote?.subtotalCents ?? 0) + (soldWork.invoiceBase(companyId, workOrderId)?.cents ?? 0));
-  const vatRate = input.vatRate ?? existing?.vatRate ?? quote?.vatRate ?? 0;
+    input.subtotalCents ?? existing?.subtotalCents ?? ((quote?.subtotalCents ?? 0) + (sold?.cents ?? 0));
+  // A rate nobody recorded is not 0 %. Sold work has no quote here to give one: its rate is the one of its site's
+  // contract, and with no contract the owner enters it. Defaulted to 0 %, the invoice of work the customer had agreed
+  // to pay came out with no tax on it, and nothing on it said the rate had never been entered.
+  let vatRate = input.vatRate ?? existing?.vatRate ?? quote?.vatRate ?? null;
+  if (vatRate == null && sold) {
+    vatRate = db.prepare("SELECT c.vat_rate FROM gmao_work_orders w JOIN gmao_sites s ON s.id=w.site_id JOIN gmao_service_contracts c ON c.id=s.service_contract_id WHERE w.id=? AND w.company_id=?").get(workOrderId, companyId)?.vat_rate ?? null;
+    if (vatRate == null) throw new Error("Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux.");
+  }
+  vatRate ??= 0;
   if (
     !Number.isSafeInteger(subtotalCents) ||
     subtotalCents < 0 ||

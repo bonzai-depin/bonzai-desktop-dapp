@@ -36,21 +36,23 @@ const WORDS = {
   fr: { quote: 'Préparer un devis', pricing: 'Prix fixé par l’équipe Ventes Froid', why: 'Tant que cette équipe suit le dossier, aucun devis n’est préparé ici.', none: 'Pas encore de prix',
     sold: 'Vendu par l’équipe Ventes Froid', proof: 'Accord du client : Bon pour accord du 02/12', proofTtc: 'Accord du client : Devis signé le 05/12',
     ht: /^4[\s  ]800,00[\s  ]€ HT$/, ttc: /^1[\s  ]200,00[\s  ]€ TTC$/, next: 'Continuer', amount: 'Montant HT (€)',
-    from: 'Le montant part de ce que le client a accepté.', enter: 'Ce prix n’est pas exprimé hors taxes : saisissez le montant HT.', save: 'Enregistrer' },
+    from: 'Le montant part de ce que le client a accepté.', enter: 'Ce prix n’est pas exprimé hors taxes : saisissez le montant HT.', save: 'Enregistrer',
+    rate: 'TVA (%)', rateMissing: 'Taux de TVA manquant', rateNone: 'Aucun devis ni contrat ne donne le taux de TVA de ces travaux : saisissez-le.', rateEnter: 'Saisissez le taux de TVA pour enregistrer la facture.', total: /^5[\s  ]208,00[\s  ]€$/ },
   en: { quote: 'Prepare quote', pricing: 'Price set by Ventes Froid', why: 'While that team follows the case, no quote is prepared here.', none: 'No price yet',
     sold: 'Sold by Ventes Froid', proof: 'Customer’s agreement: Bon pour accord du 02/12', proofTtc: 'Customer’s agreement: Devis signé le 05/12',
     ht: /^€4,800\.00 excl\. VAT$/, ttc: /^€1,200\.00 incl\. VAT$/, next: 'Continue', amount: 'Amount excluding VAT (€)',
-    from: 'The amount starts from what the customer agreed to.', enter: 'This price is not given before tax: enter the amount excluding VAT.', save: 'Save' },
+    from: 'The amount starts from what the customer agreed to.', enter: 'This price is not given before tax: enter the amount excluding VAT.', save: 'Save',
+    rate: 'VAT (%)', rateMissing: 'VAT rate missing', rateNone: 'No quote and no contract give the VAT rate for this work: enter it.', rateEnter: 'Enter the VAT rate to save the invoice.', total: /^€5,208\.00$/ },
 };
 
-async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 1440, sold = SOLD } = {}) {
+async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 1440, sold = SOLD, contractRate = null } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 1000 }, timezoneId: 'America/Martinique', locale: 'fr-FR' });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:var(--bz-bg);color:var(--bz-fg);font-family:var(--bz-font-body)"><div id="app"></div></body></html>`);
-  await page.evaluate(async ({ locale, sold }) => {
+  await page.evaluate(async ({ locale, sold, contractRate }) => {
     const source = await fetch('/src/components/company/CompanyGmao.vue').then((r) => r.text());
     const { createApp, h, reactive, ref } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: View } = await import('/src/components/company/CompanyGmao.vue');
@@ -60,8 +62,10 @@ async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 144
     const order = (id, title, fields) => ({ id, workOrderNumber: `OT-2027-00${id.slice(-1)}`, title, siteId: 's1', priority: 'P2', type: 'corrective', reportedAt: now - 86400000, durationMinutes: 60, assigneeHuman: 'Lucas Bernard', timeZone: zone, quoteStatus: 'not_required', ...fields });
     const data = reactive({
       timeZone: zone, contract: { name: 'Opérations', timezone: zone }, kpis: {}, duty: { zone, hours: null }, onCall: [],
-      clients: [{ id: 'a', name: 'Ateliers Martin', email: 'sophie@example.invalid' }], serviceContracts: [], suppliers: [],
-      sites: [{ id: 's1', clientId: 'a', name: 'Siège · Fort-de-France', active: true, timeZone: zone }],
+      clients: [{ id: 'a', name: 'Ateliers Martin', email: 'sophie@example.invalid' }], suppliers: [],
+      // The site has no contract unless the test gives it one, with the rate of tax the contract holds.
+      serviceContracts: contractRate == null ? [] : [{ id: 'k1', clientId: 'a', name: 'Contrat Martin', vatRate: contractRate, settings: {} }],
+      sites: [{ id: 's1', clientId: 'a', name: 'Siège · Fort-de-France', active: true, timeZone: zone, serviceContractId: contractRate == null ? null : 'k1' }],
       assets: [], plans: [], procurements: [], quotes: [], invoices: [], documents: [], events: [], attachmentSheets: [], notifications: [], handoffs: [], documentIntake: [], outbox: [],
       workOrders: [
         order('wo1', 'Bruit anormal en toiture', { status: 'assigned', scheduledAt: now + 86400000 }),
@@ -78,7 +82,7 @@ async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 144
     const view = ref(null);
     window.__open = (id) => view.value.openWorkOrder(id);
     createApp({ render: () => h(View, { ref: view, gmao: data, store, initialView: 'cockpit' }) }).use(createI18nPlugin()).mount('#app');
-  }, { locale, sold });
+  }, { locale, sold, contractRate });
   await page.locator('.ops-cockpit, .ops, #app > *').first().waitFor();
   return { page, errors, context };
 }
@@ -153,15 +157,71 @@ for (const locale of ['fr', 'en'])
       assert.equal(await form.locator('[data-sold=pricing]').count(), 0);
       // The lines take the form's width and push nothing out of it.
       assert.equal(await form.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
-      await form.getByRole('button', { name: w.save, exact: true }).click();
+      // ── The rate of its tax. No quote was made here for sold work and this site has no contract: no record gives a
+      // rate. The field opens empty, never on 0 %: an invoice saved at 0 % for want of a rate is wrong and looks right.
+      const rate = form.getByLabel(w.rate, { exact: true }), save = form.getByRole('button', { name: w.save, exact: true });
+      assert.equal(await rate.inputValue(), '');
+      assert.equal((await form.locator('[data-vat-missing]').innerText()).trim(), w.rateNone);
+      assert.equal((await form.locator('.ops-dossier-next strong').last().innerText()).trim(), w.rateMissing, 'no total is shown with no tax in it');
+      // The invoice waits for it: the button is unavailable and says why, to whoever hovers it and to whoever has it read.
+      assert.equal(await save.isDisabled(), true);
+      const said = await save.evaluate((el) => (el.getAttribute('aria-describedby') || '').split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ').replace(/\s+/g, ' ').trim());
+      assert.equal(said.includes(w.rateMissing) && said.includes(w.rateEnter), true, said);
+      await save.click({ force: true });
+      await page.waitForTimeout(150);
+      assert.equal(await sent(page, 'saveGmaoInvoice'), undefined, 'nothing is saved with no rate');
+      // The owner enters it: the note goes, the total is the amount with its tax, and the invoice can be saved.
+      await rate.fill('8.5');
+      assert.equal(await form.locator('[data-vat-missing]').count(), 0);
+      assert.match((await form.locator('.ops-dossier-next strong').last().innerText()).trim(), w.total);
+      assert.equal(await save.isDisabled(), false);
+      assert.equal(await save.getAttribute('aria-describedby'), null, 'and has no reason left to give');
+      // Emptied again, it waits again, and says only what is true of an emptied field.
+      await rate.fill('');
+      assert.equal(await save.isDisabled(), true);
+      assert.equal((await form.locator('[data-vat-missing]').innerText()).trim(), w.rateNone);
+      await rate.fill('8.5');
+      await save.click();
       await page.waitForFunction(() => window.__calls.some((c) => c.action === 'saveGmaoInvoice'));
-      // What leaves the form is that work order's invoice, at the agreed amount: the figure was not retyped.
+      // What leaves the form is that work order's invoice, at the agreed amount and at the rate entered: the figure
+      // was not retyped, and the rate is the owner's.
       const [saved] = await sent(page, 'saveGmaoInvoice');
-      assert.deepEqual([saved.workOrderId, saved.subtotalCents], ['wo2', 480000]);
+      assert.deepEqual([saved.workOrderId, saved.subtotalCents, saved.vatRate], ['wo2', 480000, 8.5]);
       assert.deepEqual(errors, []);
       await context.close();
     } finally { await browser.close(); }
   });
+
+test('the invoice of sold work takes the rate of its site\'s contract, and a rate of 0 % is one the owner enters', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+  try {
+    // ── A contract on the site holds a rate: the form opens on it, as a quote made here would, and nothing waits.
+    const w = WORDS.fr, { page, errors, context } = await maintenance(browser, { contractRate: 8.5 });
+    await page.evaluate(() => window.__open('wo2'));
+    await dossier(page).locator('[data-sold=agreed]').waitFor();
+    await dossier(page).getByRole('button', { name: new RegExp(`^${w.next}`) }).click();
+    const form = page.locator('dialog[open]').filter({ has: page.locator('[data-sold=invoice]') });
+    await form.locator('[data-sold=invoice]').waitFor();
+    const rate = form.getByLabel(w.rate, { exact: true }), save = form.getByRole('button', { name: w.save, exact: true });
+    assert.equal(await rate.inputValue(), '8.5');
+    assert.equal(await form.locator('[data-vat-missing]').count(), 0);
+    assert.match((await form.locator('.ops-dossier-next strong').last().innerText()).trim(), w.total);
+    assert.equal(await save.isDisabled(), false);
+    // Emptied, the field is not 0 %: the invoice waits, and the note does not claim that no contract gives a rate.
+    await rate.fill('');
+    assert.equal(await save.isDisabled(), true);
+    assert.equal((await form.locator('[data-vat-missing]').innerText()).trim(), w.rateEnter);
+    // 0 % is a rate when the owner enters it (reverse charge is invoiced so): it is sent as 0, and it is sent.
+    await rate.fill('0');
+    assert.equal(await save.isDisabled(), false);
+    await save.click();
+    await page.waitForFunction(() => window.__calls.some((c) => c.action === 'saveGmaoInvoice'));
+    const [saved] = await sent(page, 'saveGmaoInvoice');
+    assert.deepEqual([saved.workOrderId, saved.subtotalCents, saved.vatRate], ['wo2', 480000, 0]);
+    assert.deepEqual(errors, []);
+    await context.close();
+  } finally { await browser.close(); }
+});
 
 test('a price the case gives with tax is shown as it is, and the invoice\'s before-tax amount is left for the owner', { skip: !url, timeout: 120000 }, async () => {
   const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));

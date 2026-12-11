@@ -2737,7 +2737,8 @@
     "cmms_4df5a3afd": "Elija al menos un día laborable.",
     "cmms_6ebdfe325": "Indique una hora de apertura y una hora de cierre posterior.",
     "cmms_9bfaeb3c7": "Una guardia necesita un nombre, un inicio y un final.",
-    "cmms_03ab0977c": "El periodo de guardia debe terminar después de empezar."
+    "cmms_03ab0977c": "El periodo de guardia debe terminar después de empezar.",
+    "cmms_914be4eec": "Introduzca el tipo de IVA: ningún presupuesto ni contrato lo indica para estos trabajos."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5477,7 +5478,8 @@
     "cmms_4df5a3afd": "勤務日を1日以上選んでください。",
     "cmms_6ebdfe325": "始業時刻と、それより後の終業時刻を入力してください。",
     "cmms_9bfaeb3c7": "オンコールには氏名、開始、終了が必要です。",
-    "cmms_03ab0977c": "オンコール期間の終了は開始より後にしてください。"
+    "cmms_03ab0977c": "オンコール期間の終了は開始より後にしてください。",
+    "cmms_914be4eec": "税率を入力してください。この作業の税率を示す見積も契約もありません。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8217,7 +8219,8 @@
     "cmms_4df5a3afd": "근무일을 하나 이상 고르세요.",
     "cmms_6ebdfe325": "시작 시간과 그보다 늦은 종료 시간을 입력하세요.",
     "cmms_9bfaeb3c7": "당직에는 이름, 시작, 종료가 필요합니다.",
-    "cmms_03ab0977c": "당직 기간은 시작보다 늦게 끝나야 합니다."
+    "cmms_03ab0977c": "당직 기간은 시작보다 늦게 끝나야 합니다.",
+    "cmms_914be4eec": "부가세율을 입력하세요. 이 작업의 세율을 정한 견적이나 계약이 없습니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10957,7 +10960,8 @@
     "cmms_4df5a3afd": "Выберите хотя бы один рабочий день.",
     "cmms_6ebdfe325": "Укажите время начала и более позднее время окончания.",
     "cmms_9bfaeb3c7": "Для дежурства нужны имя, начало и окончание.",
-    "cmms_03ab0977c": "Период дежурства должен заканчиваться позже начала."
+    "cmms_03ab0977c": "Период дежурства должен заканчиваться позже начала.",
+    "cmms_914be4eec": "Укажите ставку НДС: ни смета, ни договор не задают её для этих работ."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13697,6 +13701,7 @@
     "cmms_4df5a3afd": "请至少选择一个工作日。",
     "cmms_6ebdfe325": "请填写开始时间和更晚的结束时间。",
     "cmms_9bfaeb3c7": "值班需要填写姓名、开始和结束时间。",
-    "cmms_03ab0977c": "值班时段的结束时间必须晚于开始时间。"
+    "cmms_03ab0977c": "值班时段的结束时间必须晚于开始时间。",
+    "cmms_914be4eec": "请填写增值税率：没有报价或合同给出这项工作的税率。"
   }
 }

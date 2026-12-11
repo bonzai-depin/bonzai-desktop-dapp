@@ -148,7 +148,7 @@ function snapshotData(companyId) {
       .all(companyId),
     contracts: db
       .prepare(
-        "SELECT id,name,client_id AS clientId FROM gmao_service_contracts WHERE company_id=? ORDER BY name",
+        "SELECT id,name,client_id AS clientId,vat_rate AS vatRate FROM gmao_service_contracts WHERE company_id=? ORDER BY name",
       )
       .all(companyId),
     subcontractors: db

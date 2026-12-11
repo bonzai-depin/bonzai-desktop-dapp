@@ -246,10 +246,20 @@ const carryOut = (o) => {
   return gmao.transitionWorkOrder(id, o.id, "completed", { serviceAcceptance: true, customerSignatory: "M. Durand, ACME" });
 };
 assert.deepEqual([carryOut(calm).billingStatus, carryOut(third).billingStatus], ["not_billable", "ready_to_invoice"]);
+// The rate of its tax is on no record: no quote was made here for sold work, and this site has no contract. Saved at
+// 0 % for want of a rate, the invoice would be wrong and look right. Main asks for the rate and writes nothing.
+const invoicesOf = (o) => db.prepare("SELECT COUNT(*) AS n FROM gmao_invoices WHERE work_order_id=?").get(o).n;
+assert.throws(() => gmao.saveInvoice(id, { workOrderId: third.id }), /Saisissez le taux de TVA/);
+assert.deepEqual([invoicesOf(third.id), gmao.getWorkOrder(id, third.id).billingStatus], [0, "ready_to_invoice"]);
+// A contract on the site gives the rate, as it does for a quote made here: the invoice of sold work takes it.
+const contract = ops.saveServiceContract(id, { clientId: acme.id, name: "Contrat ACME", vatRate: 8.5 });
+db.prepare("UPDATE gmao_sites SET service_contract_id=? WHERE id=?").run(contract.id, north.id);
 // The invoice then starts from the agreed price, and the work order moves on from "to invoice".
 const bill = gmao.saveInvoice(id, { workOrderId: third.id });
 assert.equal(gmao.getWorkOrder(id, third.id).billingStatus, "invoice_draft");
 assert.deepEqual([bill.subtotalCents, bill.quoteId, bill.status], [480000, null, "draft"]);
+assert.deepEqual([bill.vatRate, bill.vatCents, bill.totalCents], [8.5, 40800, 520800]);
+db.prepare("UPDATE gmao_sites SET service_contract_id=NULL WHERE id=?").run(north.id);
 // The owner's own figure stays the owner's: one typed on the invoice is kept as typed.
 assert.equal(gmao.saveInvoice(id, { id: bill.id, subtotalCents: 500000 }).subtotalCents, 500000);
 assert.equal(gmao.saveInvoice(id, { id: bill.id, notes: "Relu" }).subtotalCents, 500000, "and a later save does not put the agreed price back");
@@ -265,7 +275,15 @@ assert.equal(made.sameOrder, undefined, "a new work order: no finding was made o
 assert.deepEqual(held()[1].filter((a) => a[0] === made.workOrderId), [[made.workOrderId, "Ventes Froid", 120000, "ttc", "Devis signé le 05/12", false]]);
 assert.deepEqual([soldWork.invoiceBase(id, made.workOrderId).cents, soldWork.invoiceBase(id, made.workOrderId).sales.length], [null, 1]);
 db.prepare("UPDATE gmao_work_orders SET service_acceptance=1, service_acceptance_received_at=? WHERE id=?").run(Date.now(), made.workOrderId);
-assert.equal(gmao.saveInvoice(id, { workOrderId: made.workOrderId }).subtotalCents, 0, "no before-tax figure is invented from a price said with tax");
+// With no contract on the site again, the rate is the owner's to enter here too; the one typed is the one kept.
+assert.throws(() => gmao.saveInvoice(id, { workOrderId: made.workOrderId }), /Saisissez le taux de TVA/);
+assert.throws(() => gmao.saveInvoice(id, { workOrderId: made.workOrderId, vatRate: null }), /Saisissez le taux de TVA/);
+const typed = gmao.saveInvoice(id, { workOrderId: made.workOrderId, vatRate: 20 });
+assert.deepEqual([typed.subtotalCents, typed.vatRate], [0, 20], "no before-tax figure is invented from a price said with tax");
+// A rate of 0 % the owner enters is a rate: reverse charge is invoiced so.
+assert.equal(gmao.saveInvoice(id, { id: typed.id, vatRate: 0 }).vatRate, 0);
+// Work nothing was sold on is invoiced as before: its rate is its quote's, and with no quote the one the form sends.
+assert.equal(gmao.saveInvoice(id, { workOrderId: calm.id, subtotalCents: 10000 }).vatRate, 0);
 // A record that lost its amount is no price: nothing is read from it, and no invoice starts from "not a number".
 const kept = db.prepare("SELECT data FROM company_sales_records WHERE id=?").get(plain.id).data;
 db.prepare("UPDATE company_sales_records SET data=json_remove(data,'$.amountCents') WHERE id=?").run(plain.id);

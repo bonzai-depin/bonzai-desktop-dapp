@@ -1534,10 +1534,11 @@
               max="100"
               step="0.1"
           /></label>
+          <p v-if="rateMissing" class="full ops-rate-missing" data-vat-missing>{{ $t(form.rateUnrecorded ? "companyScreen.vatRateNotOnRecord" : "companyScreen.vatRateToEnter") }}</p>
           <div class="ops-dossier-next full">
             <span>{{ ui("Total TTC") }}</span
-            ><strong class="bz-metric">{{
-              quotePreview.error ? ui("À vérifier") : money(quotePreview.totalCents)
+            ><strong :class="{ 'bz-metric': !rateMissing }">{{
+              quotePreview.error ? ui("À vérifier") : rateMissing ? $t("companyScreen.vatRateMissing") : money(quotePreview.totalCents)
             }}</strong>
           </div><p v-if="quotePreview.error" class="full" role="alert">{{quotePreview.error}}</p></template
         >
@@ -1801,8 +1802,9 @@
           >{{ ui("Fermer") }}</button
           ><button
             v-if="submitLabel"
+            v-tip="saveHeldTip"
             class="bz-btn bz-btn--primary"
-            :disabled="busy"
+            :disabled="busy || rateMissing"
           >
             {{ busy ? ui("En cours…") : submitLabel }}
           </button>
@@ -2098,6 +2100,9 @@ const woFor = (r) => data.value.workOrders.find((w) => w.id === r?.workOrderId);
 const pricedAtSales = (workOrderId) => (data.value.soldWork?.pricing || []).find((p) => p.workOrderId === workOrderId) || null;
 const soldOn = (workOrderId) => (data.value.soldWork?.agreed || []).filter((a) => a.workOrderId === workOrderId);
 // Why no quote is prepared on a dossier the sales team prices: said on the button that would start one.
+// An invoice is not saved with no rate of tax: an empty field is not 0 %. The button is held and says why.
+const rateMissing = computed(() => editor.value?.type === "invoice" && (form.vatRate === "" || form.vatRate == null));
+const saveHeldTip = computed(() => (rateMissing.value ? { name: i18n.t("companyScreen.vatRateMissing"), text: i18n.t("companyScreen.vatRateToEnter") } : null));
 const quoteHeldTip = (workOrderId) => { const held = pricedAtSales(workOrderId); return held ? { name: i18n.t("companyScreen.soldPricingBy", { team: held.team }), text: i18n.t("companyScreen.soldNoQuoteHere") } : null; };
 // Review 48. The clock the open form's times are typed on: its work order's (the contract's zone, else the company's,
 // as main sends it with each record), and for a work order being created its site's. Never the device's: 09:00
@@ -2625,7 +2630,11 @@ function edit(type, row = {}) {
     // every such price is before tax. One that is not is shown above the field and left for the owner to enter.
     const sold = soldOn(wo?.id), agreed = sold.every((a) => a.amountBasis === "ht") ? sold.reduce((sum, a) => sum + a.amountCents, 0) : 0;
     form.parts = (Number(q?.subtotalCents || 0) + agreed) / 100;
-    form.vatRate = q?.vatRate ?? contract?.vatRate ?? 0;
+    // Its rate comes from the quote made here, else from the site's contract. Sold work with neither has no rate on
+    // record: the field opens empty and the invoice waits for it (rateMissing). Opened on 0 %, it was saved so.
+    form.vatRate = q?.vatRate ?? contract?.vatRate ?? (sold.length ? "" : 0);
+    // Said under the field while it is empty: that no record gives the rate, which is not what an emptied field means.
+    form.rateUnrecorded = form.vatRate === "";
   }
   if (type === "quoteReview")
     form.nextStatus =
@@ -2843,7 +2852,7 @@ async function submitEditor() {
           return store.saveGmaoInvoice({
             workOrderId: e.workOrderId,
             subtotalCents: Math.round(Number(f.parts || 0) * 100),
-            vatRate: Number(f.vatRate || 0),
+            vatRate: Number(f.vatRate),
           });
         case "quoteReview":
           return store.updateGmaoQuote(f.id, {
@@ -3674,6 +3683,12 @@ onBeforeUnmount(() => {
    follows the day, with a subtitle's own margins.) */
 .ops-toolbar + .ops-hours-zone {
   margin: 0 0 var(--bz-space-4);
+}
+/* Why an invoice waits: the rate of its tax is on no record. Under the field, across the form. */
+.ops-rate-missing {
+  margin: 0;
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-body);
 }
 .ops-calendar-event small,
 .ops-calendar-event > span {

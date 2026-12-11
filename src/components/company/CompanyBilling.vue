@@ -829,6 +829,14 @@
             <legend>{{ i18n.state.locale.startsWith('fr') ? 'Pièces des interventions' : 'Work-order parts' }}</legend>
             <button v-for="p in availableParts.filter(p=>!p.disposition?.included&&p.status!=='cancelled'&&p.billedQuantity < p.quantity&&!form.lines.some(l=>l.procurementId===p.procurementId&&l.partKey===p.partKey))" :key="p.procurementId+p.partKey" type="button" class="bz-btn bz-btn--ghost" @click="addPart(p)">+ {{ p.description }} · {{ p.quantity-p.billedQuantity }}</button>
           </fieldset>
+          <fieldset v-if="soldOffers.length" data-sold-offers>
+            <legend>{{ i18n.t("companyScreen.soldToInvoice") }}</legend>
+            <div v-for="sale in soldOffers" :key="sale.caseId" class="billing-sold">
+              <strong class="billing-sold__order">{{ orderLabel(sale.workOrderId) }}</strong>
+              <SoldWorkLine invoice :agreed="[sale]" />
+              <button type="button" class="bz-btn bz-btn--ghost" :aria-label="i18n.t('companyScreen.soldAddLineOf', { order: orderLabel(sale.workOrderId) })" @click="addSold(sale)">{{ i18n.t("companyScreen.soldAddLine") }}</button>
+            </div>
+          </fieldset>
           <fieldset>
             <legend>{{ ui("Prestations") }}</legend>
             <div
@@ -876,6 +884,7 @@
                 }}<input
                   v-model.trim="line.deductionReference"
                   required /></label
+              ><p v-if="line.salesCaseId && rateEmpty(line)" class="wide billing-line-note" data-vat-missing>{{ i18n.t("companyScreen.vatRateNotOnRecord") }}</p
               ><button
                 type="button"
                 class="bz-btn bz-btn--ghost"
@@ -1462,6 +1471,7 @@ import CompanyRecordFlow from "./CompanyRecordFlow.vue";
 import { computed, ref, watch } from "vue";
 import GmaoDialog from "./GmaoDialog.vue";
 import SecondStep from "./SecondStep.vue";
+import SoldWorkLine from "./SoldWorkLine.vue";
 import "./company-brief.css";
 import * as api from "../../services/company/billing.js";
 import { registerChange } from "../../services/company/companyRegister.js";
@@ -1826,6 +1836,23 @@ function addPart(p){
  if(form.value.lines.length===1&&!form.value.lines[0].description&&!(form.value.lines[0].unitAmount>0))form.value.lines=[];
  form.value.lines.push({...line,unitAmount:line.unitCents/100,deductionAmount:0});
 }
+// Work the owner's sales team sold on a work order this invoice takes, as main reads it from its cases (soldWork.js),
+// offered as a line. The amount is the one the customer agreed to when the case gives it before tax; said with tax,
+// or with no basis, it is left to enter, as on the work order's own invoice. The rate is the one of the work order's
+// contract; with none on record the field stays empty and the invoice waits for it. Empty is not 0 %.
+const soldOffers = computed(() =>
+  editor.value === "invoice" && form.value?.kind === "unit"
+    ? (props.gmaoData.soldWork?.agreed || []).filter((sale) => (form.value.workOrderIds || []).includes(sale.workOrderId) && !(form.value.lines || []).some((l) => l.salesCaseId === sale.caseId))
+    : [],
+);
+const orderLabel = (id) => { const w = data.value.workOrders.find((w) => w.id === id); return w ? `${w.workOrderNumber} · ${w.title}` : ""; };
+const rateEmpty = (line) => line.vatRate === "" || line.vatRate == null;
+function addSold(sale) {
+  const order = data.value.workOrders.find((w) => w.id === sale.workOrderId);
+  const rate = data.value.contracts.find((c) => c.id === order?.serviceContractId)?.vatRate;
+  if (form.value.lines.length === 1 && !form.value.lines[0].description && !(form.value.lines[0].unitAmount > 0)) form.value.lines = [];
+  form.value.lines.push({ description: orderLabel(sale.workOrderId), quantity: 1, unitAmount: sale.amountBasis === "ht" ? sale.amountCents / 100 : "", vatRate: rate ?? "", deductionAmount: 0, salesCaseId: sale.caseId });
+}
 function editProfile(row = {}) {
   formError.value = "";
   form.value = {
@@ -1870,6 +1897,10 @@ function create() {
 }
 function invoiceInput() {
   const f = form.value;
+  // A sold line keeps a field empty when no record gives its value. Read as a number, an empty field is 0: a line at
+  // 0 % or at no price. Nothing is calculated or sent until the owner has entered both.
+  if (f.lines.some((l) => l.salesCaseId && rateEmpty(l))) throw new Error(i18n.t("companyScreen.vatRateToEnter"));
+  if (f.lines.some((l) => l.salesCaseId && (l.unitAmount === "" || l.unitAmount == null))) throw new Error(i18n.t("companyScreen.soldInvoiceEnter"));
   const row = {
     ...f,
     issuedAt: time(f.issueDate),
@@ -2534,6 +2565,32 @@ async function downloadDossier() {
 .billing-form legend {
   font-size: 15px;
   padding: 0 12px 0 0;
+}
+/* Work sold on a selected work order, offered as a line: the order, what was agreed, and the button that adds it. */
+.billing-sold {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+.billing-sold + .billing-sold {
+  margin-top: var(--bz-space-5);
+}
+.billing-sold > .sold-work {
+  justify-self: stretch;
+}
+.billing-sold > .bz-btn {
+  margin-top: var(--bz-space-3);
+}
+.billing-sold__order {
+  font-size: var(--bz-type-body);
+  font-weight: var(--bz-weight-strong);
+  color: var(--bz-fg);
+  overflow-wrap: anywhere;
+}
+.billing-line-note {
+  margin: 0;
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-body);
 }
 .billing-form .billing-check {
   display: flex;

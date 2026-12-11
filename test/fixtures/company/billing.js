@@ -11,6 +11,8 @@ const db=get().db, company='billing-test',other='billing-other';
 for(const id of [company,other]){companies.save({...makeCharter({name:id,mission:'Isolated billing'}),id,status:'paused'});gmao.bootstrap(id);}
 const client=ops.saveClient(company,{name:'Client A'}),foreign=ops.saveClient(other,{name:'Private'});
 const contract=ops.saveServiceContract(company,{name:'Monthly maintenance',clientId:client.id,vatRate:20});
+// The billing view reads each contract's rate of tax: a line it offers for work sold on a work order takes its contract's.
+assert.deepEqual(billing.snapshot(company).contracts.map(c=>[c.id,c.vatRate]),[[contract.id,20]]);
 const profile=billing.saveContractProfile(company,{name:'Validated public contract',serviceContractId:contract.id,issuer:{name:'Contractor',registration:'12345678900011'},recipient:{name:'Client A',registration:'11000201100044',serviceCode:'D04114W972'},channel:'chorus',legalCommitment:'1234567890',cadence:'monthly',validatedBy:'Owner',evidenceReference:'CCAP approved'});
 const base={clientId:client.id,profileId:profile.id,kind:'forfait',periodStart:Date.UTC(2026,8,1),periodEnd:Date.UTC(2026,8,30),issuedAt:Date.UTC(2026,9,1),dueAt:Date.UTC(2026,9,31),admissionReference:'Monthly acceptance',lines:[{description:'Contract services',quantity:1,unitCents:20000,vatRate:20,admittedCents:20000}]};
 assert.throws(()=>billing.saveInvoice(company,{...base,clientId:foreign.id}),/Référence/);
@@ -73,7 +75,9 @@ console.log('Billing ledger: arithmetic, evidence gates, receipts, partial payme
 // An ordinary finance team does not need maintenance data to create a customer invoice.
 const general='ordinary-finance';companies.save({...makeCharter({name:'Independent consultant',mission:'Finance'}),id:general,status:'paused'});
 const customer=billing.saveCustomer(general,{name:'Small business',email:'billing@example.invalid'});
-let normal=billing.saveInvoice(general,{clientId:customer.id,kind:'standalone',issuedAt:Date.now(),dueAt:Date.now()+86400000,parties:{issuer:{name:'Consultant',registration:'123456789',address:'1 street'},recipient:{name:customer.name,address:'2 street'}},lines:[{description:'Consulting',quantity:2,unitCents:5000,vatRate:20}]});
+let normal=billing.saveInvoice(general,{clientId:customer.id,kind:'standalone',issuedAt:Date.now(),dueAt:Date.now()+86400000,parties:{issuer:{name:'Consultant',registration:'123456789',address:'1 street'},recipient:{name:customer.name,address:'2 street'}},lines:[{description:'Consulting',quantity:2,unitCents:5000,vatRate:20,salesCaseId:'case-1'}]});
+// A line offered from work the sales team sold keeps the case its price was read from: the invoice cites its record.
+assert.equal(normal.lines[0].salesCaseId,'case-1');
 assert.equal(billing.snapshot(general).invoices[0].issues.length,0);
 normal=billing.transitionInvoice(general,normal.id,{revision:normal.revision,status:'validated',confirmed:true,recordedBy:'Owner'});
 assert.ok(billing.documentHtml(general,normal.id).includes('120,00'));assert.ok(!billing.documentHtml(general,normal.id).includes('Marché :'));
