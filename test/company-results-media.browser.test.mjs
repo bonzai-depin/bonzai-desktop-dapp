@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -13,7 +14,7 @@ test('results show media before approval, open their exact task and download bin
   const movie = join(folder, 'sample.mp4');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:r=5', '-t', '0.6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', movie]);
   const videoBase64 = (await readFile(movie)).toString('base64');
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];

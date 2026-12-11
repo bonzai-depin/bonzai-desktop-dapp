@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 async function mount(page) {
@@ -43,7 +44,7 @@ async function mount(page) {
 }
 
 test('worker recommendation downloads once, persists only verified files, and never swaps active inference', {skip:!url,timeout:90000}, async()=>{
-  const browser=await chromium.launch({headless:true,channel:'chrome'});
+  const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
   try {
     const page=await browser.newPage({viewport:{width:1100,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));await mount(page);
     assert.match(await page.locator('.worker-model-control').innerText(),/Qwen3.5 4B/,'legacy Q4 binding is named');
@@ -75,7 +76,7 @@ test('worker recommendation downloads once, persists only verified files, and ne
 });
 
 test('manual model choice, unavailable hardware and translated narrow layouts stay usable', {skip:!url,timeout:90000},async()=>{
-  const browser=await chromium.launch({headless:true,channel:'chrome'});
+  const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
   try {
     const page=await browser.newPage({viewport:{width:1100,height:900}});await mount(page);
     await page.locator('.worker-model-control').click();await page.locator('.worker-model-recommendation').waitFor();
@@ -106,7 +107,7 @@ test('manual model choice, unavailable hardware and translated narrow layouts st
 });
 
 test('model-only changes preserve an active harness and its timers; next scheduled work uses the new binding', {skip:!url,timeout:60000},async()=>{
-  const browser=await chromium.launch({headless:true,channel:'chrome'});
+  const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
   try {
     const page=await browser.newPage();await page.goto(`${url}/src/assets/tokens.css`);
     const result=await page.evaluate(async()=>{

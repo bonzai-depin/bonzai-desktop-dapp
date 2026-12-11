@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("the maintenance team takes nothing to do before the model's reading is back, and an order the model reads is refused", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -68,7 +69,7 @@ test("the maintenance team takes nothing to do before the model's reading is bac
 // A reading that failed is not a reading that found nothing: nothing is handed over, and the owner
 // tries again.
 test("a failed reading of the maintenance team's instruction hands nothing over and is tried again", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));

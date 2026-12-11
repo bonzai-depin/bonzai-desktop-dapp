@@ -3,16 +3,17 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test(
   "Team requests preserve member/team identity, user copy and locale through replies and narrow layouts",
   { skip: !url, timeout: 90000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }));
     try {
       const page = await browser.newPage({
           viewport: { width: 1440, height: 1000 },
@@ -278,10 +279,10 @@ test(
   "Legacy translations track state changes without restoring stale labels or translating business names",
   { skip: !url, timeout: 30000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }));
     try {
       const page = await browser.newPage();
       page.setDefaultTimeout(10000);

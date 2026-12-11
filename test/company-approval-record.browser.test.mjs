@@ -1,4 +1,5 @@
 import "./helpers/local-host.mjs";
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -7,10 +8,10 @@ test(
   "approval and outcome review open the exact saved financial record without executing it",
   { skip: !url, timeout: 30000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }));
     try {
       const page = await browser.newPage({
           viewport: { width: 1280, height: 900 },

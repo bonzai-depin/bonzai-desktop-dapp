@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("a finding is proposed to the sales team by name, on one click, from the maintenance brief", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -57,7 +58,7 @@ test("a finding is proposed to the sales team by name, on one click, from the ma
 // since to it, says why a finding is in front of the owner again, and takes accepted work back on
 // the work order the finding was made on: no site to choose, no second work order.
 test("the maintenance brief follows a finding at the sales team and takes the accepted work back on its own work order", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -134,7 +135,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
 // Review 5, 3. A finding filed once the sold work came back is not that sale's: the case handed over takes nothing more.
 // The brief says why the finding is here again and offers it for a maintenance quote or a new case, never "add to the case".
 test("a finding filed after the sold work came back is priced apart, here or in a new case", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));

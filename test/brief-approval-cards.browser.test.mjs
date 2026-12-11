@@ -1,6 +1,7 @@
 import test from 'node:test';
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -148,7 +149,7 @@ const settled = (page) => page.evaluate(() => Promise.all(document.getAnimations
 const calls = (page, kind) => page.evaluate((kind) => window.__calls.filter((c) => c[0] === kind && c[1] === 'decide').map((c) => c[2]), kind);
 
 test('a prepared message and a report are decided on the card, and each denial carries the reason written', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const { page, errors } = await page0(browser);
     await mountMaintenance(page);
@@ -193,7 +194,7 @@ test('a prepared message and a report are decided on the card, and each denial c
 });
 
 test('a follow-up text waits until it is read, and the cards read well in dark and light, wide and narrow', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -228,7 +229,7 @@ test('a follow-up text waits until it is read, and the cards read well in dark a
 });
 
 test('the slot, a client agreement, a client request and a group are decided on their cards, each refusal with its reason', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const { page, errors } = await page0(browser);
     await mountMaintenanceDecisions(page);
@@ -273,7 +274,7 @@ test('the slot, a client agreement, a client request and a group are decided on 
 });
 
 test('the slot, agreement, request and group cards read well in dark and light, wide and narrow', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -296,7 +297,7 @@ test('the slot, agreement, request and group cards read well in dark and light, 
 // Review 30, item 14: a slot is still to come by the clock, not only by the day. A slot this morning, offered when the
 // card is read at noon, has passed: the card says so in the owner's language and cannot be allowed, as main would refuse.
 test('a slot that has passed by the clock cannot be allowed, and the card says why', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -318,7 +319,7 @@ test('a slot that has passed by the clock cannot be allowed, and the card says w
 });
 
 test('a refusal is in the brief\'s history with its reason, and on the proposal prepared again for that case', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const { page, errors } = await page0(browser);
     await mountSales(page);
@@ -351,7 +352,7 @@ test('a refusal is in the brief\'s history with its reason, and on the proposal 
 });
 
 test('a decision main refuses says why on the card it was made on, in both briefs', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const { page, errors } = await page0(browser);
     await mountSales(page);
@@ -402,7 +403,7 @@ async function mountPublishedReport(page, { standing = false } = {}) {
 const standingCalls = (page) => page.evaluate(() => window.__calls.filter((c) => c[1] === 'setStanding').map((c) => c[2]));
 
 test('a standing approval of a client\'s reports is granted or declined on its card, which says what it covers', { skip: !url, timeout: 180000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     const { page, errors } = await page0(browser);

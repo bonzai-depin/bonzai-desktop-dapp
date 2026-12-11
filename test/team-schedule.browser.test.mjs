@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -50,7 +51,7 @@ async function mount(page, { theme = 'dark', locale = 'en' } = {}) {
   }, { overview, locale });
 }
 
-const launch = () => chromium.launch({ channel: 'chrome', headless: true });
+const launch = () => chromium.launch({ channel: 'chrome', headless: true }).then((browser) => guardLocalServers(browser));
 const context = (browser, width = 1440) => browser.newContext({ viewport: { width, height: 1000 }, timezoneId: 'America/Martinique', locale: 'en-US' });
 
 test('every schedule and heartbeat lane shows what runs, its next run in local time and how its last run ended', { skip: !url, timeout: 90000 }, async () => {

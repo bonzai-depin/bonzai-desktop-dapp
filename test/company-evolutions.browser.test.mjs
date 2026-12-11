@@ -1,10 +1,11 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const url=process.env.BONZAI_UI_URL;
 test('Sales records and route previews work at desktop and narrow widths',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
  const page=await browser.newPage({viewport:{width:1360,height:950}}), errors=[];
  page.setDefaultTimeout(8000);

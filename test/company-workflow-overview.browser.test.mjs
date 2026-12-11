@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 async function mount(page, mixed = false) {
   const errors = []; page.setDefaultTimeout(12000); page.on('pageerror', e => errors.push(e.message));
@@ -44,7 +45,7 @@ async function mount(page, mixed = false) {
 }
 
 test('personal workflow hub shows scoped tasks and saved results, routes reviews, and has no business brief', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }); const errors = await mount(page);
     const cards = page.locator('.team-portfolio__card'); assert.equal(await cards.count(), 2);
@@ -81,7 +82,7 @@ test('personal workflow hub shows scoped tasks and saved results, routes reviews
 });
 
 test('a mixed hub sends shared briefs only to operational teams and disables an empty recipient set', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage(); const errors = await mount(page, true);
     await page.locator('.all-room__activity > summary').click();

@@ -2,7 +2,8 @@ import { afterEach } from 'node:test';
 import { LOCAL_HOSTS } from './local-host.mjs';
 
 // The app's own servers on this machine: the media server (65000) and the local model server (3002). A browser test
-// that mounts the app or Roleplay makes the calls the app makes, and the owner may be running BonzAI while tests run:
+// that reaches a module that calls the media or model server makes the calls the app makes, and the owner may be
+// running BonzAI while tests run:
 // a call that went through would read or change the owner's models, history and running work, and the test would
 // pass or fail by what is installed here. So every call to them is answered by the test itself (page.route or
 // context.route); one no handler answers is refused, as it would be with the servers stopped, and fails the test when

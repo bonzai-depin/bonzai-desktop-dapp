@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("the sentence box shows what was understood, confirming files it, and a decision is the owner's click", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -109,7 +110,7 @@ test("the sentence box shows what was understood, confirming files it, and a dec
 // what it exists for (parts received when promised, paid for what was ordered and received), with
 // what stands in the way one click from the requests concerned, in the owner's language.
 test("a purchasing team's brief leads with its outcome, and each blocker opens on its requests", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -181,7 +182,7 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
 // correction and undoing an action each open a second step that names the act. Replacing an instruction
 // says which one it replaces and what it had prepared.
 test("removing, forgetting and undoing take a second step that names the act, a replaced instruction is named, and keeping one is a click under the owner’s name", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -276,7 +277,7 @@ test("removing, forgetting and undoing take a second step that names the act, a 
 // Before its first case a sales brief says what to bring, but a decision that already waits for the owner
 // is said first: the first-day words never hide it.
 test("a first-day brief leads with a decision that already waits", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -318,7 +319,7 @@ test("a first-day brief leads with a decision that already waits", { skip: !url,
 // A decision read without its customer is never given one by guesswork: the owner chooses whose it
 // is among the customers with an offer open, and only then says what was decided.
 test("a decision read without its customer asks for which customer before anything else", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -365,7 +366,7 @@ test("a decision read without its customer asks for which customer before anythi
 // that case, filed on the owner's click, and with no model to read the words the team never opens a
 // second case for that customer unless the owner says it is a new request.
 test("a follow-up of a customer with an open case is a day on that case, and without a model a second case waits for the owner's word", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -428,7 +429,7 @@ test("a follow-up of a customer with an open case is a day on that case, and wit
 // An order is refused before anything is filed or handed over. Where one signal alone read it (the
 // model, or the verbs), the owner may say the words state a fact; where both did, there is no way around.
 test("a refusal read on one signal offers to take the words as a statement, and one read on both offers nothing", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -480,7 +481,7 @@ test("a refusal read on one signal offers to take the words as a statement, and 
 // patterns never take its place and nothing of it is kept. A late answer never speaks for a sentence
 // the owner has since typed, and dealing with the shown sentence never empties a newer one.
 test("a failed reading is tried again and never replaced by the patterns, and a late answer never speaks for a newer sentence", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -569,7 +570,7 @@ test("a failed reading is tried again and never replaced by the patterns, and a 
 // The sales view's new case from a sentence is read by the same reader as the brief: the model is
 // asked, its reading reaches the team, and its failure is said in the same words.
 test("the sales view reads a new case's sentence with the brief's reader", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -618,7 +619,7 @@ test("the sales view reads a new case's sentence with the brief's reader", { ski
 // for an owner in Los Angeles with a team in Auckland the list said the 13th and the form the 14th. Both now read
 // the day kept, in the team's zone.
 test("a case's follow-up day reads the same in the list and in its form, far from the team's zone", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "America/Los_Angeles" });
     const page = await context.newPage(), errors = [];

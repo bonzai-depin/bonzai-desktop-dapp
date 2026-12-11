@@ -3,15 +3,16 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "maintenance cockpit, client scope, planning, dossier and approval forms work across themes and widths",
   { skip: !url, timeout: 120000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }));
     try {
       const page = await browser.newPage({
           viewport: { width: 1440, height: 1000 },

@@ -2,15 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "file readers, background intake, mail replay and review UI",
   { skip: !url, timeout: 90000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }));
     try {
       const page = await browser.newPage({
           viewport: { width: 1440, height: 1000 },
@@ -420,7 +421,7 @@ test(
   "a row the owner dismissed says so, with the reason when one was given",
   { skip: !url, timeout: 120000 },
   async () => {
-    const browser = await chromium.launch({ channel: "chrome", headless: true });
+    const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
     const shots = process.env.BONZAI_SHOTS_DIR;
     try {
       for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {
@@ -472,7 +473,7 @@ test(
   "Ignorer sets a row aside with no card, hands the focus to the next row, and Reprendre brings it back",
   { skip: !url, timeout: 120000 },
   async () => {
-    const browser = await chromium.launch({ channel: "chrome", headless: true });
+    const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
     const shots = process.env.BONZAI_SHOTS_DIR;
     try {
       for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {

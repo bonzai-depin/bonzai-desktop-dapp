@@ -1,6 +1,7 @@
 import test from 'node:test';
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -36,7 +37,7 @@ async function mount(page, theme) {
 }
 
 test('the tool catalog starts a section of its own after the agents on this device', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {

@@ -1,10 +1,11 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const url=process.env.BONZAI_UI_URL;
 test('global team monitor keeps work visible across foreground views and opens the selected team', {skip:!url,timeout:60000}, async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try {
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url+'/src/assets/tokens.css');

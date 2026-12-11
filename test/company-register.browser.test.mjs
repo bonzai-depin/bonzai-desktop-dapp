@@ -1,6 +1,7 @@
 import test from 'node:test';
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -88,7 +89,7 @@ async function mount(page, { theme = 'dark', locale = 'en', view = 'register' } 
 }
 
 test('the register shows every fact with its source and date, and a disagreement waits for the owner’s choice', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -139,7 +140,7 @@ test('the register shows every fact with its source and date, and a disagreement
 });
 
 test('two records that disagree make one question in the brief, answered there for every team', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -169,7 +170,7 @@ test('two records that disagree make one question in the brief, answered there f
 });
 
 test('the register reads well in dark and light, wide and narrow, in every language', { skip: !url, timeout: 150000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -200,7 +201,7 @@ test('the register reads well in dark and light, wide and narrow, in every langu
 // Two businesses on one device are never compared: a register is shared by the teams that bill as one business,
 // and by the teams the owner joins. Joining is undone by Separate; one business cannot be split.
 test('the owner joins another team to this register and separates it again', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -246,7 +247,7 @@ test('the owner joins another team to this register and separates it again', { s
 // A step held by the register says why in the owner's language (review 14 R8): the team's own record of the step keeps
 // the English reason its next model call reads; the owner reads the fact and the subject in their words.
 test('a step held by the register says why in the owner’s language', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 700 } });
     const errors = [];
@@ -293,7 +294,7 @@ test('a step held by the register says why in the owner’s language', { skip: !
 // site, the supplier, the purchasing policy, in its own team. A maintenance team's own contract has no page of its own:
 // it is named, not offered as a link that would open nothing.
 test('each record a value comes from opens where it lives, in its own team', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     for (const view of ['register', 'brief']) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -45,7 +46,7 @@ async function mount(page, { proposals, limit = 60, theme = 'dark', locale = 'en
 }
 
 test('a rendering purchase shows every figure it approves, and approves only those', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -114,7 +115,7 @@ test('a rendering purchase shows every figure it approves, and approves only tho
 });
 
 test('a rendering purchase reads well in dark and light, wide and narrow, in every language', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -145,7 +146,7 @@ test('a rendering purchase reads well in dark and light, wide and narrow, in eve
 // Weighing a production asks peers for their health and reads a quote on chain, in the background after a
 // shot. The studio says so while it runs, in the owner's language, and the line goes when it ends.
 test('the studio says while a provider is looked for on the network, and only then', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -43,7 +44,7 @@ const filled = (page) => page.locator("button.bz-btn--primary:visible, button.bz
 }));
 
 test("a reason typed for one week never refuses the next, and accepting books what the owner left", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -84,7 +85,7 @@ test("a reason typed for one week never refuses the next, and accepting books wh
 });
 
 test("the week card with its reason open reads well in dark and light, wide and narrow", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {

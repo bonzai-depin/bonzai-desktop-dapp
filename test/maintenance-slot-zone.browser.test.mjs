@@ -5,6 +5,7 @@
 import test from 'node:test';
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -49,7 +50,7 @@ async function open(browser, timezoneId, { theme = 'dark', width = 1440, zone = 
 
 for (const device of ['Pacific/Auckland', 'America/St_Johns'])
   test(`an owner in ${device} reads and books a visit on the contract's clock`, { skip: !url, timeout: 120000 }, async () => {
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
     try {
       const { page, errors } = await open(browser, device);
       assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), device, 'the device reads another zone');
@@ -82,7 +83,7 @@ for (const device of ['Pacific/Auckland', 'America/St_Johns'])
   });
 
 test("an owner on the contract's own clock reads the hour with no zone beside it", { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -117,7 +118,7 @@ test("a time the contract's clock skips is set to the hour kept, and the owner i
   assert.ok(gap && gap.kept.endsWith('T03:30'), 'Paris skips 02:30 one night a year');
   const at = instantAt(`${dateIn(Date.now() + 4 * DAY, PARIS)}T09:00`, PARIS);
   const said = `02:30 n’existe pas le ${clockWords(gap.asked, 'fr', { weekday: 'long', day: 'numeric', month: 'long' })} ; créneau réglé sur 03:30.`;
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     // Away from the contract, then on its own clock: the hour that does not exist is the contract's, not the device's.
     for (const device of [ZONE, PARIS, 'Pacific/Auckland']) {

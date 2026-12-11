@@ -8,6 +8,7 @@
 import test from 'node:test';
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -82,7 +83,7 @@ const sent = (page, action) => page.evaluate((name) => window.__calls.filter((c)
 
 for (const device of DEVICES)
   test(`maintenance, on a device in ${device}: a request's time, a slot, an arrival and a departure are typed on the site's clock`, { skip: !url, timeout: 180000 }, async () => {
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
     try {
       const { page, errors } = await maintenance(browser, device);
       const dialog = form(page), save = dialog.getByRole('button', { name: 'Enregistrer', exact: true });
@@ -152,7 +153,7 @@ for (const device of DEVICES)
 // hours and is due in no month, so a planned visit was chased as a late repair and missing from its month's visits.
 // Its planned day is a day where the site is: the 1st typed in Auckland for Fort-de-France is the 1st there.
 test('maintenance: a visit typed as preventive is saved as preventive, on the day planned where the site is', { skip: !url, timeout: 180000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     // The 1st of the month after next, where the site is: the day a device far ahead or behind reads as another month.
     const [year, month] = dateIn(Date.now(), ZONE).split('-').map(Number), ahead = new Date(Date.UTC(year, month + 1, 1));
@@ -206,7 +207,7 @@ test('maintenance: a visit typed as preventive is saved as preventive, on the da
 
 test("maintenance: a time the record's clock skips is set to the hour kept, and the owner is told under the field", { skip: !url, timeout: 240000 }, async () => {
   assert.ok(gap && gap.kept.endsWith('T03:30'), 'Paris skips 02:30 one night a year');
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     // Away from Paris, then on its own clock: the hour that does not exist is the record's, not the device's.
     for (const device of [ZONE, PARIS, 'Pacific/Auckland']) {
@@ -290,7 +291,7 @@ async function logistics(browser, device, options) {
 
 for (const device of DEVICES)
   test(`purchasing, on a device in ${device}: a delivery's times are typed on the clock of the site the part is for`, { skip: !url, timeout: 120000 }, async () => {
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
     try {
       const { page, errors } = await logistics(browser, device);
       await page.locator('.logistics > label select').selectOption('linked');
@@ -360,7 +361,7 @@ async function tenders(browser, device, options) {
 
 for (const device of DEVICES)
   test(`tenders, on a device in ${device}: the deadline and the deposit's time are typed on the team's clock`, { skip: !url, timeout: 120000 }, async () => {
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
     try {
       const { page, errors } = await tenders(browser, device);
       // The deadline, as the notice gave it: 09:00 on the team's clock, and what is typed is read on it.
@@ -398,7 +399,7 @@ for (const device of DEVICES)
 
 // ── Pictures: the three forms away from the record's clock, in both themes and at both widths ────────────────────
 test('the fields name their zone without widening their forms, in both themes and at both widths', { skip: !url || !shots, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {

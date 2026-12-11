@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -30,7 +31,7 @@ async function mount(page, { visible = true, theme = "default" } = {}) {
 const filled = (page) => page.locator(".bz-btn--primary:visible").allInnerTexts();
 
 test("a new maintenance team's first steps carry the one filled button, and a new work order takes it back after", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));

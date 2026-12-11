@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('outcome review requires evidence, keeps exact task identity and surfaces persistence errors', { skip: !url, timeout: 45000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -48,7 +49,7 @@ test('outcome review requires evidence, keeps exact task identity and surfaces p
 // What a provider sends back is received, not delivered: the owner sees it here and approves exactly that,
 // and an answer that failed its checks says what is wrong and can only be sent back.
 test('a received answer is shown before approval, and a failed one can only be sent back', { skip: !url, timeout: 45000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   const shots = process.env.BONZAI_SHOTS;
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -110,7 +111,7 @@ test('a received answer is shown before approval, and a failed one can only be s
 // A result a funded job paid for cannot be asked for again: the job is settled at its escrow. The owner is not
 // offered "Send back", which would promise a retry that cannot happen; the job's dispute is the way to contest it.
 test('a paid result is contested at its escrow job, never sent back', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   const shots = process.env.BONZAI_SHOTS;
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });

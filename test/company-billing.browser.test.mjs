@@ -1,6 +1,7 @@
 import test from "node:test";
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import { keepLocal } from "./helpers/local-host.mjs";
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import { servedDepsVersion } from "./helpers/served-deps.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -9,10 +10,10 @@ test(
   "billing navigation, ordinary customer and invoice forms remain readable and retain failed inputs",
   { skip: !url, timeout: 60000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }));
     try {
       const page = await browser.newPage({
           viewport: { width: 1440, height: 1000 },
@@ -324,7 +325,7 @@ test(
   { skip: !url, timeout: 90000 },
   async () => {
     const shots = process.env.BONZAI_SHOTS_DIR;
-    const browser = await chromium.launch({ channel: "chrome", headless: true });
+    const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
     try {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }),
         errors = [];

@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -44,7 +45,7 @@ async function mount(page, { theme = 'dark', locale = 'en', found = items } = {}
   }, { found, locale });
 }
 
-const launch = () => chromium.launch({ channel: 'chrome', headless: true });
+const launch = () => chromium.launch({ channel: 'chrome', headless: true }).then((browser) => guardLocalServers(browser));
 const context = (browser, width = 1440) => browser.newContext({ viewport: { width, height: 1000 }, timezoneId: 'America/Martinique', locale: 'en-US' });
 const clean = (s) => s.replace(DATA, '').replace(/\s+/g, ' ').trim();
 

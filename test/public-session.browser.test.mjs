@@ -4,11 +4,12 @@ import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { waitForFonts } from './helpers/fonts-loaded.mjs';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 const [en, fr] = ['en', 'fr'].map((locale) => roleplayPanelMessages[locale].publicSession);
 const [enResult, frResult] = ['en', 'fr'].map((locale) => roleplayPanelMessages[locale].chatResult);
 test('public session renders review, failures and opt-in controls across themes and widths', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
     const origin = new URL(url).origin, errors = [], external = [];

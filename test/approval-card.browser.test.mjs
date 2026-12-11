@@ -1,6 +1,7 @@
 import test from 'node:test';
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -61,7 +62,7 @@ async function mount(page, { theme = 'dark', locale = 'en', settle = false } = {
 const open = (page, title) => page.locator('.inbox-item').filter({ hasText: title }).first().click();
 
 test('each waiting action shows its effect, its arguments, and only the choices it allows', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
@@ -119,7 +120,7 @@ test('each waiting action shows its effect, its arguments, and only the choices 
 });
 
 test('the approval card reads well in dark and light, wide and narrow, in every language', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
@@ -224,7 +225,7 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
 // line says why Confirm is off; Cancel comes back to Deny; a decided card hands the focus to the card that follows,
 // never to the page. Deny waits for the name a decision is recorded under, as Allow does.
 test('a decision never drops the focus to the page, and Deny waits for the name like Allow', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);

@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('startup overlay preserves layout and financial evidence UI works across themes and widths', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -45,7 +46,7 @@ test('startup overlay preserves layout and financial evidence UI works across th
 });
 
 test('Paperasse teams are selectable and require dossier context before creating a live workspace', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 } });
     await page.route('**/src/stores/companyStore.js', route => route.fulfill({ contentType: 'application/javascript', body: `export default { formFromTemplate: async (...args) => { window.formed = args; return { id: 'company1' }; }, createConnectorForCompany: async () => {}, createGoalForCompany: async () => {} };` }));

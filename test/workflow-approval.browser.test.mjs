@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 async function prepare(page) {
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
@@ -9,7 +10,7 @@ async function prepare(page) {
   await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>*{box-sizing:border-box}body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div id="app"></div></body></html>');
 }
 test('a stale desktop bridge blocks new task generation before expensive work begins', { skip: !url, timeout: 30000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage(); await prepare(page);
     await page.evaluate(async (servedDeps) => {
@@ -26,7 +27,7 @@ test('a stale desktop bridge blocks new task generation before expensive work be
   } finally { await browser.close(); }
 });
 test('broker actions approve exact arguments once and cannot claim unenforced portfolio limits', { skip: !url, timeout: 30000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 900 } }); page.setDefaultTimeout(7000); page.on('pageerror', error => console.error('BROKER FIXTURE:', error.message)); await prepare(page);
     await page.evaluate(async (servedDeps) => {

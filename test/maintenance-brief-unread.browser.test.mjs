@@ -7,10 +7,11 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { servedDepsVersion } from "./helpers/served-deps.mjs";
 import { keepLocal } from "./helpers/local-host.mjs";
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
 
 test("a maintenance brief that cannot be read says so, and is read again", { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -141,7 +142,7 @@ async function pictures(page, name) {
 }
 
 test("each shape the reviewer fed the brief: the line that cannot be read says so, and the rest shows", { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -203,7 +204,7 @@ test("each shape the reviewer fed the brief: the line that cannot be read says s
 });
 
 test("a line whose drawing throws says so in its place, is drawn afresh at the next reading, and is said in every language", { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
