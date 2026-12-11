@@ -683,6 +683,85 @@ test('at the app’s smallest window the latest reply and the composer share the
   }
 });
 
+// Wallet reads answer in any order. Opening the view, choosing a companion and choosing another each start one; the
+// card shows only the latest read for the companion still chosen. An earlier read's balance or failure, for the
+// companion chosen before or for this one, never replaces it, and the card says it is reading until the latest answers.
+test('a companion’s wallet shows the latest read for the companion chosen, whatever order the reads answer in', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    const withWallet = { ...mira, agentWallet: '0x1234567890abcdef1234567890abcdef1234abcd' };
+    const noor = { ...mira, id: 'noor-vale', name: 'Noor Vale', firstName: 'Noor', familyName: 'Vale', tokenId: '8', agentWallet: '0xabcdefabcdefabcdefabcdefabcdefabcdef5678' };
+    await mountRoster(page, { companion: withWallet, saved: { roleplayCompanions: [withWallet, noor] } });
+    // The wallet provider, stood in for: each balance read waits until the test answers it.
+    const symbol = await page.evaluate(async () => {
+      const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+      const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
+      const { walletProviderService } = await import(from('/services/walletProvider\\.service\\.js'));
+      const { CONFIG, ECONOMY_NETWORK_KEY } = await import(from('/config/web3\\.config\\.js'));
+      window.reads = [];
+      walletProviderService.getAgentWalletCredentials = async () => null;
+      walletProviderService.getAgentWalletBalance = (id) => new Promise((resolve, reject) => window.reads.push({ id, resolve, reject }));
+      return CONFIG.networks[ECONOMY_NETWORK_KEY].currency.symbol;
+    });
+    const selector = page.getByRole('region', { name: en.companionSelector });
+    // Choosing a companion starts a read for it; its number in the list is returned.
+    const choose = async (name, id) => {
+      const before = await page.evaluate(() => window.reads.length);
+      await selector.getByRole('button', { name, exact: true }).first().click();
+      await page.waitForFunction(({ before, id }) => window.reads.slice(before).some((read) => read.id === id), { before, id });
+      return page.evaluate((id) => window.reads.map((read) => read.id).lastIndexOf(id), id);
+    };
+    const answer = async (index, outcome) => {
+      await page.evaluate(({ index, outcome }) => { const read = window.reads[index]; if (outcome.error) read.reject(new Error(outcome.error)); else read.resolve(outcome.value); }, { index, outcome });
+      // The view has taken the answer in: a frame after its update.
+      await page.evaluate(() => new Promise((resolve) => setTimeout(() => requestAnimationFrame(resolve), 0)));
+    };
+    const wallet = page.locator('.roleplay-wallet');
+    const reading = () => wallet.getByText(en.walletReading, { exact: true }).count();
+    const amount = (value) => `${new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(value)} ${symbol}`;
+
+    const miraFirst = await choose('Mira Sol', 'mira-sol');
+    const noorFirst = await choose('Noor Vale', 'noor-vale');
+    const miraAgain = await choose('Mira Sol', 'mira-sol');
+    const noorLatest = await choose('Noor Vale', 'noor-vale');
+    await wallet.getByRole('heading', { name: fill(en.walletOf, { name: 'Noor Vale' }) }).waitFor();
+    assert.equal(await reading(), 1, 'the latest read is out');
+
+    // Noor's earlier read fails first: the card keeps reading, and says nothing failed.
+    await answer(noorFirst, { error: 'stale: could not detect network' });
+    assert.equal(await reading(), 1, 'an earlier read does not end the reading');
+    assert.equal(await wallet.getByRole('alert').count(), 0);
+    // The latest read answers: Noor's balance.
+    await answer(noorLatest, { value: '2.5' });
+    await wallet.locator('.roleplay-wallet__balance').filter({ hasText: symbol }).waitFor();
+    assert.equal((await wallet.locator('.roleplay-wallet__balance').textContent()).trim(), amount(2.5));
+    // Mira's slow success, then her failure, come after: Noor's balance stays, with no failure.
+    await answer(miraFirst, { value: '9' });
+    await answer(miraAgain, { error: 'stale: timeout' });
+    assert.equal((await wallet.locator('.roleplay-wallet__balance').textContent()).trim(), amount(2.5));
+    assert.equal(await wallet.getByRole('alert').count(), 0);
+    assert.equal(await reading(), 0);
+    assert.equal((await wallet.locator('.roleplay-wallet__address').textContent()).trim(), '0xabcd…5678');
+
+    // Choosing Mira again: the card forgets Noor's balance at once, and shows Mira's when her read answers.
+    const miraLatest = await choose('Mira Sol', 'mira-sol');
+    assert.equal(await wallet.locator('.roleplay-wallet__balance').count(), 0, 'no balance of Noor under Mira');
+    assert.equal(await reading(), 1);
+    await answer(miraLatest, { value: '0.75' });
+    await wallet.locator('.roleplay-wallet__balance').filter({ hasText: symbol }).waitFor();
+    assert.equal((await wallet.locator('.roleplay-wallet__balance').textContent()).trim(), amount(0.75));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 // A companion's agent wallet, in French. Companion wallets are revenue-only: the card shows the address, which copies,
 // and the balance in the economy network's currency and the owner's number format; a balance that could not be read
 // says so, with what the network said in the tip. Nothing of the old spending controls, purchase settings or

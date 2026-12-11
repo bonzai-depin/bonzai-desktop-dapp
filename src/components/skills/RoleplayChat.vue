@@ -3290,21 +3290,39 @@ export default {
       return `${address.slice(0, 6)}…${address.slice(-4)}`;
     };
 
+    // The wallet card shows the chosen companion's wallet only. Choosing a companion, opening the view and Refresh each
+    // start a read; reads answer in any order, so each is numbered and tied to the companion it is for, and only the
+    // latest one for the companion still chosen is shown. The card says it is reading until that one answers.
+    let walletLoadSerial = 0;
+    let balanceReadSerial = 0;
+    let walletOwnerId = null;
+    // Another companion: what the card held was the previous one's, and a read still out for it no longer counts. It is
+    // forgotten as the choice changes, before the new companion's wallet is looked up.
+    const forgetWalletOf = (id) => {
+      if (id === walletOwnerId) return;
+      walletOwnerId = id;
+      balanceReadSerial += 1;
+      agentWalletAddress.value = null;
+      agentWalletBalance.value = null;
+      walletBalanceError.value = null;
+      isRefreshingBalance.value = false;
+    };
+    watch(() => selectedCompanion.value?.id || null, forgetWalletOf, { flush: "sync" });
+
     /**
      * Load agent wallet info for the current companion
      */
     const loadAgentWallet = async () => {
-      if (!selectedCompanion.value?.id) {
-        agentWalletAddress.value = null;
-        agentWalletBalance.value = null;
-        return;
-      }
+      const id = selectedCompanion.value?.id || null;
+      const load = ++walletLoadSerial;
+      forgetWalletOf(id);
+      if (!id) return;
+      const current = () => load === walletLoadSerial && selectedCompanion.value?.id === id;
 
       try {
         // Check if companion has a wallet stored
-        const credentials = await walletProviderService.getAgentWalletCredentials(
-          selectedCompanion.value.id,
-        );
+        const credentials = await walletProviderService.getAgentWalletCredentials(id);
+        if (!current()) return;
 
         if (credentials?.address) {
           agentWalletAddress.value = credentials.address;
@@ -3312,16 +3330,17 @@ export default {
             `[x402] Agent wallet loaded: ${truncateAddress(credentials.address)}`,
           );
           // Load balance in background
-          refreshAgentWalletBalance();
+          readWalletBalance(id);
         } else if (selectedCompanion.value.agentWallet) {
           // Wallet address stored on companion object (from minting)
           agentWalletAddress.value = selectedCompanion.value.agentWallet;
-          refreshAgentWalletBalance();
+          readWalletBalance(id);
         } else {
           agentWalletAddress.value = null;
           agentWalletBalance.value = null;
         }
       } catch (e) {
+        if (!current()) return;
         console.error("[x402] Failed to load agent wallet:", e);
         agentWalletAddress.value = null;
       }
@@ -3330,24 +3349,31 @@ export default {
     /**
      * Reads the agent wallet's balance on the economy network.
      */
-    const refreshAgentWalletBalance = async () => {
-      if (!selectedCompanion.value?.id || !agentWalletAddress.value) return;
-
+    const readWalletBalance = async (id) => {
+      const read = ++balanceReadSerial;
+      const latest = () => read === balanceReadSerial && selectedCompanion.value?.id === id;
       isRefreshingBalance.value = true;
       walletBalanceError.value = null;
       try {
         const balance = await walletProviderService.getAgentWalletBalance(
-          selectedCompanion.value.id,
+          id,
           CONFIG.agentWallet.defaultChainId,
         );
+        if (!latest()) return;
         agentWalletBalance.value = balance;
       } catch (e) {
+        if (!latest()) return;
         console.error("[Roleplay] Could not read the agent wallet's balance:", e);
         agentWalletBalance.value = null;
         walletBalanceError.value = e?.message || String(e);
       } finally {
-        isRefreshingBalance.value = false;
+        if (read === balanceReadSerial) isRefreshingBalance.value = false;
       }
+    };
+    const refreshAgentWalletBalance = async () => {
+      const id = selectedCompanion.value?.id;
+      if (!id || !agentWalletAddress.value) return;
+      await readWalletBalance(id);
     };
 
     // ═══════════════════════════════════════════════════════════════════════════
