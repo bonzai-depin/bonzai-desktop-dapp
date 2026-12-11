@@ -4,7 +4,7 @@
     <label>{{ ui('Purchase request', 'Demande d’achat') }}<select v-model="requestId" :aria-label="ui('Purchase request', 'Demande d’achat')"><option value="">{{ ui('Select a request', 'Choisir une demande') }}</option><option v-for="r in data.requests" :key="r.id" :value="r.id">{{ r.title }}</option></select></label>
     <p v-if="!data.requests.length">{{ ui('Create a purchase request or share one from GMAO first.', 'Créez une demande d’achat ou transmettez-en une depuis la GMAO.') }}</p>
     <form v-if="request" @submit.prevent="save">
-      <div class="logistics-link" v-if="request.sourceCompanyId"><span class="material-symbols-outlined" aria-hidden="true">sync_alt</span>{{ ui('Linked intervention', 'Intervention liée') }} · {{ request.context?.workOrderNumber || request.context?.title || request.workOrderId }}<span v-if="request.sourceScheduledAt"> · {{ new Date(request.sourceScheduledAt).toLocaleString(i18n.state.locale) }}</span></div>
+      <div class="logistics-link" v-if="request.sourceCompanyId"><span class="material-symbols-outlined" aria-hidden="true">sync_alt</span>{{ ui('Linked intervention', 'Intervention liée') }} · {{ request.context?.workOrderNumber || request.context?.title || request.workOrderId }}<span v-if="request.sourceScheduledAt"> · {{ slotWords(request.sourceScheduledAt, i18n.state.locale, zone) }}</span></div>
       <ol class="logistics-progress"><li v-for="(stage, index) in stages" :key="stage" :class="{ current: form.stage === stage }"><span class="bz-metric">{{ index + 1 }}</span>{{ stageName(stage) }}</li></ol>
       <div class="logistics-metrics">
         <div><span>{{ ui('Expected job cost', 'Coût prévisionnel') }}</span><strong class="bz-metric">{{ money(assessment.expectedCostCents) }}</strong></div>
@@ -19,8 +19,8 @@
         <label>{{ ui('Delivery location', 'Lieu de livraison') }}<input v-model="form.deliveryAddress" required /></label>
         <label>{{ ui('Carrier', 'Transporteur') }}<input v-model="form.carrier" /></label>
         <label>{{ ui('Tracking reference', 'Référence de suivi') }}<input v-model="form.trackingReference" /></label>
-        <label>{{ ui('Required on site', 'Nécessaire sur site le') }}<input type="datetime-local" v-model="form.requiredDate" /></label>
-        <label>{{ ui('Expected delivery', 'Livraison prévue') }}<input type="datetime-local" v-model="form.expectedDate" /></label>
+        <label><ZoneClockInput v-model="form.requiredDate" :label="ui('Required on site', 'Nécessaire sur site le')" :time-zone="zone" /></label>
+        <label><ZoneClockInput v-model="form.expectedDate" :label="ui('Expected delivery', 'Livraison prévue')" :time-zone="zone" /></label>
         <label>{{ ui('Delivery terms / Incoterm and named place', 'Conditions de livraison / Incoterm et lieu nommé') }}<input v-model="form.deliveryTerms" /></label>
         <label>{{ ui('Shipment evidence reference', 'Référence de la preuve d’expédition / livraison') }}<input v-model="form.evidenceReference" :required="form.stage !== 'planning'" /></label>
       </div>
@@ -31,7 +31,7 @@
         <label>{{ ui('Certainty', 'Fiabilité') }}<select v-model="cost.status" :aria-label="ui('Certainty', 'Fiabilité')"><option value="missing">{{ ui('Missing', 'À renseigner') }}</option><option value="estimated">{{ ui('Estimated', 'Estimé') }}</option><option value="confirmed">{{ ui('Confirmed', 'Confirmé') }}</option></select></label>
         <label>EUR<input type="number" min="0" step="0.01" v-model="cost.amount" :disabled="cost.status === 'missing'" :required="cost.status !== 'missing'" /></label>
         <label>{{ ui('Source / inclusion reference', 'Source / référence d’inclusion') }}<input v-model="cost.evidence" :required="cost.status === 'confirmed'" /></label>
-        <label>{{ ui('Valid until', 'Valable jusqu’au') }}<input type="datetime-local" v-model="cost.expiry" /></label>
+        <label><ZoneClockInput v-model="cost.expiry" :label="ui('Valid until', 'Valable jusqu’au')" :time-zone="zone" /></label>
       </div>
       <h3>{{ ui('Job margin', 'Marge de l’intervention') }}</h3>
       <div class="logistics-grid">
@@ -56,6 +56,8 @@ import {operationText} from '../../i18n/operations.js';
 import { i18n } from '../../i18n/index.js';
 import { purchasing } from '../../services/company/purchasing.js';
 import { LOGISTICS_COSTS, LOGISTICS_STAGES, assessLogistics } from '../../shared/purchasingLogistics.js';
+import ZoneClockInput from './ZoneClockInput.vue';
+import { clockAt, slotWords, slotZone, typedInstant } from '../../shared/proposalDay.js';
 const props = defineProps({ companyId: String, data: Object });
 const emit = defineEmits(['saved']);
 const ui = (en, fr) => i18n.state.locale === 'fr' ? fr : operationText(en,i18n.state.locale);
@@ -65,14 +67,17 @@ const quote = computed(() => props.data.quotes.find(q => q.id === request.value?
 const stages = LOGISTICS_STAGES;
 const stageName = s => ({ planning:ui('Planning','Préparation'),booked:ui('Booked','Réservé'),dispatched:ui('Dispatched','Expédié'),delayed:ui('Delayed','En retard'),delivered:ui('Delivered','Livré') })[s];
 const costName = s => ({freight:ui('Freight','Transport'),insurance:ui('Insurance','Assurance'),handling:ui('Handling','Manutention'),customs:ui('Clearance','Dédouanement'),duties:ui('Non-recoverable duties/taxes','Droits / taxes non récupérables'),storage:ui('Storage','Stockage'),lastMile:ui('Final delivery','Livraison finale')})[s];
-const dateInput = n => n ? new Date(n - new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16) : '';
+// Review 48. The clock this request's times are typed on: its linked intervention's (the contract's zone, since
+// "required on site" is a time at that site), else the team's own, as main sends each. Never the device's.
+const zone = computed(() => slotZone(request.value?.timeZone || props.data.timeZone));
+const dateInput = n => n ? clockAt(n, zone.value) : '';
 const toCents = n => Math.round(Number(n || 0)*100);
 const payload = computed(() => ({ ...form.value, requestId: requestId.value,
   salePriceCents: form.value.sale === '' || form.value.sale == null ? null : toCents(form.value.sale),
   otherJobCostsCents: toCents(form.value.other), contingencyCents: toCents(form.value.contingency), targetMarginPct:Number(form.value.targetMarginPct),
-  requiredAt: form.value.requiredDate ? new Date(form.value.requiredDate).getTime() : null,
-  expectedAt: form.value.expectedDate ? new Date(form.value.expectedDate).getTime() : null,
-  costs: form.value.costs.map(c => ({...c, amountCents:toCents(c.amount), validUntil:c.expiry ? new Date(c.expiry).getTime() : null})) }));
+  requiredAt: typedInstant(form.value.requiredDate, zone.value),
+  expectedAt: typedInstant(form.value.expectedDate, zone.value),
+  costs: form.value.costs.map(c => ({...c, amountCents:toCents(c.amount), validUntil:typedInstant(c.expiry, zone.value)})) }));
 const assessment = computed(() => {
   const scheduled = request.value?.sourceScheduledAt;
   const required = payload.value.requiredAt;

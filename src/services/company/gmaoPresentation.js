@@ -1,3 +1,5 @@
+import { slotZone, typedInstant } from "../../shared/proposalDay.js";
+
 export const statusLabels = {
   reported: "À réceptionner",
   triaged: "À planifier",
@@ -114,7 +116,7 @@ export const dayKey = (value) => {
 
 // The shared editor also contains purchasing and completion fields. Only intake
 // fields belong to a new work order; lifecycle state is owned by the repository.
-export function workOrderIntakePayload(form) {
+export function workOrderIntakePayload(form, timeZone) {
   return {
     title: form.title,
     siteId: form.siteId,
@@ -123,7 +125,9 @@ export function workOrderIntakePayload(form) {
     priority: form.priority,
     description: form.description,
     requestKey: form.requestKey,
-    receivedAt: new Date(form.receivedAt).getTime(),
+    // The time the call was received is read on the record's clock (its contract's zone, else its company's), which
+    // the view passes: typed in Auckland for a site in Fort-de-France, 09:00 is 09:00 there (review 48).
+    receivedAt: typedInstant(form.receivedAt, slotZone(timeZone)),
     // Preventive or corrective, with the planned day: required for preventive work.
     type: form.type === "preventive" ? "preventive" : "corrective",
     preventiveDueAt: form.plannedOn ? new Date(`${form.plannedOn}T12:00:00`).getTime() : undefined,

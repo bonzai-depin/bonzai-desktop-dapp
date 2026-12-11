@@ -104,6 +104,16 @@ assert.equal(response.stage, "deposited");
 assert.equal(response.deposit.depositedAt, printed, "recorded twenty hours later, the deposit keeps the receipt's time");
 assert.deepEqual(response.deposit.documents.map((d) => d.sha256), response.approval.manifest.documents.map((d) => d.sha256), "the deposit keeps the files of the approved manifest");
 assert.deepEqual(Object.keys(tendersRepo.snapshot("bids").counts).sort(), ["notices", "responses"]);
+{
+  // Review 48. The clock the deadline and the deposit time are typed on is the team's own, sent with the snapshot:
+  // UTC for a team that keeps none, never the device's.
+  assert.equal(tendersRepo.snapshot("bids").timeZone, "UTC");
+  const kept = companies.getById("bids");
+  companies.save({ ...kept, experience: { ...kept.experience, timezone: "America/Martinique" } });
+  assert.equal(tendersRepo.snapshot("bids").timeZone, "America/Martinique");
+  assert.equal(tendersRepo.snapshot("other").timeZone, "UTC", "another team's zone is its own");
+  companies.save(kept);
+}
 assert.ok(actions().includes("tenders.recordDeposit"));
 assert.throws(() => workspace.saveResponse("bids", { ...response, lots: "Lot 3" }), /locked/);
 assert.equal(audit.verify("bids").ok, true, "external actions sit in the tamper-evident trail");

@@ -3,7 +3,8 @@ import "./company-design.css";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { TENDER_PIECES, TENDER_STAGES, deadlinePassed } from "../../services/company/tendersDomain.js";
-import { instantOf, localInput } from "../../shared/calendarDay.js";
+import { clockAt, slotZone, typedInstant } from "../../shared/proposalDay.js";
+import ZoneClockInput from "./ZoneClockInput.vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 
 const props = defineProps({ companyId: { type: String, required: true } });
@@ -17,8 +18,11 @@ const attach = ref({ pieceType: "technical", validUntil: "" });
 const reviewer = ref(""), approver = ref(""), approved = ref(false), exported = ref(null);
 const deposit = ref({ reference: "", recordedBy: "", receiptDocumentId: "", depositedLocal: "", confirmed: false });
 // A date and time typed here is local; it is stored as its instant and shown back local.
-const instant = (local) => { const t = instantOf(local); return t == null ? null : new Date(t).toISOString(); };
-const depositedAfterNow = computed(() => { const t = instantOf(deposit.value.depositedLocal); return t != null && t > Date.now() + 60000; });
+// Review 48. The clock the deadline and the deposit time are typed on: the team's own, as main sends it, never the
+// device's: a deposit recorded from Auckland for a team in Fort-de-France is timed there.
+const zone = computed(() => slotZone(state.value.timeZone));
+const instant = (local) => { const t = typedInstant(local, zone.value); return t == null ? null : new Date(t).toISOString(); };
+const depositedAfterNow = computed(() => { const t = typedInstant(deposit.value.depositedLocal, zone.value); return t != null && t > Date.now() + 60000; });
 let unsubscribe;
 
 const api = () => {
@@ -97,7 +101,7 @@ const start = (notice) =>
   });
 
 async function select(response) {
-  draft.value = { ...plain(response), deadlineLocal: response.deadline ? localInput(Date.parse(response.deadline)) : "" };
+  draft.value = { ...plain(response), deadlineLocal: response.deadline ? clockAt(Date.parse(response.deadline), zone.value) : "" };
   approver.value = "";
   approved.value = false;
   exported.value = null;
@@ -242,7 +246,7 @@ const markReviewed = (doc) =>
           <label>{{ $t('publicTenders.buyer') }}<input v-model="draft.buyer" maxlength="300" /></label>
           <label>{{ $t('publicTenders.reference') }}<input v-model="draft.consultationReference" maxlength="120" /></label>
           <label>{{ $t('publicTenders.lots') }}<input v-model="draft.lots" maxlength="500" /></label>
-          <label>{{ $t('publicTenders.deadline') }}<input v-model="draft.deadlineLocal" type="datetime-local" /></label>
+          <label><ZoneClockInput v-model="draft.deadlineLocal" :label="$t('publicTenders.deadline')" :time-zone="zone" /></label>
           <label class="tenders__wide">{{ $t('publicTenders.platform') }}<input v-model="draft.platformUrl" type="url" placeholder="https://" maxlength="500" /><small>{{ $t('publicTenders.platformHint') }}</small></label>
           <div class="tenders__wide">
             <span class="tenders__label">{{ $t('publicTenders.requiredPieces') }}</span>
@@ -320,7 +324,7 @@ const markReviewed = (doc) =>
             </select>
           </div>
           <label>{{ $t('publicTenders.receiptReference') }}<input v-model="deposit.reference" maxlength="120" /></label>
-          <label v-tip="$t('publicTenders.depositedAtTip')">{{ $t('publicTenders.depositedAt') }}<input v-model="deposit.depositedLocal" type="datetime-local" required :aria-invalid="depositedAfterNow" /></label>
+          <label v-tip="$t('publicTenders.depositedAtTip')"><ZoneClockInput v-model="deposit.depositedLocal" :label="$t('publicTenders.depositedAt')" :time-zone="zone" required :aria-invalid="depositedAfterNow" /></label>
           <p v-if="depositedAfterNow" class="tenders__late" role="alert">{{ $t('publicTenders.depositedAfterNow') }}</p>
           <label>{{ $t('publicTenders.depositedBy') }}<input v-model="deposit.recordedBy" maxlength="120" /></label>
           <label class="tenders__check"><input v-model="deposit.confirmed" type="checkbox" />{{ $t('publicTenders.depositConfirm') }}</label>

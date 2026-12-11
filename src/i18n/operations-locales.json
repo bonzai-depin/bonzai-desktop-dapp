@@ -2732,7 +2732,8 @@
     "workspace_e270a0309": "Ajustes de operaciones",
     "harness_bb6b517b15": "Espacio del equipo",
     "team_workspace_0": "Vistas del equipo",
-    "cmms_slot_skipped_0": "{time} no existe el {day}; franja fijada a las {kept}."
+    "cmms_slot_skipped_0": "{time} no existe el {day}; franja fijada a las {kept}.",
+    "cmms_time_skipped_0": "{time} no existe el {day}; hora fijada a las {kept}."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5467,7 +5468,8 @@
     "workspace_e270a0309": "業務設定",
     "harness_bb6b517b15": "チームのワークスペース",
     "team_workspace_0": "チームのビュー",
-    "cmms_slot_skipped_0": "{day}に {time} という時刻はありません。枠は {kept} に設定されました。"
+    "cmms_slot_skipped_0": "{day}に {time} という時刻はありません。枠は {kept} に設定されました。",
+    "cmms_time_skipped_0": "{day}に {time} という時刻はありません。時刻は {kept} に設定されました。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8202,7 +8204,8 @@
     "workspace_e270a0309": "운영 설정",
     "harness_bb6b517b15": "팀 작업 공간",
     "team_workspace_0": "팀 보기",
-    "cmms_slot_skipped_0": "{day}에는 {time} 시각이 없습니다. 설정된 시각: {kept}."
+    "cmms_slot_skipped_0": "{day}에는 {time} 시각이 없습니다. 설정된 시각: {kept}.",
+    "cmms_time_skipped_0": "{day}에는 {time} 시각이 없습니다. 설정된 시각: {kept}."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10937,7 +10940,8 @@
     "workspace_e270a0309": "Настройки работы",
     "harness_bb6b517b15": "Рабочее пространство команды",
     "team_workspace_0": "Разделы команды",
-    "cmms_slot_skipped_0": "{day}: времени {time} не существует, визит назначен на {kept}."
+    "cmms_slot_skipped_0": "{day}: времени {time} не существует, визит назначен на {kept}.",
+    "cmms_time_skipped_0": "{day}: времени {time} не существует, время установлено на {kept}."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13672,6 +13676,7 @@
     "workspace_e270a0309": "运营设置",
     "harness_bb6b517b15": "团队工作区",
     "team_workspace_0": "团队视图",
-    "cmms_slot_skipped_0": "{day}没有 {time} 这个时间，时段已设为 {kept}。"
+    "cmms_slot_skipped_0": "{day}没有 {time} 这个时间，时段已设为 {kept}。",
+    "cmms_time_skipped_0": "{day}没有 {time} 这个时间，时间已设为 {kept}。"
   }
 }

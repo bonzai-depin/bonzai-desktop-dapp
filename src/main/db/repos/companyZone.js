@@ -29,3 +29,14 @@ export function workOrderZone(companyId, workOrderId) {
     WHERE w.id = ? AND w.company_id = ?`).get(workOrderId, companyId);
   return zoneOf(row?.zone, charterZone(companyId));
 }
+
+/**
+ * Review 48. The same rule for every record of a team at once, as a snapshot needs it: one read of the team's
+ * contracts, not one a record. `of(contractId)` is the zone of a record held under that contract, the company's when
+ * it names none or one that keeps no zone. The views' date-time fields read the clock sent here, never the device's.
+ */
+export function recordZones(companyId) {
+  const company = charterZone(companyId);
+  const zones = new Map(db().prepare("SELECT id, timezone AS zone FROM gmao_contracts WHERE company_id = ?").all(companyId).map((c) => [c.id, c.zone]));
+  return { company: zoneOf(company), of: (contractId) => zoneOf(zones.get(contractId), company) };
+}

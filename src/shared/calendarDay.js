@@ -49,16 +49,3 @@ export function addMonths(day, n) {
 }
 /** Whole calendar days from `a` to `b` (negative when `b` is before `a`). */
 export const daysBetween = (a, b) => Math.round((dayNoon(b) - dayNoon(a)) / DAY);
-/** A typed local date and time ("2026-12-10T11:00", as a datetime-local field gives it) as its instant; null when it is none. */
-export function instantOf(local) {
-  const m = String(local ?? "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
-  if (!m) return null;
-  const t = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])).getTime();
-  return Number.isFinite(t) ? t : null;
-}
-/** An instant as the value of a datetime-local field, in the device's zone. */
-export function localInput(ms) {
-  if (!Number.isFinite(Number(ms)) || Number(ms) <= 0) return "";
-  const d = new Date(Number(ms));
-  return `${localDay(d.getTime())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}

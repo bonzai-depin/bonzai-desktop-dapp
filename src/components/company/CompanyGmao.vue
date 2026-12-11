@@ -1165,7 +1165,7 @@
           ><p class="full ops-subtitle">{{ ui("Facultatif. Sert à estimer les trajets de la semaine proposée, sur cet ordinateur : rien n’est envoyé. Sans position, le code postal donne une estimation plus grossière.") }}</p
         ></template>
         <template v-if="editor.type === 'workOrder'"
-          ><label class="full">{{ ui('Call / request received at') }}<input v-model="form.receivedAt" type="datetime-local" required /></label><label class="full"
+          ><label class="full"><ZoneClockInput v-model="form.receivedAt" :label="ui('Call / request received at')" :time-zone="formZone" required /></label><label class="full"
             >{{ ui("Objet de l’intervention") }}<input
               v-model.trim="form.title"
               required
@@ -1222,10 +1222,7 @@
         >
         <template v-if="editor.type === 'schedule'"
           ><label
-            >{{ ui("Début du créneau") }}<input
-              v-model="form.scheduledAt"
-              type="datetime-local"
-              required /></label
+            ><ZoneClockInput v-model="form.scheduledAt" :label="ui('Début du créneau')" :time-zone="formZone" visit required /></label
           ><label
             >{{ ui("Durée (minutes)") }}<input
               v-model.number="form.durationMinutes"
@@ -1255,7 +1252,7 @@
             >{{ ui("Technicien") }}<input
               v-model.trim="form.technicianName"
               required /></label
-          ><label>{{ ui('Heure d’arrivée') }}<input v-model="form.startedAt" type="datetime-local" required /></label><label>{{ ui('Heure de départ') }}<input v-model="form.endedAt" type="datetime-local" required /></label><label
+          ><label><ZoneClockInput v-model="form.startedAt" :label="ui('Heure d’arrivée')" :time-zone="formZone" required /></label><label><ZoneClockInput v-model="form.endedAt" :label="ui('Heure de départ')" :time-zone="formZone" required /></label><label
             >{{ ui("Diagnostic") }}<input v-model.trim="form.diagnosis" required /></label
           ><label class="full"
             >{{ ui("Travaux effectivement réalisés") }}<textarea
@@ -1936,6 +1933,8 @@ import CompanyWorkflowProgress from "./CompanyWorkflowProgress.vue";
 import CompanyPdfSignature from "./CompanyPdfSignature.vue";
 import { interventionProgress, GAS_CONTRACT_TERMS, calculateGasContractQuote, gasProfileApplies } from "../../services/company/gmaoProcess.js";
 import GmaoDialog from "./GmaoDialog.vue";
+import ZoneClockInput from "./ZoneClockInput.vue";
+import { clockAt, slotZone, typedInstant } from "../../shared/proposalDay.js";
 import {
   workOrderIntakePayload,
   statusLabel as rawStatusLabel,
@@ -2078,6 +2077,20 @@ const clientFor = (w) =>
     (c) => c.id === data.value.sites.find((s) => s.id === w?.siteId)?.clientId,
   );
 const woFor = (r) => data.value.workOrders.find((w) => w.id === r?.workOrderId);
+// Review 48. The clock the open form's times are typed on: its work order's (the contract's zone, else the company's,
+// as main sends it with each record), and for a work order being created its site's. Never the device's: 09:00
+// typed in Auckland for a site in Fort-de-France is 09:00 there.
+const formZone = computed(() => {
+  const e = editor.value;
+  const record = e?.type === "workOrder" ? data.value.sites.find((s) => s.id === form.siteId) : woFor(e);
+  return slotZone(record?.timeZone || data.value.timeZone);
+});
+// A new work order opens with "now" on its clock. Its site is often chosen after, and the site's contract can keep
+// another zone than the company's: "now" is then written again on that clock, unless the owner typed another time.
+let receivedNow = null;
+watch(formZone, (zone, was) => {
+  if (editor.value?.type === "workOrder" && receivedNow && form.receivedAt === clockAt(receivedNow, was)) form.receivedAt = clockAt(receivedNow, zone);
+});
 const supplierName = (id) =>
   data.value.suppliers.find((s) => s.id === id)?.name;
 // A report draft is working text, never evidence: it is listed apart and kept out of every proof picker.
@@ -2343,10 +2356,6 @@ const time = (v) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-const localInput = (v) =>
-  v
-    ? `${dayKey(v)}T${new Date(v).getHours().toString().padStart(2, "0")}:${new Date(v).getMinutes().toString().padStart(2, "0")}`
-    : "";
 const documentTypes = {
   get work_order() { return ui("Ordre d’intervention"); },
   get supplier_proforma() { return ui("Proforma fournisseur"); },
@@ -2511,10 +2520,11 @@ function edit(type, row = {}) {
   });
   if (type === "workOrder") {
     form.requestKey = crypto.randomUUID();
-    form.receivedAt = localInput(Date.now());
+    receivedNow = Date.now();
+    form.receivedAt = clockAt(receivedNow, formZone.value);
     delete form.id;
   }
-  if (type === "schedule") form.scheduledAt = localInput(row.scheduledAt);
+  if (type === "schedule") form.scheduledAt = row.scheduledAt ? clockAt(row.scheduledAt, formZone.value) : "";
   if (type === "site") {
     const at = row.metadata?.location || {};
     form.postcode = at.postcode || "";
@@ -2541,8 +2551,8 @@ function edit(type, row = {}) {
   if (type === "field") {
     delete form.id;
     form.technicianName = wo?.assigneeHuman || "";
-    form.startedAt = localInput(wo?.interventionStartedAt);
-    form.endedAt = localInput(Date.now());
+    form.startedAt = wo?.interventionStartedAt ? clockAt(wo.interventionStartedAt, formZone.value) : "";
+    form.endedAt = clockAt(Date.now(), formZone.value);
     form.measurements = "";
     form.partsUsed = "";
   }
@@ -2689,7 +2699,8 @@ const submitLabel = computed(() => {
 async function submitEditor() {
   if (!editor.value || busy.value) return;
   const e = { ...editor.value },
-    f = JSON.parse(JSON.stringify(form));
+    f = JSON.parse(JSON.stringify(form)),
+    zone = formZone.value;
   delete f.type;
   const result = await act(
     async () => {
@@ -2715,11 +2726,11 @@ async function submitEditor() {
             endsAt: f.endsAt ? new Date(f.endsAt).getTime() : null,
           });
         case "workOrder":
-          return store.createGmaoWorkOrder(workOrderIntakePayload(f));
+          return store.createGmaoWorkOrder(workOrderIntakePayload(f, zone));
         case "schedule": {
           const w = woFor(e);
           const payload = {
-            scheduledAt: new Date(f.scheduledAt).getTime(),
+            scheduledAt: typedInstant(f.scheduledAt, zone),
             durationMinutes: Number(f.durationMinutes),
             assigneeHuman: f.assigneeHuman,
             note: f.note,
@@ -2734,8 +2745,8 @@ async function submitEditor() {
             ...f,
             resolved: f.outcome === "resolved", waiting: f.outcome === "waiting",
             blocker: f.outcome === 'waiting' ? f.blocker : undefined,
-            startedAt: new Date(f.startedAt).getTime(),
-            endedAt: new Date(f.endedAt).getTime(),
+            startedAt: typedInstant(f.startedAt, zone),
+            endedAt: typedInstant(f.endedAt, zone),
             measurements: String(f.measurements || "")
               .split("\n")
               .filter(Boolean),

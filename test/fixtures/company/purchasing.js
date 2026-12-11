@@ -792,6 +792,25 @@ gmao.updateWorkOrder('maintenance',wo.id,{scheduledAt:Date.now()-20000});
 const live=p.snapshot('buyer');
 assert.equal(live.requests.find(r=>r.id===linkedRequest.id).sourceScheduledAt,gmao.getWorkOrder('maintenance',wo.id).scheduledAt);
 assert.ok(live.logistics.find(l=>l.id===delayed.id).assessment.warnings.includes('delivery_late'));
+{
+  // Review 48. The clock a request's times are typed on, sent with the snapshot: the linked intervention's (its
+  // contract's zone, since "required on site" is a time at that site), and the team's own for a request with no
+  // intervention. A request that only claims another team's work order, with no thread that gave it, reads the
+  // team's own: a link this team was not given opens nothing of the other team, its zone included.
+  const { db } = get();
+  const zoneOf = (teamId, zone) => { const c = JSON.parse(db.prepare("SELECT charter FROM companies WHERE id=?").get(teamId).charter); db.prepare("UPDATE companies SET charter=? WHERE id=?").run(JSON.stringify({ ...c, experience: { ...c.experience, timezone: zone } }), teamId); };
+  zoneOf('buyer', 'Pacific/Auckland'); zoneOf('maintenance', 'Europe/Paris');
+  db.prepare("UPDATE gmao_contracts SET timezone='America/Martinique' WHERE company_id='maintenance'").run();
+  const zoned = p.snapshot('buyer'), clock = (requestId) => p.snapshot('buyer').requests.find(r => r.id === requestId).timeZone;
+  assert.equal(zoned.timeZone, 'Pacific/Auckland', "the team's own clock");
+  assert.equal(clock(linkedRequest.id), 'America/Martinique', "the linked intervention's clock");
+  assert.equal(clock(guarded.id), 'Pacific/Auckland', "no intervention: the team's own");
+  const claim = (requestId, fields) => db.prepare("UPDATE purchasing_records SET data=json_patch(data,?) WHERE id=?").run(JSON.stringify(fields), requestId);
+  claim(guarded.id, { sourceCompanyId: 'maintenance', workOrderId: wo.id, sourceProcurementId: routed.id, conversationId: 'no-such-thread' });
+  assert.equal(clock(guarded.id), 'Pacific/Auckland', "a claimed link reads nothing of the other team");
+  assert.equal(p.snapshot('buyer').requests.find(r => r.id === guarded.id).sourceScheduledAt, null);
+  claim(guarded.id, { sourceCompanyId: null, workOrderId: null, sourceProcurementId: null, conversationId: null });
+}
 console.log('Logistics risk, GMAO handoff and approval invalidation passed.');
 
 }

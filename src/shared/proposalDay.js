@@ -141,6 +141,19 @@ export function clockWords(clock, locale, options = { hour: "2-digit", minute: "
 export const slotZone = (timeZone) => validZone(timeZone) || deviceZone() || "UTC";
 /** A zone as it is said beside a time, or "" when the device reads the same zone and the time needs no name. */
 export const zoneNote = (timeZone) => { const zone = slotZone(timeZone); return zone === deviceZone() ? "" : zone.replace(/_/g, " "); };
+/** A zone as it is written after a field's label, " (America/Martinique)", or "" when the device reads the same. */
+export const zoneSuffix = (timeZone) => (zoneNote(timeZone) ? ` (${zoneNote(timeZone)})` : "");
+/**
+ * Review 48. What a date-time field holds ("YYYY-MM-DDTHH:MM") as the instant to keep, read on its record's clock
+ * (its contract's zone, else its company's, as main sends it), never the device's: a time typed in Auckland for a
+ * site in Fort-de-France is the site's. null for none. A time written with its own offset (an ISO string, as a record
+ * or another program gives it) is that instant.
+ */
+export function typedInstant(clock, timeZone = "UTC") {
+  const text = typeof clock === "string" ? clock.trim() : "";
+  const ms = /T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? Date.parse(text) : instantAt(text, timeZone);
+  return Number.isFinite(ms) ? ms : null;
+}
 /**
  * An instant in words on its zone's clock, named with the zone when the device reads another. null for what is no
  * instant (nothing, text, a number no calendar holds): the screen says the date is unknown, where wording it threw

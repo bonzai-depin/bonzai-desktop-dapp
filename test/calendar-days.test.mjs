@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dayOf, localDay, addDays, addMonths, daysBetween, instantOf, localInput, isDay } from "../src/shared/calendarDay.js";
+import { dayOf, localDay, addDays, addMonths, daysBetween, isDay } from "../src/shared/calendarDay.js";
 import { purchasingStanding, grantsStanding } from "../src/shared/tradeOutcomes.js";
 
 // A day a person typed is a calendar day. The customers are in the overseas departments: a request
@@ -51,21 +51,15 @@ test("a grant's filing day is missed the day after, never during it", () => {
   assert.deepEqual(codes(new Date(2026, 11, 7, 0, 6).getTime()), ["grants_due_passed"]);
 });
 
-test("a deadline typed in local time comes back as typed, however often it is saved", () => {
-  let stored = new Date(instantOf("2026-12-10T11:00")).toISOString();
-  for (let i = 0; i < 3; i++) stored = new Date(instantOf(localInput(Date.parse(stored)))).toISOString();
-  assert.equal(localInput(Date.parse(stored)), "2026-12-10T11:00");
-  assert.equal(Date.parse(stored), new Date(2026, 11, 10, 11).getTime());
-  assert.deepEqual([instantOf(""), instantOf("tomorrow"), localInput(null)], [null, null, ""]);
-});
-
 test("the same day tests hold in Martinique and at the date line", { skip: !!process.env.BONZAI_ZONE_CHILD }, () => {
   // A run started from inside the test runner inherits its context and reports nothing, pass or fail: these runs
-  // passed without running. The child gets no context, and must say it ran the four tests above.
+  // passed without running. The child gets no context, and must say it ran the three tests above. (A typed date and
+  // time is no longer read on the device's clock: slot-clock.test.mjs holds that it comes back as typed, on its
+  // record's clock.)
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   for (const TZ of ZONES) {
     const run = spawnSync(process.execPath, ["--test", fileURLToPath(import.meta.url)], { env: { ...env, TZ, BONZAI_ZONE_CHILD: "1" }, encoding: "utf8" });
     assert.equal(run.status, 0, `${TZ}\n${run.stdout}\n${run.stderr}`);
-    assert.match(run.stdout, /pass 4\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
+    assert.match(run.stdout, /pass 3\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
   }
 });

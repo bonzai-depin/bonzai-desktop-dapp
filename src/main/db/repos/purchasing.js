@@ -6,6 +6,7 @@ import * as companyRegister from "./companyRegister.js";
 import * as issues from "./issues.js";
 import * as gmao from "./gmao.js";
 import * as teamCommunication from "./teamCommunication.js";
+import { companyZone, workOrderZone } from "./companyZone.js";
 import { dayOf, isDay, localDay, dayNoon } from "../../../shared/calendarDay.js";
 import { promisedFor, INVOICE_TOLERANCE_CENTS } from "../../../shared/tradeOutcomes.js";
 import { LOGISTICS_COSTS, LOGISTICS_STAGES, assessLogistics, logisticsWarningLabel } from "../../../shared/purchasingLogistics.js";
@@ -809,14 +810,14 @@ function sourceUpdate(id, r, status, extra = {}) {
     ...extra,
   });
 }
-function linkedSchedule(id, request) {
+function linkedOrder(id, request) {
   if (!request?.sourceCompanyId) return null;
-  const row = db().prepare(`SELECT w.scheduled_at FROM team_threads t JOIN gmao_work_orders w
+  return db().prepare(`SELECT w.scheduled_at FROM team_threads t JOIN gmao_work_orders w
     ON w.company_id=t.source_company_id AND w.id=?
     WHERE t.id=? AND t.target_company_id=? AND t.source_company_id=? AND json_extract(t.context,'$.procurementId')=?`)
-    .get(request.workOrderId, request.conversationId, id, request.sourceCompanyId, request.sourceProcurementId);
-  return row?.scheduled_at || null;
+    .get(request.workOrderId, request.conversationId, id, request.sourceCompanyId, request.sourceProcurementId) || null;
 }
+const linkedSchedule = (id, request) => linkedOrder(id, request)?.scheduled_at || null;
 function logisticsAssessment(id, request, plan, quote, at = now()) {
   const scheduledAt = linkedSchedule(id, request);
   const requiredAt = scheduledAt && plan.requiredAt ? Math.min(scheduledAt, plan.requiredAt) : scheduledAt || plan.requiredAt;
@@ -1671,7 +1672,14 @@ export function snapshot(id) {
         evidence: "evidence",
       }[k]
     ] = values[k];
-  result.requests = result.requests.map(request => ({ ...request, sourceScheduledAt: linkedSchedule(id, request) }));
+  // Review 48. The clock each request's times are typed on, sent with it: the linked intervention's (its contract's
+  // zone, as main reads it) when the link is one this team was given, since "required on site" is a time at that
+  // site; else this team's own, which the snapshot carries too.
+  result.timeZone = companyZone(id);
+  result.requests = result.requests.map(request => {
+    const order = linkedOrder(id, request);
+    return { ...request, sourceScheduledAt: order?.scheduled_at || null, timeZone: order ? workOrderZone(request.sourceCompanyId, request.workOrderId) : result.timeZone };
+  });
   result.logistics = result.logistics.map(plan => { const request = result.requests.find(r => r.id === plan.requestId); return { ...plan, assessment: logisticsAssessment(id, request, plan, result.quotes.find(q => q.id === request?.selectedQuoteId)) }; });
   result.items = result.items.map((i) => ({ ...i, ...stock(id, i.id), locations: [...new Set(all(id, "movement").filter(m => m.itemId === i.id).flatMap(m => [m.locationId || "depot", m.destinationId].filter(Boolean)))].map(locationId => ({ locationId, ...stock(id, i.id, locationId) })) }));
   result.events = db()

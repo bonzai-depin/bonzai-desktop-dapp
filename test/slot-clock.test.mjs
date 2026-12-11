@@ -3,7 +3,8 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runFixture } from './helpers/company-fixture.mjs';
-import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, slotZone, skippedClock, clockWords } from '../src/shared/proposalDay.js';
+import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, slotZone, skippedClock, clockWords, typedInstant, zoneSuffix } from '../src/shared/proposalDay.js';
+import { workOrderIntakePayload } from '../src/services/company/gmaoPresentation.js';
 import { maintenanceProposalCard } from '../src/services/company/approvalCard.js';
 
 // Review 34, item 4. A visit is kept on its contract's clock and a follow-up on its team's calendar, wherever the
@@ -101,14 +102,47 @@ test('a time its zone\'s clock skips is kept past the change, the same east and 
   for (const none of ['', '2027-03-28', '2027-02-30T02:30', '2027-03-28T24:00', '2027-03-28T09:60', null, 9]) assert.equal(clockWords(none, 'fr'), '', String(none));
 });
 
+// Review 48. Every other date and time the owner types for a record (when a request was received, a technician's
+// arrival and departure, a delivery, an offer's validity, a tender's deadline and its deposit) was read on the
+// device's clock: typed in Auckland for a site in Fort-de-France, 09:00 was kept seventeen hours from the hour meant.
+// Each is read on its record's clock, as a visit's slot is, and comes back as typed however often it is saved.
+test('a date and time typed for a record is kept on the record\'s clock, whatever the device', () => {
+  const nine = Date.UTC(2027, 0, 14, 13, 0), device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  assert.equal(typedInstant('2027-01-14T09:00', FDF), nine);
+  assert.equal(typedInstant('2027-01-14T09:00:00', FDF), nine, 'a field that gives seconds');
+  assert.equal(typedInstant('2027-01-15T02:00', 'Pacific/Auckland'), nine);
+  // Saved and opened again three times, the time is the one typed, across each zone's clock changes.
+  for (const zone of [FDF, 'America/St_Johns', 'Pacific/Auckland', 'Europe/Paris', 'UTC']) for (const typed of ['2027-01-14T09:00', '2027-03-28T11:00', '2027-10-31T02:30', '2027-12-31T23:45']) {
+    let kept = typedInstant(typed, zone);
+    for (let i = 0; i < 3; i++) kept = typedInstant(clockAt(kept, zone), zone);
+    assert.equal(clockAt(kept, zone), typed, `${zone} ${typed}`);
+  }
+  // A time written with its own offset, as a record or another program gives it, is that instant in any zone.
+  assert.equal(typedInstant('2027-01-14T13:00:00.000Z', 'Pacific/Auckland'), nine);
+  assert.equal(typedInstant('2027-01-14T09:00:00-04:00', 'Europe/Paris'), nine);
+  // A time the clock skips is the hour kept, the one the line under the field names.
+  assert.equal(typedInstant('2027-03-28T02:30', 'Europe/Paris'), skippedClock('2027-03-28T02:30', 'Europe/Paris').ms);
+  // Nothing typed, or what is no time, is none: never 1 January 1970, and never "not a number" sent to be saved.
+  for (const none of ['', '  ', '2027-01-14', '2027-02-30T09:00', '2027-01-14T24:00', 'demain', null, undefined, 9]) assert.equal(typedInstant(none, FDF), null, String(none));
+  // What a new work order sends as the time its request was received is read on the clock the view passes, and on
+  // the device's, as before, only where none is known.
+  assert.equal(workOrderIntakePayload({ title: 'Panne', siteId: 's', receivedAt: '2027-01-14T09:00' }, FDF).receivedAt, nine);
+  assert.equal(workOrderIntakePayload({ receivedAt: '2027-01-14T09:00' }, 'Pacific/Auckland').receivedAt, nine - 17 * 3600000);
+  assert.equal(workOrderIntakePayload({ receivedAt: '2027-01-14T09:00' }).receivedAt, instantAt('2027-01-14T09:00', device));
+  assert.equal(workOrderIntakePayload({ receivedAt: '2027-01-14T13:00:00.000Z' }, FDF).receivedAt, nine);
+  // The zone is written after a field's label only when the device reads another.
+  const other = device === FDF ? 'Europe/Paris' : FDF;
+  assert.deepEqual([zoneSuffix(device), zoneSuffix(''), zoneSuffix(other)], ['', '', ` (${other})`]);
+});
+
 test('the same holds on a device in Auckland and in St. John\'s', { skip: !!process.env.BONZAI_ZONE_CHILD }, () => {
   // A run started from inside the test runner inherits its context and reports nothing, pass or fail: the child
-  // gets none, and must say it ran the three tests above.
+  // gets none, and must say it ran the four tests above.
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   for (const TZ of DEVICES) {
     const run = spawnSync(process.execPath, ['--test', fileURLToPath(import.meta.url)], { env: { ...env, TZ, BONZAI_ZONE_CHILD: '1' }, encoding: 'utf8' });
     assert.equal(run.status, 0, `${TZ}\n${run.stdout}\n${run.stderr}`);
-    assert.match(run.stdout, /pass 3\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
+    assert.match(run.stdout, /pass 4\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
   }
 });
 

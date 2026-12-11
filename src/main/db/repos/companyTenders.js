@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as issues from "./issues.js";
 import * as audit from "./audit.js";
+import { companyZone } from "./companyZone.js";
 import {
   sanitizeNotice,
   validateResponse,
@@ -35,6 +36,8 @@ const count = (companyId, kind) => db().prepare("SELECT COUNT(*) AS n FROM compa
 export function snapshot(companyId) {
   assertCompany(companyId);
   return {
+    // Review 48. The clock the team's deadline and deposit times are typed on: its own, never the device's.
+    timeZone: companyZone(companyId),
     // What the team holds in all: the lists below stop at 2,000 rows, a count never does.
     counts: { notices: count(companyId, "notice"), responses: count(companyId, "response") },
     notices: rows(companyId, "notice"),

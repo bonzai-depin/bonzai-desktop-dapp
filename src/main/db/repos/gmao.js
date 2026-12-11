@@ -14,7 +14,7 @@ import { owned, scopeInput, validateSchedule } from "./gmaoIntegrity.js";
 import { assertDispatch, assertCompletion, assertScheduleChange, policyFor, fieldDetails } from "./gmaoMaintenance.js";
 import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
-import { charterZone } from "./companyZone.js";
+import { charterZone, recordZones } from "./companyZone.js";
 import { deviceZone } from "../../../shared/proposalDay.js";
 import * as purchasingTeams from "./teamCommunication.js";
 import {
@@ -166,6 +166,11 @@ export function snapshot(companyId, now = Date.now()) {
     )
     .all(companyId)
     .map(workOrderRow);
+  // Review 48. Each site and work order carries the zone its typed times are read in, by workOrderZone's own rule
+  // (its contract's, else its site's contract's, else the company's): the view's date-time fields read that clock.
+  const zones = recordZones(companyId), siteContract = new Map(sites.map((site) => [site.id, site.contractId]));
+  for (const site of sites) site.timeZone = zones.of(site.contractId);
+  for (const wo of workOrders) wo.timeZone = zones.of(wo.contractId ?? siteContract.get(wo.siteId));
   const events = db
     .prepare(
       "SELECT * FROM gmao_work_order_events WHERE company_id = ? ORDER BY happened_at DESC",
@@ -329,6 +334,7 @@ export function snapshot(companyId, now = Date.now()) {
     ...operationsSnapshot(companyId),
     casework: casework.snapshot(companyId),
     fetchedAt: now,
+    timeZone: zones.company,
     contract,
     sites,
     assets,

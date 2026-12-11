@@ -8,6 +8,7 @@ import * as noticed from "../../../src/main/db/repos/gmaoNotices.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 import { deviceZone } from "../../../src/shared/proposalDay.js";
+import { companyZone, workOrderZone } from "../../../src/main/db/repos/companyZone.js";
 
 const { db } = get();
 const id = "history";
@@ -114,11 +115,40 @@ const charter = JSON.parse(db.prepare("SELECT charter FROM companies WHERE id=?"
 db.prepare("UPDATE companies SET charter=? WHERE id=?").run(JSON.stringify({ ...charter, experience: { ...charter.experience, timezone: "Europe/Paris" } }), id);
 db.prepare("UPDATE gmao_contracts SET timezone='UTC' WHERE company_id=?").run(id);
 assert.equal(zone(), "UTC", "a contract that names UTC");
+// Review 48. The view's date-time fields read the clock main reads: the snapshot carries, with each site and work
+// order, the zone workOrderZone gives it, and the company's own for a record not made yet. A time typed for a visit
+// is then read on the clock the visit is judged by, wherever the device is.
+const stamped = (why, orders, company = "Europe/Paris") => {
+  const s = gmao.snapshot(id, now);
+  assert.equal(s.timeZone, company, `${why}: the company's own`);
+  assert.equal(s.timeZone, companyZone(id));
+  assert.ok(s.workOrders.length > 3 && s.sites.length === 2);
+  for (const w of s.workOrders) { assert.equal(w.timeZone, orders, `${why}: ${w.title}`); assert.equal(w.timeZone, workOrderZone(id, w.id), w.title); }
+  for (const site of s.sites) assert.equal(site.timeZone, orders, `${why}: ${site.name}`);
+};
+stamped("a contract that names UTC", "UTC");
 // A name that is no zone is none named: the company's applies.
 db.prepare("UPDATE gmao_contracts SET timezone='Nowhere/Land' WHERE company_id=?").run(id);
 assert.equal(zone(), "Europe/Paris", "the company's zone, its contract naming none");
+stamped("a contract naming no zone", "Europe/Paris");
 db.prepare("UPDATE gmao_contracts SET timezone='America/Martinique' WHERE company_id=?").run(id);
 assert.equal(zone(), "America/Martinique", "the contract's zone first");
+stamped("the contract's zone first", "America/Martinique");
+{
+  // A work order that names no contract reads its site's, and one whose site names none either, the company's.
+  const of = (orderId) => gmao.snapshot(id, now).workOrders.find((w) => w.id === orderId).timeZone;
+  const held = db.prepare("SELECT contract_id FROM gmao_work_orders WHERE id=?").get(drift3.id).contract_id;
+  db.prepare("UPDATE gmao_work_orders SET contract_id=NULL WHERE id=?").run(drift3.id);
+  assert.equal(of(drift3.id), "America/Martinique", "its site's contract");
+  db.prepare("UPDATE gmao_sites SET contract_id=NULL WHERE id=?").run(south.id);
+  assert.equal(of(drift3.id), "Europe/Paris", "neither names a contract: the company's");
+  assert.equal(of(drift3.id), workOrderZone(id, drift3.id));
+  assert.equal(gmao.snapshot(id, now).sites.find((s) => s.id === south.id).timeZone, "Europe/Paris");
+  assert.equal(gmao.snapshot(id, now).sites.find((s) => s.id === north.id).timeZone, "America/Martinique");
+  db.prepare("UPDATE gmao_sites SET contract_id=? WHERE id=?").run(held, south.id);
+  db.prepare("UPDATE gmao_work_orders SET contract_id=? WHERE id=?").run(held, drift3.id);
+  stamped("put back", "America/Martinique");
+}
 // A company that keeps a zone gives it to the contract made for it, not this device's or UTC.
 companies.save({ ...makeCharter({ name: "Froid Pacifique", mission: "Maintain client sites" }), id: "kiritimati", status: "active", experience: { timezone: "Pacific/Kiritimati" } });
 gmao.saveSite("kiritimati", { name: "SITE EST", trigram: "EST", clientId: ops.saveClient("kiritimati", { name: "OCÉAN", email: "contact@ocean.example" }).id });
