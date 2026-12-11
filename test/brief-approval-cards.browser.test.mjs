@@ -156,6 +156,10 @@ test('a prepared message and a report are decided on the card, and each denial c
     // The announce says it leaves at once, and for whom: the contract's standing approval sends it.
     assert.match(await message.locator('.approval-card__effect').innerText(), /^Place ce message dans la boîte d’envoi\. Le contrat de ACME l’envoie aussitôt, sauf si le texte approuvé affirme ce que le dossier ne porte pas\./);
     assert.match(await message.locator('.approval-card__facts').innerText(), /ACME/);
+    // A message that leaves for a client is allowed or refused under a name, like every other decision of this brief:
+    // without one the log kept no author and the refusal's line read "par ?" (found walking the brief, 2026-12-11).
+    assert.deepEqual([await message.getByRole('button', { name: 'Autoriser une fois', exact: true }).isDisabled(), await message.getByRole('button', { name: 'Refuser', exact: true }).isDisabled()], [true, true], 'a decision waits for the owner\'s name');
+    await message.getByLabel('Votre nom').fill('Camille');
     // Deny records nothing until a reason is written; the reason goes to main with the decision.
     await message.getByRole('button', { name: 'Refuser', exact: true }).click();
     const confirm = message.getByRole('button', { name: 'Confirmer le refus', exact: true });
@@ -163,12 +167,15 @@ test('a prepared message and a report are decided on the card, and each denial c
     await message.getByLabel('Votre raison, lue par l’équipe').fill('Le client a demandé à être appelé, pas écrit.');
     await confirm.click();
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'actions' && c[1] === 'decide'));
-    assert.deepEqual((await calls(page, 'actions')).map((c) => [c.id, c.decision, c.reason, c.confirmed]), [['m1', 'dismiss', 'Le client a demandé à être appelé, pas écrit.', true]]);
+    assert.deepEqual((await calls(page, 'actions')).map((c) => [c.id, c.decision, c.reason, c.confirmed, c.decidedBy]), [['m1', 'dismiss', 'Le client a demandé à être appelé, pas écrit.', true, 'Camille']]);
 
     // The report: published on the client's page, nothing emailed; neither choice acts before the owner's name.
     const report = await openLine(page, /rapport mensuel/);
     assert.match(await report.locator('.approval-card__effect').innerText(), /^Publie ce rapport mensuel sur la page de ACME, où toute personne qui a le lien de ce client peut le lire\. Rien n’est envoyé par e-mail/);
     const allow = report.getByRole('button', { name: 'Autoriser une fois', exact: true }), deny = report.getByRole('button', { name: 'Refuser', exact: true });
+    // The name given above is the brief's: it is already here, and taken away it stops this decision too.
+    assert.equal(await report.getByLabel('Votre nom').inputValue(), 'Camille');
+    await report.getByLabel('Votre nom').fill('');
     assert.deepEqual([await allow.isDisabled(), await deny.isDisabled()], [true, true], 'a decision waits for the owner\'s name');
     await report.getByLabel('Votre nom').fill('R. Martin');
     await deny.click();

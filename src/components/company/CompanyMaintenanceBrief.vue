@@ -374,7 +374,7 @@ function actionEvidence(r) {
 const chosenSlot = (r) => (r.draft != null || slots.value[r.id] == null ? undefined : slots.value[r.id] ? typedSlot(r) : null);
 const decideAction = (r, decision, reason) =>
   mark(`action:${r.id}`) || run(
-    () => gmao.actions(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? typedSlot(r) : undefined }),
+    () => gmao.actions(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? typedSlot(r) : undefined }),
     (a) =>
       decision === "dismiss"
         ? ui("Proposition écartée.")
@@ -829,7 +829,7 @@ async function decide(l, decision, reason) {
                 <small>{{ actionEvidence(r) }}</small>
                 <small v-if="r.refused" class="brief-warn">{{ operationError(r.refused, i18n.state.locale) }}</small>
                 <!-- A prepared message or slot is decided on the approval card like any other: whether it leaves at once, Allow once or Deny with a reason. -->
-                <ApprovalCard :card="maintenanceProposalCard(r, { locale: i18n.state.locale, scheduledAt: chosenSlot(r), read: readOk[r.id] === true || typed(r) })" :busy="busy" :error="errorOf('action:' + r.id)"
+                <ApprovalCard :card="maintenanceProposalCard(r, { locale: i18n.state.locale, scheduledAt: chosenSlot(r), read: readOk[r.id] === true || typed(r) })" :busy="busy" :error="errorOf('action:' + r.id)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
                   @allow="decideAction(r, 'approve')" @deny="decideAction(r, 'dismiss', $event)">
                   <template v-if="r.draft != null">
                     <small v-if="!r.recipient">{{ ui("Aucune adresse enregistrée pour ce client : le message attendra dans la boîte d’envoi.") }}</small>
@@ -852,6 +852,8 @@ async function decide(l, decision, reason) {
                     <label class="brief-field">{{ slotLabel(r) }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r)" @input="typeSlot(r, $event.target.value)" /></label>
                     <p v-if="movedSlot(r)" class="brief-warn" role="status"><span class="material-symbols-outlined" aria-hidden="true">schedule</span>{{ movedSlot(r) }}</p>
                   </template>
+                  <!-- Allowed or refused under a name, like every other decision of this brief: the log and the refusal's line say whose it was. -->
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 </ApprovalCard>
               </div>
               <div v-else-if="r.type === 'action'" class="brief-action">

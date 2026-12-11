@@ -57,7 +57,7 @@ for (const device of ['Pacific/Auckland', 'America/St_Johns'])
       // Shown: 09:00, the hour kept on site, named with its zone, in the line, on the card and in the field.
       assert.equal(clockAt(SLOT, ZONE).slice(11), '09:00');
       assert.equal(await field.inputValue(), clockAt(SLOT, ZONE));
-      assert.equal((await card.locator('label.brief-field').textContent()).trim(), `Créneau proposé (${ZONE})`);
+      assert.equal((await card.locator('label.brief-field').first().textContent()).trim(), `Créneau proposé (${ZONE})`);
       assert.match(await line.locator('small').first().textContent(), /Proposé : .* 09:00 \(America\/Martinique\)/);
       assert.match(await card.textContent(), /09:00 \(America\/Martinique\)/);
       if (shots) {
@@ -69,6 +69,8 @@ for (const device of ['Pacific/Auckland', 'America/St_Johns'])
       const typed = `${clockAt(SLOT + DAY, ZONE).slice(0, 10)}T10:30`;
       await field.fill(typed);
       await card.getByText(/10:30 \(America\/Martinique\)/).first().waitFor();
+      // A slot is booked under the owner's name, as every decision of this brief is.
+      await card.getByLabel('Votre nom').fill('Camille');
       await card.getByRole('button', { name: 'Autoriser une fois', exact: true }).click();
       await page.waitForFunction(() => window.__calls.length === 1);
       const sent = await page.evaluate(() => window.__calls[0][1].scheduledAt);
@@ -89,7 +91,7 @@ test("an owner on the contract's own clock reads the hour with no zone beside it
         const { page, errors, context } = await open(browser, device, { theme, width });
         const card = page.locator('.approval-card');
         if (device === ZONE) {
-          assert.equal((await card.locator('label.brief-field').textContent()).trim(), 'Créneau proposé');
+          assert.equal((await card.locator('label.brief-field').first().textContent()).trim(), 'Créneau proposé');
           assert.equal(await page.getByText('(America/Martinique)').count(), 0);
           assert.equal(await card.locator('input[type=datetime-local]').inputValue(), clockAt(SLOT, ZONE));
         }
@@ -140,6 +142,7 @@ test("a time the contract's clock skips is set to the hour kept, and the owner i
       }
       // Typed again and allowed: the visit booked is the hour said.
       await field.fill(gap.asked); await note.waitFor();
+      await card.getByLabel('Votre nom').fill('Camille');
       await card.getByRole('button', { name: 'Autoriser une fois', exact: true }).click();
       await page.waitForFunction(() => window.__calls.length === 1);
       assert.equal(await page.evaluate(() => window.__calls[0][1].scheduledAt), gap.ms, `${device}: 03:30 in Paris is booked`);
