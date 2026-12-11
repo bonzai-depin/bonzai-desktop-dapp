@@ -2701,6 +2701,10 @@ async function submitEditor() {
   const e = { ...editor.value },
     f = JSON.parse(JSON.stringify(form)),
     zone = formZone.value;
+  // "type" in this form is a work order's nature, preventive or corrective. It is kept for the work order and taken
+  // off every other record, which has no such field: taken off the work order too, a visit typed as preventive was
+  // saved as a repair.
+  const nature = f.type;
   delete f.type;
   const result = await act(
     async () => {
@@ -2726,7 +2730,7 @@ async function submitEditor() {
             endsAt: f.endsAt ? new Date(f.endsAt).getTime() : null,
           });
         case "workOrder":
-          return store.createGmaoWorkOrder(workOrderIntakePayload(f, zone));
+          return store.createGmaoWorkOrder(workOrderIntakePayload({ ...f, type: nature }, zone));
         case "schedule": {
           const w = woFor(e);
           const payload = {

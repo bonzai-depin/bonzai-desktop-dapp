@@ -1,4 +1,4 @@
-import { slotZone, typedInstant } from "../../shared/proposalDay.js";
+import { noonOf, slotZone, typedInstant } from "../../shared/proposalDay.js";
 
 export const statusLabels = {
   reported: "À réceptionner",
@@ -114,6 +114,9 @@ export const dayKey = (value) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+/** The instant kept for a planned day typed as "YYYY-MM-DD": noon that day on the record's clock. Nothing for no day. */
+const plannedDay = (day, timeZone) => { const noon = day ? noonOf(day, slotZone(timeZone)) : NaN; return Number.isFinite(noon) ? noon : undefined; };
+
 // The shared editor also contains purchasing and completion fields. Only intake
 // fields belong to a new work order; lifecycle state is owned by the repository.
 export function workOrderIntakePayload(form, timeZone) {
@@ -130,7 +133,10 @@ export function workOrderIntakePayload(form, timeZone) {
     receivedAt: typedInstant(form.receivedAt, slotZone(timeZone)),
     // Preventive or corrective, with the planned day: required for preventive work.
     type: form.type === "preventive" ? "preventive" : "corrective",
-    preventiveDueAt: form.plannedOn ? new Date(`${form.plannedOn}T12:00:00`).getTime() : undefined,
+    // The planned day is a day where the site is: noon on the record's clock, which is that day from any device.
+    // Read at the device's noon, the 1st typed in Auckland for Fort-de-France was the day before there, in the
+    // month before, and a visit is due in its month.
+    preventiveDueAt: plannedDay(form.plannedOn, timeZone),
   };
 }
 

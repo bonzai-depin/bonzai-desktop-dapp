@@ -130,6 +130,15 @@ test('a date and time typed for a record is kept on the record\'s clock, whateve
   assert.equal(workOrderIntakePayload({ receivedAt: '2027-01-14T09:00' }, 'Pacific/Auckland').receivedAt, nine - 17 * 3600000);
   assert.equal(workOrderIntakePayload({ receivedAt: '2027-01-14T09:00' }).receivedAt, instantAt('2027-01-14T09:00', device));
   assert.equal(workOrderIntakePayload({ receivedAt: '2027-01-14T13:00:00.000Z' }, FDF).receivedAt, nine);
+  // A visit typed as preventive is sent as preventive, and anything else as a repair. Its planned day is a day where
+  // the site is: noon there, so the 1st stays the 1st, in its month, whatever clock the device reads.
+  const first = workOrderIntakePayload({ type: 'preventive', plannedOn: '2027-03-01' }, FDF);
+  assert.deepEqual([first.type, first.preventiveDueAt], ['preventive', Date.UTC(2027, 2, 1, 16)]);
+  assert.equal(dateIn(first.preventiveDueAt, FDF), '2027-03-01');
+  assert.equal(workOrderIntakePayload({ type: 'preventive', plannedOn: '2027-03-01' }, 'Pacific/Auckland').preventiveDueAt, Date.UTC(2027, 1, 28, 23));
+  assert.deepEqual(['corrective', undefined, 'curative', ''].map((type) => workOrderIntakePayload({ type }, FDF).type), ['corrective', 'corrective', 'corrective', 'corrective']);
+  // No day, or what is no day, is none: never "not a number" sent to be saved.
+  for (const none of ['', undefined, null, '2027-02-30', 'demain']) assert.equal(workOrderIntakePayload({ type: 'preventive', plannedOn: none }, FDF).preventiveDueAt, undefined, String(none));
   // The zone is written after a field's label only when the device reads another.
   const other = device === FDF ? 'Europe/Paris' : FDF;
   assert.deepEqual([zoneSuffix(device), zoneSuffix(''), zoneSuffix(other)], ['', '', ` (${other})`]);

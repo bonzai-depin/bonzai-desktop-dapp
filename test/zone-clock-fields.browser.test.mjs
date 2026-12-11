@@ -11,7 +11,7 @@ import './helpers/local-host.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { clockAt, instantAt, dateIn, skippedClock, clockWords } from '../src/shared/proposalDay.js';
+import { clockAt, instantAt, noonOf, dateIn, skippedClock, clockWords } from '../src/shared/proposalDay.js';
 const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
 const HOUR = 3600000, DAY = 24 * HOUR, ZONE = 'America/Martinique', PARIS = 'Europe/Paris';
 // Two devices away from the site, one of them on a half-hour zone, and one on the site's own clock.
@@ -146,6 +146,63 @@ for (const device of DEVICES)
       assert.deepEqual(errors, []);
     } finally { await browser.close(); }
   });
+
+// A visit typed as preventive was saved as a repair: the form took "type" off what it sent, because no other record
+// of this form has the field, and took it off the work order too. A repair is owed an answer within its contract's
+// hours and is due in no month, so a planned visit was chased as a late repair and missing from its month's visits.
+// Its planned day is a day where the site is: the 1st typed in Auckland for Fort-de-France is the 1st there.
+test('maintenance: a visit typed as preventive is saved as preventive, on the day planned where the site is', { skip: !url, timeout: 180000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    // The 1st of the month after next, where the site is: the day a device far ahead or behind reads as another month.
+    const [year, month] = dateIn(Date.now(), ZONE).split('-').map(Number), ahead = new Date(Date.UTC(year, month + 1, 1));
+    const day = `${ahead.getUTCFullYear()}-${String(ahead.getUTCMonth() + 1).padStart(2, '0')}-01`;
+    for (const device of DEVICES) {
+      const { page, errors, context } = await maintenance(browser, device);
+      const dialog = form(page), save = dialog.getByRole('button', { name: 'Enregistrer', exact: true });
+      await page.getByRole('button', { name: 'Nouvelle intervention', exact: true }).first().click();
+      await dialog.getByRole('combobox', { name: /^Site/ }).selectOption('s1');
+      await dialog.getByLabel('Objet de l’intervention', { exact: true }).fill('Visite annuelle');
+      const nature = dialog.getByRole('combobox', { name: 'Nature', exact: true });
+      assert.equal(await nature.inputValue(), 'corrective', 'a request is a repair until the owner says it is a planned visit');
+      await nature.selectOption('preventive');
+      // A planned visit always has its day: the form asks for it before it sends anything.
+      const planned = dialog.getByLabel('Date prévue', { exact: true });
+      assert.equal(await planned.evaluate((field) => field.required), true);
+      await planned.fill(day);
+      await save.click();
+      await dialog.waitFor({ state: 'hidden' });
+      const visit = (await sent(page, 'createGmaoWorkOrder'))[0];
+      assert.equal(visit.type, 'preventive', `${device}: saved as the planned visit it was typed as`);
+      assert.equal(visit.preventiveDueAt, noonOf(day, ZONE), `${device}: noon in Fort-de-France`);
+      assert.equal(dateIn(visit.preventiveDueAt, ZONE), day, `${device}: the day typed, where the site is`);
+      assert.equal(new Date(visit.preventiveDueAt).getUTCMonth(), ahead.getUTCMonth(), `${device}: due in the month typed`);
+      // The order created opens as its dossier: closed before the next request.
+      const closeDossier = async () => { await page.keyboard.press('Escape'); await page.locator('dialog[open]').waitFor({ state: 'detached' }); };
+      await closeDossier();
+      // A repair stays a repair, with or without a day.
+      await page.getByRole('button', { name: 'Nouvelle intervention', exact: true }).first().click();
+      await dialog.getByRole('combobox', { name: /^Site/ }).selectOption('s1');
+      await dialog.getByLabel('Objet de l’intervention', { exact: true }).fill('Fuite sur le réseau');
+      assert.equal(await dialog.getByLabel('Date prévue (facultative)', { exact: true }).evaluate((field) => field.required), false);
+      await save.click();
+      await dialog.waitFor({ state: 'hidden' });
+      const repair = (await sent(page, 'createGmaoWorkOrder'))[0];
+      assert.deepEqual([repair.title, repair.type, repair.preventiveDueAt], ['Fuite sur le réseau', 'corrective', undefined]);
+      await closeDossier();
+      // The field is a work order's: a client saved from the same form is sent none.
+      await page.getByRole('navigation').getByRole('button', { name: 'Clients', exact: true }).click();
+      await page.getByRole('button', { name: 'Ajouter un client', exact: true }).first().click();
+      await page.getByLabel('Nom du client', { exact: true }).fill('Client test');
+      await page.locator('dialog[open]').getByRole('button', { name: 'Enregistrer', exact: true }).click();
+      await page.waitForFunction(() => window.__calls.some((c) => c.action === 'saveGmaoClient'));
+      const client = (await sent(page, 'saveGmaoClient'))[0];
+      assert.deepEqual([client.name, 'type' in client], ['Client test', false]);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  } finally { await browser.close(); }
+});
 
 test("maintenance: a time the record's clock skips is set to the hour kept, and the owner is told under the field", { skip: !url, timeout: 240000 }, async () => {
   assert.ok(gap && gap.kept.endsWith('T03:30'), 'Paris skips 02:30 one night a year');
