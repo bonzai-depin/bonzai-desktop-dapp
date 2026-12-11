@@ -23,7 +23,7 @@ const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const intake = () => window.electronAPI.db.companyIntake;
 const autonomy = ref([]), policies = ref([]), routes = ref([]), layouts = ref([]), actionAutonomy = ref([]);
 const digest = ref(null);
-const loading = ref(true), busy = ref(false), error = ref(""), notice = ref(""), owner = ref(""), pending = ref("");
+const loading = ref(true), busy = ref(false), error = ref(""), notice = ref(""), owner = ref("");
 // Taking something back (a filing, a permission) is a second step under the owner's name, as in the brief: one is
 // open at a time, and it carries nothing out until the name is written.
 const armed = ref("");
@@ -59,7 +59,6 @@ async function run(fn, done) {
   try {
     await fn();
     notice.value = done;
-    pending.value = "";
     armed.value = "";
     emit("changed");
   } catch (e) {
@@ -121,7 +120,9 @@ const enableStanding = () =>
     standing.confirmed = false;
   }, ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
 const stopStanding = (k, s) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: k.kind, clientId: s.clientId || null, enabled: false, approvedBy: owner.value }), ui("Arrêté. Ce type d’action attend de nouveau votre accord."));
-const removePolicy = (p) => run(() => gmao.automation(props.companyId, "removePolicy", { id: p.id, confirmed: true }), ui("Consigne supprimée."));
+// A standing instruction, a mail route and a learned layout are each removed in a second step, under the owner's
+// name, which main checks and the log keeps: a route and a layout went at one click, the instruction with no name.
+const removePolicy = (p) => run(() => gmao.automation(props.companyId, "removePolicy", { id: p.id, confirmed: true, decidedBy: owner.value }), ui("Consigne supprimée."));
 
 // ── Mail routes ──────────────────────────────────────────────────────────────
 const CONDITIONS = ["sender", "senderDomain", "recipient", "subjectContains", "folder"];
@@ -146,7 +147,7 @@ const saveRoute = () =>
     });
     Object.assign(route, { sender: "", senderDomain: "", recipient: "", subjectContains: "", folder: "", confirmed: false });
   }, ui("Règle enregistrée. Elle s’applique aux prochains messages relevés."));
-const removeRoute = (r) => run(() => gmao.automation(props.companyId, "removeMailRoute", { id: r.id }), ui("Règle supprimée."));
+const removeRoute = (r) => run(() => gmao.automation(props.companyId, "removeMailRoute", { id: r.id, confirmed: true, decidedBy: owner.value }), ui("Règle supprimée."));
 // The first matching route decides, so order is part of the rule.
 const moveUp = (index) =>
   run(async () => {
@@ -157,7 +158,7 @@ const moveUp = (index) =>
 
 // ── Learned layouts ──────────────────────────────────────────────────────────
 const roleLabel = (role) => (role === "preventive" ? ui("Campagne préventive") : ui("Registre correctif"));
-const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLayout", { id: l.id }), ui("Mise en page oubliée. Les prochains classeurs de ce modèle vous seront de nouveau présentés."));
+const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLayout", { id: l.id, confirmed: true, decidedBy: owner.value }), ui("Mise en page oubliée. Les prochains classeurs de ce modèle vous seront de nouveau présentés."));
 </script>
 
 <template>
@@ -211,8 +212,10 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
           <li v-for="p in policies" :key="p.id" class="auto-row">
             <div class="auto-row__main"><strong>{{ policySentence(ui, p) }}</strong><small>{{ scope(p.clientId) }} · {{ ui("Approuvée par {name}", { name: p.approvedBy }) }}</small><small>{{ p.params.act ? actSentence(p.rule) : ui("Signale seulement.") }}</small></div>
             <button class="bz-btn bz-btn--ghost" :disabled="busy || !owner.trim()" @click="setActing(p, !p.params.act)">{{ p.params.act ? ui("Seulement signaler") : ui("Préparer l’action") }}</button>
-            <button v-if="pending !== p.id" class="bz-btn bz-btn--ghost" :disabled="busy" @click="pending = p.id">{{ ui("Supprimer") }}</button>
-            <button v-else class="bz-btn bz-btn--destructive" :disabled="busy" @click="removePolicy(p)">{{ ui("Confirmer la suppression") }}</button>
+            <button class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="armed === 'policy:' + p.id" @click="arm('policy:' + p.id)">{{ ui("Supprimer") }}</button>
+            <SecondStep v-if="armed === 'policy:' + p.id" class="auto-second" :busy="busy" :label="$t('companyScreen.removeInstruction')" :note="$t('companyScreen.removeInstructionNote')" :blocked="nameFirst" @confirm="removePolicy(p)" @cancel="armed = ''">
+              <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+            </SecondStep>
           </li>
         </ul>
         <p v-else class="auto-empty">{{ ui("Aucune consigne. L’équipe applique seulement les délais de vos contrats.") }}</p>
@@ -276,7 +279,10 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
           <li v-for="(r, index) in routes" :key="r.id" class="auto-row">
             <div class="auto-row__main"><strong>{{ routeConditions(r) }}</strong><small>{{ routeOutcome(r) }}</small></div>
             <button v-if="index" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-label="ui('Monter cette règle')" @click="moveUp(index)"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button>
-            <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="removeRoute(r)">{{ ui("Supprimer") }}</button>
+            <button class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="armed === 'route:' + r.id" @click="arm('route:' + r.id)">{{ ui("Supprimer") }}</button>
+            <SecondStep v-if="armed === 'route:' + r.id" class="auto-second" :busy="busy" :label="$t('companyScreen.removeMailRule')" :note="$t('companyScreen.removeMailRuleNote')" :blocked="nameFirst" @confirm="removeRoute(r)" @cancel="armed = ''">
+              <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+            </SecondStep>
           </li>
         </ol>
         <p v-else class="auto-empty">{{ ui("Aucune règle. Tous les messages relevés sont importés pour lecture.") }}</p>
@@ -298,7 +304,10 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
         <ul v-if="layouts.length" class="auto-list">
           <li v-for="l in layouts" :key="l.id" class="auto-row">
             <div class="auto-row__main"><strong>{{ l.sample || roleLabel(l.role) }}</strong><small>{{ roleLabel(l.role) }} · {{ ui("{count} colonne(s) reconnue(s)", { count: Object.keys(l.columns).length }) }} · {{ day(l.updatedAt) }}</small></div>
-            <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="removeLayout(l)">{{ ui("Oublier") }}</button>
+            <button class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="armed === 'layout:' + l.id" @click="arm('layout:' + l.id)">{{ ui("Oublier") }}</button>
+            <SecondStep v-if="armed === 'layout:' + l.id" class="auto-second" :busy="busy" :label="$t('companyScreen.forgetLayout')" :note="$t('companyScreen.forgetLayoutNote')" :blocked="nameFirst" @confirm="removeLayout(l)" @cancel="armed = ''">
+              <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+            </SecondStep>
           </li>
         </ul>
         <p v-else class="auto-empty">{{ ui("Aucune mise en page apprise. Elles se créent depuis un import dont un onglet n’est pas reconnu.") }}</p>

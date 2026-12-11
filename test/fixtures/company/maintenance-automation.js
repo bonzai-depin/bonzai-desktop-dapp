@@ -81,7 +81,17 @@ assert.deepEqual(automation.findings(id, { now })[0].orders.map((o) => o.id).sor
 // Acknowledging the request ends the breach; removing the rule ends the watch.
 gmao.transitionWorkOrder(id, slowA.id, "triaged", { notifyCustomer: false });
 assert.deepEqual(automation.findings(id, { now })[0].orders.map((o) => o.id), [slowZ.id]);
-automation.removePolicy(id, { id: policy.id, confirmed: true });
+// Review 67: a standing instruction, a mail route and a learned layout are removed under a name, after a
+// confirmation, checked in main and not only in the settings. Refused, the thing stays; done, the log says who.
+const removedBy = (action) => db.prepare("SELECT extra FROM audit_entries WHERE company_id=? AND action=? AND status='removed' ORDER BY seq").all(id, action).map((e) => JSON.parse(e.extra).actor);
+const refusesRemoval = (remove, target) => {
+  assert.throws(() => remove(id, { id: target, decidedBy: "Camille Durand" }), /Confirm the removal/);
+  for (const nobody of [undefined, "", "   "]) assert.throws(() => remove(id, { id: target, confirmed: true, decidedBy: nobody }), /Name who approves this/);
+};
+refusesRemoval(automation.removePolicy, policy.id);
+assert.equal(automation.policies(id).length, 1, "a refused removal removes nothing");
+automation.removePolicy(id, { id: policy.id, confirmed: true, decidedBy: "  Camille Durand " });
+assert.deepEqual(removedBy("gmao.policy"), ["Camille Durand"]);
 assert.deepEqual(automation.findings(id, { now }), []);
 // A policy watches and reports: it sent nothing and changed no record.
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n, 0);
@@ -152,4 +162,16 @@ assert.deepEqual([second.cursor === second.chunkCount, second.unmapped.length, o
 assert.ok(second.actions.every((a) => a.status === "applied" && a.data.evidence.includes("T-000")), JSON.stringify(second.actions.map((a) => [a.status, a.error])));
 // Another team's files are not read with this team's mapping.
 assert.deepEqual(automation.layouts(id).length, 1);
+// Forgetting it is the owner's act, under their name: the next file of this template is shown to them again.
+const learned = automation.layouts(id)[0];
+refusesRemoval(automation.removeLayout, learned.id);
+assert.equal(automation.layouts(id).length, 1);
+assert.deepEqual(automation.removeLayout(id, { id: learned.id, confirmed: true, decidedBy: "Camille Durand" }), []);
+assert.deepEqual(db.prepare("SELECT note, extra FROM audit_entries WHERE company_id=? AND action='intake.layout' AND status='removed'").all(id).map((e) => [e.note, JSON.parse(e.extra).actor, JSON.parse(e.extra).layoutId]), [["corrective", "Camille Durand", learned.id]]);
+// A mail route goes the same way, and the ones left keep their order.
+const sorting = automation.mailRoutes(id), spare = sorting.at(-1);
+refusesRemoval(automation.removeMailRoute, spare.id);
+assert.equal(automation.mailRoutes(id).length, sorting.length);
+assert.deepEqual(automation.removeMailRoute(id, { id: spare.id, confirmed: true, decidedBy: "Camille Durand" }).map((r) => r.id), sorting.slice(0, -1).map((r) => r.id));
+assert.deepEqual(removedBy("intake.route"), ["Camille Durand"]);
 console.log("Maintenance automation passed");

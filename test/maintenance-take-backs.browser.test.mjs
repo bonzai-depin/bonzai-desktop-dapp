@@ -19,11 +19,17 @@ const WORDS = {
     week: { first: "Annuler la semaine acceptée", act: "Retirer ces créneaux du planning" },
     filing: { first: "Annuler ce classement", act: "Défaire ce classement", note: "La proposition revient dans votre revue, et le classement automatique s’arrête pour cette catégorie." },
     filingOff: { first: "Désactiver", act: "Désactiver le classement automatique", note: "Les propositions de cette catégorie attendent de nouveau votre revue." },
-    standingOff: { first: "Arrêter", act: "Arrêter cette autorisation", note: "Ce type d’action attend de nouveau votre accord." } },
+    standingOff: { first: "Arrêter", act: "Arrêter cette autorisation", note: "Ce type d’action attend de nouveau votre accord." },
+    instruction: { first: "Supprimer", act: "Supprimer cette consigne", note: "Les interventions qui s’en écartent ne sont plus signalées, et elle ne prépare plus d’action." },
+    mailRule: { first: "Supprimer", act: "Supprimer cette règle de tri", note: "Les prochains messages relevés ne sont plus triés par elle. Ceux déjà relevés ne changent pas." },
+    layout: { first: "Oublier", act: "Oublier cette mise en page", note: "Les prochains classeurs de ce modèle vous sont de nouveau présentés pour indiquer leurs colonnes." } },
   en: { name: "Your name, for the log", why: "Write your name first.", keep: "Keep",
     filing: { act: "Undo this filing", note: "The proposal returns to your review, and automatic filing stops for this kind." },
     filingOff: { act: "Turn automatic filing off", note: "Proposals of this kind wait for your review again." },
-    standingOff: { act: "Stop this permission", note: "This kind of action waits for your approval again." } },
+    standingOff: { act: "Stop this permission", note: "This kind of action waits for your approval again." },
+    instruction: { act: "Delete this instruction", note: "Work that departs from it is no longer flagged, and it prepares no more actions." },
+    mailRule: { act: "Delete this sorting rule", note: "The next messages collected are no longer sorted by it. Those already collected stay as they are." },
+    layout: { act: "Forget this layout", note: "The next workbooks of this model are shown to you again to say what their columns hold." } },
 };
 
 async function blank(browser, { width = 1280, theme = "midnight" } = {}) {
@@ -82,8 +88,14 @@ async function settings(browser, options = {}) {
       { kind: "site", enabled: false, streak: 3, needed: 20, offered: false, filed: [] },
     ];
     const standing = [{ kind: "slot", earnable: true, streak: 12, needed: 10, record: null, scopes: [{ clientId: "", enabledAt: now - 3 * 86400000, enabledBy: "R. Martin" }, { clientId: "c1", clientName: "Ateliers Martin", enabledAt: now - 2 * 86400000, enabledBy: "R. Martin" }] }];
+    // What the owner wrote and the team learned: one standing instruction, two mail-sorting rules, one layout.
+    const kept = {
+      policies: [{ id: "p1", clientId: null, rule: "acknowledge_within", params: { hours: 2 }, enabled: true, approvedBy: "R. Martin" }],
+      mailRoutes: [{ id: "r1", position: 1, conditions: { senderDomain: "pub.example" }, outcome: { action: "ignore" }, enabled: true }, { id: "r2", position: 2, conditions: { recipient: "depannage@maintenance.example" }, outcome: { action: "import", documentType: "request", mode: "current" }, enabled: true }],
+      layouts: [{ id: "l1", role: "corrective", columns: { location: "Où", request: "Quoi" }, sample: "tickets-novembre.xlsx", updatedAt: now - 86400000 }],
+    };
     const gmao = new Proxy({
-      automation: async (id, method) => (method === "policies" || method === "mailRoutes" || method === "layouts" ? [] : {}),
+      automation: async (id, method, input) => { if (kept[method]) return kept[method]; if (/^remove/.test(method)) calls.push(["automation", method, input]); return {}; },
       actions: async (id, method, input) => { if (method === "autonomy") return standing; calls.push(["actions", method, input]); return standing; },
     }, { get: (target, name) => target[name] ?? undefined });
     const companyIntake = {
@@ -201,6 +213,34 @@ for (const locale of ["fr", "en"])
     } finally { await browser.close(); }
   });
 
+// Review 67. Deleting a standing instruction, a mail-sorting rule or a learned layout changes how the team works from
+// then on, and nothing brings one back but writing it again. A rule and a layout went at one click, and an
+// instruction at a second click with no name: none said who removed it. Each now has the named second step.
+for (const locale of ["fr", "en"])
+  test(`the settings delete an instruction, a mail rule and a layout under the owner's name, each in a second step (${locale})`, { skip: !url, timeout: 120000 }, async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+    try {
+      const { page, errors } = await settings(browser, { locale }), copy = WORDS[locale], fr = WORDS.fr;
+      // The three lists, by their rows: an instruction says who approved it, a rule is in the ordered list, a
+      // layout is named by the file it was learned from.
+      const instruction = page.locator(".auto-row", { hasText: "R. Martin" }).filter({ has: page.locator(".auto-row__main small") }).filter({ hasNot: page.locator(".auto-filed") }).last().locator("> button").last();
+      const rules = page.locator("ol.auto-list > .auto-row"), layout = page.locator(".auto-row", { hasText: "tickets-novembre.xlsx" }).locator("> button");
+      assert.equal(await rules.count(), 2);
+      if (locale === "fr") assert.deepEqual([(await instruction.textContent()).trim(), (await rules.nth(1).locator("> button").last().textContent()).trim(), (await layout.textContent()).trim()], [fr.instruction.first, fr.mailRule.first, fr.layout.first]);
+      await takeBack(page, instruction, copy.instruction, copy, ["automation", "removePolicy", { id: "p1", confirmed: true, decidedBy: "Camille Durand" }]);
+      await page.locator(".auto-owner input").fill("");
+      await takeBack(page, rules.nth(1).locator("> button").last(), copy.mailRule, copy, ["automation", "removeMailRoute", { id: "r2", confirmed: true, decidedBy: "Camille Durand" }]);
+      await page.locator(".auto-owner input").fill("");
+      await takeBack(page, layout, copy.layout, copy, ["automation", "removeLayout", { id: "l1", confirmed: true, decidedBy: "Camille Durand" }]);
+      // One step is open at a time, and only on the row it was asked on: the first rule's opens, the layout's closes.
+      await layout.click();
+      await rules.nth(0).locator("> button").last().click();
+      assert.deepEqual([await page.getByRole("group", { name: copy.mailRule.act, exact: true }).count(), await page.getByRole("group", { name: copy.layout.act, exact: true }).count(), await rules.nth(0).getByRole("group").count()], [1, 0, 1]);
+      assert.deepEqual(await sent(page), []);
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
+
 test("the take-backs' second steps, in both themes and at both widths", { skip: !url || !shots, timeout: 180000 }, async () => {
   const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
@@ -222,6 +262,15 @@ test("the take-backs' second steps, in both themes and at both widths", { skip: 
       await actions.locator(".auto-filed li > button").first().click();
       await a.page.waitForTimeout(500);
       await actions.screenshot({ path: `${shots}/take-back-settings-permission-${tag}.png` });
+      // The three deletions: each step open on its row, with the name written for the last one.
+      const rows = { instruction: a.page.locator(".auto-row", { hasText: "R. Martin" }).filter({ hasNot: a.page.locator(".auto-filed") }).last(), rule: a.page.locator("ol.auto-list > .auto-row").nth(1), layout: a.page.locator(".auto-row", { hasText: "tickets-novembre.xlsx" }) };
+      for (const [name, row] of Object.entries(rows)) {
+        await row.locator("> button").last().click();
+        await row.getByRole("group").waitFor();
+        if (name === "layout") await row.getByRole("group").locator("input").fill("Camille Durand");
+        await a.page.waitForTimeout(500);
+        await row.locator("xpath=ancestor::article[1]").screenshot({ path: `${shots}/delete-settings-${name}-${tag}.png` });
+      }
       assert.equal(await a.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${tag}: no horizontal scroll in the settings`);
       assert.deepEqual(a.errors, []);
       await a.page.close();

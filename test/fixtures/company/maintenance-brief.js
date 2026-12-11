@@ -206,7 +206,7 @@ dismissWaiting();
 db.prepare("INSERT INTO gmao_autonomy(company_id,kind,enabled_at,enabled_by) VALUES(?,?,?,?)").run(id, "work_order", Date.now(), "Owner");
 // A route the owner removed or disabled no longer vouches for a message.
 const [, spare] = automation.saveMailRoute(id, { conditions: { senderDomain: "zeta.example" }, outcome: { action: "import", documentType: "request" } });
-automation.removeMailRoute(id, { id: spare.id });
+automation.removeMailRoute(id, { id: spare.id, confirmed: true, decidedBy: "Owner" });
 const orphan = intake.ingest(id, { name: "Demande d’une règle supprimée", chunks: ["Demande d’une règle supprimée\nSITE NORD"], channel: "email", route: { id: spare.id, documentType: "request" } });
 assert.equal(intake.finish(id, { id: orphan.id, lease: intake.claim(id).lease, actions: [{ type: "work_order", confidence: 0.8, evidence: "Demande d’une règle supprimée\nSITE NORD", data: { site: "SITE NORD", title: "Demande d’une règle supprimée" } }] }).actions[0].status, "review");
 db.prepare("DELETE FROM gmao_autonomy WHERE company_id=? AND kind='work_order'").run(id); dismissWaiting();

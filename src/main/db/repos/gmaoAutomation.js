@@ -29,12 +29,17 @@ export function savePolicy(companyId, input = {}) {
   audit.append(companyId, { kind: "gmao", action: "gmao.policy", status: "saved", note: rule, policyId: id, params, clientId: input.clientId || null, approvedBy });
   return policies(companyId);
 }
-export function removePolicy(companyId, { id, confirmed } = {}) {
+/**
+ * Removes a standing instruction. Like the two removals below (a mail route, a learned layout), it changes how the
+ * team works from then on and nothing brings it back but writing it again: each is confirmed and done under the
+ * name of who removes it, which the log keeps (review 67). A mail route and a layout went at one click, with no name.
+ */
+export function removePolicy(companyId, { id, confirmed, decidedBy } = {}) {
   team(companyId);
   if (confirmed !== true) throw new Error("Confirm the removal.");
-  const row = owned("gmao_policies", companyId, id);
+  const actor = who(decidedBy), row = owned("gmao_policies", companyId, id);
   db().prepare("DELETE FROM gmao_policies WHERE company_id=? AND id=?").run(companyId, id);
-  audit.append(companyId, { kind: "gmao", action: "gmao.policy", status: "removed", note: row.rule, policyId: id });
+  audit.append(companyId, { kind: "gmao", action: "gmao.policy", status: "removed", note: row.rule, policyId: id, actor });
   return policies(companyId);
 }
 /** The visit date each client was last told, by work order: read from the notices prepared for them. */
@@ -72,11 +77,13 @@ export function saveMailRoute(companyId, input = {}) {
   audit.append(companyId, { kind: "intake", action: "intake.route", status: "saved", note: outcome.action, routeId: id, conditions, outcome });
   return mailRoutes(companyId);
 }
-export function removeMailRoute(companyId, { id } = {}) {
+export function removeMailRoute(companyId, { id, confirmed, decidedBy } = {}) {
   team(companyId);
+  if (confirmed !== true) throw new Error("Confirm the removal.");
+  const actor = who(decidedBy);
   owned("company_mail_routes", companyId, id);
   db().prepare("DELETE FROM company_mail_routes WHERE company_id=? AND id=?").run(companyId, id);
-  audit.append(companyId, { kind: "intake", action: "intake.route", status: "removed", routeId: id });
+  audit.append(companyId, { kind: "intake", action: "intake.route", status: "removed", routeId: id, actor });
   return mailRoutes(companyId);
 }
 
@@ -117,9 +124,12 @@ export function saveLayout(companyId, input = {}) {
   audit.append(companyId, { kind: "intake", action: "intake.layout", status: "saved", note: input.role, layoutId: id, columns });
   return layouts(companyId);
 }
-export function removeLayout(companyId, { id } = {}) {
+export function removeLayout(companyId, { id, confirmed, decidedBy } = {}) {
   team(companyId);
-  owned("gmao_sheet_layouts", companyId, id);
+  if (confirmed !== true) throw new Error("Confirm the removal.");
+  const actor = who(decidedBy), row = owned("gmao_sheet_layouts", companyId, id);
   db().prepare("DELETE FROM gmao_sheet_layouts WHERE company_id=? AND id=?").run(companyId, id);
+  // Forgetting a layout left no trace at all: the log now says which kind of sheet, and who.
+  audit.append(companyId, { kind: "intake", action: "intake.layout", status: "removed", note: row.role, layoutId: id, actor });
   return layouts(companyId);
 }
