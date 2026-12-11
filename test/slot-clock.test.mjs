@@ -3,7 +3,8 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runFixture } from './helpers/company-fixture.mjs';
-import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, slotZone, skippedClock, clockWords, typedInstant, zoneSuffix } from '../src/shared/proposalDay.js';
+import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, zoneName, slotZone, skippedClock, clockWords, typedInstant, zoneSuffix, sharedZone, shortTime } from '../src/shared/proposalDay.js';
+import { ZONE_ID } from './helpers/zone-place.mjs';
 import { workOrderIntakePayload } from '../src/services/company/gmaoPresentation.js';
 import { maintenanceProposalCard } from '../src/services/company/approvalCard.js';
 
@@ -36,18 +37,22 @@ test('a slot reads on its zone\'s clock and a typed time is kept on it, whatever
 test('a time is named with its zone only when the device reads another', () => {
   const nine = Date.UTC(2027, 0, 14, 13, 0), device = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const other = device === FDF ? 'Europe/Paris' : FDF;
-  assert.equal(zoneNote(device), '');
-  assert.equal(zoneNote(''), '', 'a time sent with no zone is read on the device, as before');
+  assert.equal(zoneNote(device, 'fr'), '');
+  assert.equal(zoneNote('', 'fr'), '', 'a time sent with no zone is read on the device, as before');
   assert.equal(slotZone('Not/AZone'), slotZone(''));
-  assert.equal(zoneNote('America/St_Johns' === device ? FDF : 'America/St_Johns'), 'America/St_Johns' === device ? FDF : 'America/St Johns');
-  assert.match(slotWords(nine, 'fr', other), new RegExp(`\\(${other}\\)$`));
+  // Named, it is the place's time in the reader's language (zoneName), the same words beside a time and after a label.
+  const far = 'America/St_Johns' === device ? FDF : 'America/St_Johns';
+  assert.equal(zoneNote(far, 'fr'), zoneName(far, 'fr'));
+  assert.equal(slotWords(nine, 'fr', other).endsWith(` (${zoneName(other, 'fr')})`), true, slotWords(nine, 'fr', other));
+  assert.equal(slotWords(nine, 'en', other).endsWith(` (${zoneName(other, 'en')})`), true, slotWords(nine, 'en', other));
+  assert.doesNotMatch(slotWords(nine, 'fr', other), ZONE_ID, 'never the identifier');
   assert.doesNotMatch(slotWords(nine, 'fr', device), /\(/);
   // A day alone carries no zone beside it: it is that zone's day.
   assert.doesNotMatch(slotWords(nine, 'fr', other, { day: 'numeric', month: 'long' }), /\(/);
-  if (other === FDF) assert.match(slotWords(nine, 'fr', FDF), /09:00 \(America\/Martinique\)$/);
+  if (other === FDF) assert.match(slotWords(nine, 'fr', FDF), /09:00 \(heure (normale )?de l[’']Atlantique\)$/);
   // The card books the hour of the contract's clock, and says it.
   const card = maintenanceProposalCard({ kind: 'slot', label: 'OI_000100006', scheduledAt: nine, timeZone: other }, { locale: 'fr', now: nine - 86400000 });
-  assert.match(card.args.at(-1).value, new RegExp(`\\(${other}\\)$`));
+  assert.equal(card.args.at(-1).value.endsWith(` (${zoneName(other, 'fr')})`), true, card.args.at(-1).value);
   assert.ok(card.effect.includes(card.args.at(-1).value));
 });
 
@@ -141,17 +146,77 @@ test('a date and time typed for a record is kept on the record\'s clock, whateve
   for (const none of ['', undefined, null, '2027-02-30', 'demain']) assert.equal(workOrderIntakePayload({ type: 'preventive', plannedOn: none }, FDF).preventiveDueAt, undefined, String(none));
   // The zone is written after a field's label only when the device reads another.
   const other = device === FDF ? 'Europe/Paris' : FDF;
-  assert.deepEqual([zoneSuffix(device), zoneSuffix(''), zoneSuffix(other)], ['', '', ` (${other})`]);
+  assert.deepEqual([zoneSuffix(device, 'fr'), zoneSuffix('', 'fr'), zoneSuffix(other, 'fr'), zoneSuffix(other, 'en')], ['', '', ` (${zoneName(other, 'fr')})`, ` (${zoneName(other, 'en')})`]);
+});
+
+// Review 64, D1. The zone beside a time was its identifier, "America/Martinique": a path to an owner, cut at its
+// stroke in the planning's narrow day. A zone is named as an owner reads it, the time of a place in the app's
+// language, by the names the system itself uses (Intl's generic long name). The identifier is kept for programs and
+// the log, and is never what a screen says.
+// Review 66. Under every hour of a month's narrow day the zone's name took four lines of each card. A view whose
+// records are all on one zone names it once, in its header, and words each hour without it; records on different zones
+// keep their own names. And an hour is written as the reader's language writes a short time.
+test("a view's records on one zone share it, and an hour is written as the language writes a short time", () => {
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone, other = device === FDF ? 'Europe/Paris' : FDF, third = 'Asia/Tokyo';
+  assert.equal(sharedZone([other, other, other]), other, 'one zone: named once by the view');
+  assert.equal(sharedZone([other, third]), null, 'two zones: each record names its own');
+  assert.equal(sharedZone([]), null, 'no hour shown, no zone to name');
+  // A record sent with no zone is read on the device's clock, as its hour is worded.
+  assert.deepEqual([sharedZone([undefined, '']), sharedZone(['', other])], [device, null]);
+  assert.equal(sharedZone(new Set([other])), other, 'any list of zones');
+  // The hour a line says when its view has named the zone: the same words, without the name.
+  const nine = Date.UTC(2027, 0, 14, 13, 0), options = { day: '2-digit', month: 'short', ...shortTime('fr') };
+  const alone = slotWords(nine, 'fr', other, options, false);
+  assert.doesNotMatch(alone, /\(/);
+  assert.equal(slotWords(nine, 'fr', other, options), `${alone} (${zoneName(other, 'fr')})`);
+  assert.equal(slotWords(NaN, 'fr', other, options, false), null, 'and what is no instant is still no words');
+  // "2:00 AM" in English, "02:00" in French: never "02:00 AM", never "2:00" for a French reader.
+  const said = (clock, locale) => clockWords(clock, locale).replace(/\s/g, ' ');
+  assert.deepEqual([said('2027-01-12T02:00', 'en'), said('2027-01-12T14:30', 'en'), said('2027-01-12T00:05', 'en')], ['2:00 AM', '2:30 PM', '12:05 AM']);
+  assert.deepEqual([said('2027-01-12T02:00', 'fr'), said('2027-01-12T14:30', 'fr'), said('2027-01-12T00:05', 'fr')], ['02:00', '14:30', '00:05']);
+  assert.deepEqual([shortTime('en'), shortTime('fr')], [{ hour: 'numeric', minute: '2-digit' }, { hour: '2-digit', minute: '2-digit' }]);
+  // Beside a day the hour keeps the language's form.
+  assert.match(slotWords(Date.UTC(2027, 0, 12, 6, 0), 'en', FDF, { day: '2-digit', month: 'short', ...shortTime('en') }, false).replace(/\s/g, ' '), /^Jan 12,? (at )?2:00 AM$/);
+  assert.match(slotWords(Date.UTC(2027, 0, 12, 6, 0), 'fr', FDF, { day: '2-digit', month: 'short', ...shortTime('fr') }, false).replace(/\s/g, ' '), /^12 janv\.?,? (à )?02:00$/);
+  // A language Intl does not know is written as the default is, and never throws.
+  assert.equal(typeof shortTime('xx-not-a-language').hour, 'string');
+});
+
+test("a zone is named as a place's time in the reader's language, never by its identifier", () => {
+  // Engines word a name by their own data: "heure de l’Atlantique" or "heure normale de l’Atlantique".
+  const WORDS = {
+    fr: { [FDF]: /^heure (normale )?de l[’']Atlantique$/, 'Europe/Paris': /^heure (normale )?d[’']Europe centrale$/, 'Pacific/Auckland': /^heure (normale )?de la Nouvelle-Zélande$/, 'America/St_Johns': /^heure (normale )?de Terre-Neuve$/ },
+    en: { [FDF]: /^Atlantic (Standard )?Time$/, 'Europe/Paris': /^Central European (Standard )?Time$/, 'Pacific/Auckland': /^New Zealand (Standard )?Time$/, 'America/St_Johns': /^Newfoundland (Standard )?Time$/ },
+  };
+  for (const [locale, zones] of Object.entries(WORDS)) for (const [zone, words] of Object.entries(zones)) assert.match(zoneName(zone, locale), words, `${zone} in ${locale}`);
+  // In each of the app's languages: a name in words, with no stroke and no underscore, and not the identifier.
+  for (const locale of ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru']) for (const zone of [FDF, 'Europe/Paris', 'Pacific/Auckland', 'America/St_Johns', 'America/Cayenne', 'Indian/Reunion', 'Asia/Tokyo', 'America/Argentina/Buenos_Aires']) {
+    const name = zoneName(zone, locale);
+    assert.ok(name && name === name.trim() && !/[/_]/.test(name) && name !== zone, `${zone} in ${locale}: "${name}"`);
+  }
+  // The language is the reader's, not the device's.
+  assert.notEqual(zoneName(FDF, 'fr'), zoneName(FDF, 'en'));
+  assert.notEqual(zoneName(FDF, 'ja'), zoneName(FDF, 'en'));
+  // UTC is UTC in every language, however it is spelled; what names no zone has no name.
+  for (const locale of ['fr', 'en', 'ja']) assert.deepEqual([zoneName('UTC', locale), zoneName('Etc/UTC', locale)], ['UTC', 'UTC']);
+  for (const none of ['', null, undefined, 'Not/AZone', 'Paris', 9]) assert.equal(zoneName(none, 'fr'), '', String(none));
+  // An engine that knows no generic names (an older one) still says a place, in words: the one the identifier ends on.
+  const Real = Intl.DateTimeFormat;
+  Intl.DateTimeFormat = function (locale, options) { if (options?.timeZoneName === 'longGeneric') throw new RangeError('no generic names'); return new Real(locale, options); };
+  try {
+    assert.equal(zoneName('America/Indiana/Tell_City', 'fr'), 'Tell City');
+    assert.equal(zoneName('Africa/Porto-Novo', 'en'), 'Porto-Novo');
+  } finally { Intl.DateTimeFormat = Real; }
 });
 
 test('the same holds on a device in Auckland and in St. John\'s', { skip: !!process.env.BONZAI_ZONE_CHILD }, () => {
   // A run started from inside the test runner inherits its context and reports nothing, pass or fail: the child
-  // gets none, and must say it ran the four tests above.
+  // gets none, and must say it ran the six tests above.
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   for (const TZ of DEVICES) {
     const run = spawnSync(process.execPath, ['--test', fileURLToPath(import.meta.url)], { env: { ...env, TZ, BONZAI_ZONE_CHILD: '1' }, encoding: 'utf8' });
     assert.equal(run.status, 0, `${TZ}\n${run.stdout}\n${run.stderr}`);
-    assert.match(run.stdout, /pass 4\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
+    assert.match(run.stdout, /pass 6\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
   }
 });
 

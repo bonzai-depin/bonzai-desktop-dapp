@@ -23,7 +23,7 @@ const scope = getCurrentInstance()?.vnode.scopeId, scoped = scope ? { [scope]: "
 // `visit`: the field sets a visit's slot, and the line says so, in the brief's own words; any other time is "the time".
 const props = defineProps({ modelValue: { type: String, default: "" }, label: { type: String, default: "" }, timeZone: { type: String, default: "" }, visit: Boolean });
 const emit = defineEmits(["update:modelValue"]);
-const named = computed(() => `${props.label}${zoneSuffix(props.timeZone)}`);
+const named = computed(() => `${props.label}${zoneSuffix(props.timeZone, i18n.state.locale)}`);
 const moved = ref(null);
 function typed(value) {
   moved.value = skippedClock(value, slotZone(props.timeZone));

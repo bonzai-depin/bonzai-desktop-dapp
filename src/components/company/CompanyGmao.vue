@@ -227,13 +227,14 @@
               </button>
             </div>
             <p class="ops-subtitle">{{ todayLabel }}</p>
+            <p v-if="hoursOn(agendaZone)" class="ops-subtitle ops-hours-zone" data-hours-zone="agenda">{{ hoursOn(agendaZone) }}</p>
             <button
               v-for="w in todayOrders"
               :key="w.id"
               class="ops-agenda-item"
               @click="open(w)"
             >
-              <time class="bz-metric">{{ time(w.scheduledAt) }}</time
+              <time class="bz-metric">{{ hour(w.scheduledAt, w) }}<small v-if="awayZone(w, agendaZone)">{{ awayZone(w, agendaZone) }}</small></time
               ><span
                 ><strong>{{ w.title }}</strong
                 ><small
@@ -338,7 +339,7 @@
                   }}<small>{{ siteName(w.siteId) }}</small>
                 </td>
                 <td>
-                  {{ planningDate(w) ? date(planningDate(w), !!w.scheduledAt) : ui("Sans date")
+                  {{ planningDate(w) ? date(planningDate(w), !!w.scheduledAt, w) : ui("Sans date")
                   }}<small>{{ w.assigneeHuman || ui("Non affectée") }}</small>
                 </td>
                 <td>
@@ -421,6 +422,7 @@
               >event_repeat</span
             >{{ ui("Préparer les 90 prochains jours") }}</button>
         </div>
+        <p v-if="hoursOn(planningZone)" class="ops-subtitle ops-hours-zone" data-hours-zone="planning">{{ hoursOn(planningZone) }}</p>
         <div class="ops-legend" data-tour="schedule-legend">
           <span v-for="s in legend" :key="s.code" :class="'process-' + s.code"
             ><i></i>{{ s.label }}</span
@@ -447,10 +449,11 @@
             class="ops-calendar-day"
             :class="{
               outside: day.getMonth() !== month.getMonth(),
-              today: dayKey(day) === dayKey(now),
+              today: dayKey(day) === today,
             }"
             role="gridcell"
-            :aria-label="date(day.getTime(), false)"
+            :data-day="dayKey(day)"
+            :aria-label="gridDay(day)"
           >
             <span class="ops-day-number bz-metric">{{ day.getDate() }}</span
             ><button
@@ -461,7 +464,7 @@
               @click="open(w)"
             >
               <small
-                ><span class="ops-kind" :class="'kind-' + w.type">{{ kindLabel(w) }}</span>{{ w.scheduledAt ? time(w.scheduledAt) : ui("Échéance") }}</small
+                ><span class="ops-kind" :class="'kind-' + w.type">{{ kindLabel(w) }}</span>{{ w.scheduledAt ? hour(w.scheduledAt, w) : ui("Échéance") }}<span v-if="w.scheduledAt && awayZone(w, planningZone)" class="ops-event-zone">{{ awayZone(w, planningZone) }}</span></small
               ><strong>{{ w.title }}</strong
               ><span>{{ w.assigneeHuman || ui("À affecter") }}</span>
               <span class="ops-calendar-event__state">{{ stateFor(w).label }}</span>
@@ -479,7 +482,7 @@
             @click="open(w)"
           >
             <time
-              >{{ date(planningDate(w))
+              >{{ date(planningDate(w), !!w.scheduledAt, w, !planningZone)
               }}{{ w.scheduledAt ? "" : ui("· à programmer") }}</time
             ><span class="ops-task-main"
               ><strong>{{ w.title }}</strong
@@ -731,7 +734,7 @@
           }}</span>
           <div>
             <small
-              >{{ orderReference(woFor(m)) }} · {{ date(m.createdAt) }}</small
+              >{{ orderReference(woFor(m)) }} · {{ date(m.createdAt, true, woFor(m)) }}</small
             >
             <h3>{{ m.subject }}</h3>
             <p>{{ m.recipient }}</p>
@@ -884,7 +887,7 @@
           </template>
           <ul v-if="reportDraftsFor(selected.id).length" class="ops-report-drafts">
             <li v-for="(d, index) in reportDraftsFor(selected.id)" :key="d.id">
-              <span><strong>{{ ui("Révision {revision}", { revision: d.metadata?.revision || 1 }) }}</strong><small>{{ date(d.createdAt) }} · {{ ui("{count} enregistrement(s) source", { count: d.metadata?.sourceRecordIds?.length || 0 }) }}</small></span>
+              <span><strong>{{ ui("Révision {revision}", { revision: d.metadata?.revision || 1 }) }}</strong><small>{{ date(d.createdAt, true, selected) }} · {{ ui("{count} enregistrement(s) source", { count: d.metadata?.sourceRecordIds?.length || 0 }) }}</small></span>
               <span class="ops-report-draft-actions"><button class="bz-btn bz-btn--ghost" :disabled="busy" @click="preview(d)">{{ ui("Ouvrir") }}</button><button v-if="index === 0" class="bz-btn" :disabled="busy" @click="produceReport(selected)">{{ ui("Produire le compte-rendu (PDF)") }}</button></span>
             </li>
           </ul>
@@ -898,7 +901,7 @@
           >
             <span class="material-symbols-outlined" aria-hidden="true"
               >event</span
-            >{{ date(selected.scheduledAt) }}</button
+            >{{ date(selected.scheduledAt, true, selected) }}</button
           ><button
             class="bz-btn bz-btn--ghost"
             @click="edit('message', { workOrderId: selected.id })"
@@ -969,7 +972,7 @@
               <span class="material-symbols-outlined" aria-hidden="true"
                 >description</span
               ><span
-                >{{ d.filename }}<small>{{ date(d.createdAt) }}</small></span
+                >{{ d.filename }}<small>{{ date(d.createdAt, true, selected) }}</small></span
               ><span class="material-symbols-outlined" aria-hidden="true"
                 >open_in_new</span
               >
@@ -1007,7 +1010,7 @@
             <ol class="ops-timeline">
               <li v-for="e in related('events').slice(0, 40)" :key="e.id">
                 <small
-                  >{{ date(e.happenedAt) }} ·
+                  >{{ date(e.happenedAt, true, selected) }} ·
                   {{ e.actorName || e.actorRole || "BonzAI" }}</small
                 ><strong>{{
                   e.toStatus ? statusLabel(e.toStatus) : eventLabel(e.eventType)
@@ -1934,7 +1937,7 @@ import CompanyPdfSignature from "./CompanyPdfSignature.vue";
 import { interventionProgress, GAS_CONTRACT_TERMS, calculateGasContractQuote, gasProfileApplies } from "../../services/company/gmaoProcess.js";
 import GmaoDialog from "./GmaoDialog.vue";
 import ZoneClockInput from "./ZoneClockInput.vue";
-import { clockAt, slotZone, typedInstant } from "../../shared/proposalDay.js";
+import { clockAt, dateIn, sharedZone, shortTime, slotWords, slotZone, typedInstant, zoneNote } from "../../shared/proposalDay.js";
 import {
   workOrderIntakePayload,
   statusLabel as rawStatusLabel,
@@ -2132,7 +2135,7 @@ const todayOrders = computed(() =>
       (w) =>
         !closed(w) &&
         w.scheduledAt &&
-        dayKey(w.scheduledAt) === dayKey(now.value),
+        dayOf(w.scheduledAt, w) === dayOf(now.value, w),
     )
     .sort((a, b) => a.scheduledAt - b.scheduledAt),
 );
@@ -2265,11 +2268,9 @@ const planned = computed(() =>
         (!technician.value || w.assigneeHuman === technician.value) &&
         (planMode.value === "week"
           ? calendarDays.value.some(
-              (d) => dayKey(d) === dayKey(planningDate(w)),
+              (d) => dayKey(d) === dayOf(planningDate(w), w),
             )
-          : new Date(planningDate(w)).getMonth() === month.value.getMonth() &&
-            new Date(planningDate(w)).getFullYear() ===
-              month.value.getFullYear()),
+          : dayOf(planningDate(w), w).slice(0, 7) === dayKey(month.value).slice(0, 7)),
     )
     .sort((a, b) => planningDate(a) - planningDate(b)),
 );
@@ -2279,7 +2280,7 @@ const onDay = (d) =>
       (w) =>
         planningDate(w) &&
         w.status !== "cancelled" &&
-        dayKey(planningDate(w)) === dayKey(d) &&
+        dayOf(planningDate(w), w) === dayKey(d) &&
         (!planningSite.value || w.siteId === planningSite.value) &&
         (!technician.value || w.assigneeHuman === technician.value),
     )
@@ -2308,6 +2309,7 @@ const monthLabel = computed(() =>
 const preventiveNotice = r => ui("{count} visites préparées.",{count:r.generated})+(r.skipped?.length?' '+ui("{count} gammes sans équipement correspondant.",{count:r.skipped.length}):'');
 const todayLabel = computed(() =>
   new Date(now.value).toLocaleDateString(i18n.state.locale, {
+    timeZone: slotZone(data.value.timeZone),
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -2341,21 +2343,41 @@ const money = (v) =>
   new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(
     Number(v || 0) / 100,
   );
-const date = (v, withTime = true) =>
+// Every date this view lists is read on its record's clock, as the fields that set it are (review 48): a work order or
+// a site carries its zone (its contract's, else the company's, as main sends it), what belongs to a dossier reads its
+// work order's, and anything else the company's. Never the device's: a visit at 09:00 in Fort-de-France was listed at
+// 02:00 the next day from Auckland, and stood on the next day of the planning. An hour is named with its zone when
+// the device reads another (slotWords), as in the brief.
+const clockOf = (record) => record?.timeZone || data.value.timeZone;
+// (`named` false: the line's view names the zone once, in its header.)
+const date = (v, withTime = true, record, named = true) =>
   v
-    ? new Date(v).toLocaleString(i18n.state.locale, {
+    ? (slotWords(v, i18n.state.locale, clockOf(record), {
         day: "2-digit",
         month: "short",
         ...(withTime
-          ? { hour: "2-digit", minute: "2-digit" }
+          ? shortTime(i18n.state.locale)
           : { year: "numeric" }),
-      })
+      }, named) ?? ui("date inconnue"))
     : ui("À planifier");
-const time = (v) =>
-  new Date(v).toLocaleTimeString(i18n.state.locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+// In the agenda and in the planning the hour is said alone, as the reader's language writes a short time. Its zone is
+// named only when the device reads another clock, as a place's time in the reader's language (zoneName), and once:
+// in the view's header when every visit shown is on the same zone (review 66: under each hour, the same name filled
+// the cards of a month's narrow day), under the hour of each visit when they are on different zones.
+const hour = (v, record) => new Date(v).toLocaleTimeString(i18n.state.locale, { ...shortTime(i18n.state.locale), timeZone: slotZone(clockOf(record)) });
+const awayZone = (record, shared) => (shared ? "" : zoneNote(clockOf(record), i18n.state.locale));
+const hoursOn = (shared) => { const zone = shared ? zoneNote(shared, i18n.state.locale) : ""; return zone ? i18n.t("companyScreen.hoursOn", { zone }) : ""; };
+// The zone shared by the hours a view shows: today's visits, and what the planning's grid and list hold as filtered.
+const agendaZone = computed(() => sharedZone(todayOrders.value.map(clockOf)));
+const planningZone = computed(() => sharedZone([...(planMode.value === "list" ? [] : calendarDays.value.flatMap(onDay)), ...planned.value].filter((w) => w.scheduledAt).map(clockOf)));
+// The calendar date an instant falls on where its record is, "YYYY-MM-DD": the day the planning puts a visit on, and
+// the one "today" is compared with.
+const dayOf = (v, record) => dateIn(v, slotZone(clockOf(record)));
+// A day of the planning's grid is a calendar date, built from the device's own year, month and day: it is worded as
+// built, whatever zone the team keeps.
+const gridDay = (day) => day.toLocaleDateString(i18n.state.locale, { day: "2-digit", month: "short", year: "numeric" });
+// Today where the team is: the day the grid marks and the agenda is headed with.
+const today = computed(() => dateIn(now.value, slotZone(data.value.timeZone)));
 const documentTypes = {
   get work_order() { return ui("Ordre d’intervention"); },
   get supplier_proforma() { return ui("Proforma fournisseur"); },
@@ -2557,8 +2579,11 @@ function edit(type, row = {}) {
     form.partsUsed = "";
   }
   if (type === "contract") {
-    form.startsAt = row.startsAt ? dayKey(row.startsAt) : "";
-    form.endsAt = row.endsAt ? dayKey(row.endsAt) : "";
+    // A contract's days are kept as the calendar date typed, at midnight UTC (submitEditor): they are read back as
+    // that date. Read on the device's clock, a device west of Greenwich showed the day before, and saving the form
+    // moved the contract a day earlier each time.
+    form.startsAt = row.startsAt ? dateIn(row.startsAt, "UTC") : "";
+    form.endsAt = row.endsAt ? dateIn(row.endsAt, "UTC") : "";
   }
   if (type === "procurement") {
     form.amount = Number(row.amountCents || 0) / 100;
@@ -3323,6 +3348,16 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   color: var(--bz-accent);
 }
+/* The zone an hour is said on, under it, in the body's own face: the figure stays the hour. A zone is named in a
+   few words ("heure de l’Atlantique"): they wrap under the hour, between words, and the hour's column stays the
+   narrow one beside the visit's title. */
+.ops-agenda-item time small {
+  font-family: var(--bz-font-body);
+  font-style: normal;
+  font-weight: var(--bz-weight-regular);
+  letter-spacing: 0;
+  max-width: 14ch;
+}
 .ops-agenda-item small,
 .ops-summary small,
 .ops-document small {
@@ -3605,6 +3640,15 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--bz-fg);
   font-weight: 500;
+}
+/* The zone an hour is said on, on its own line under it: a place's time, in a few words that wrap between them. */
+.ops-calendar-event .ops-event-zone {
+  display: block;
+}
+/* The zone every hour of the planning is said on, once, between its toolbar and its legend. (In the agenda the line
+   follows the day, with a subtitle's own margins.) */
+.ops-toolbar + .ops-hours-zone {
+  margin: 0 0 var(--bz-space-4);
 }
 .ops-calendar-event small,
 .ops-calendar-event > span {

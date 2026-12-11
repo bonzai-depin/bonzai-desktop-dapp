@@ -421,6 +421,8 @@ const rows = {
   setMediaSequential: ["One at a time", "逐个生成", "하나씩", "1つずつ", "De uno en uno", "Un à la fois", "По одному"],
   setMediaParallel: ["Several at once", "同时生成多个", "여러 개 동시에", "複数を同時に", "Varios a la vez", "Plusieurs à la fois", "Несколько сразу"],
   setMediaLimit: ["Media parallel limit", "同时进行的媒体生成数", "동시에 진행할 미디어 생성 수", "同時に行うメディア生成数", "Generaciones de medios a la vez", "Générations de médias en même temps", "Генераций медиа одновременно"],
+  // The zone a view's hours are read on, named once in its header when the device reads another clock.
+  hoursOn: ["Hours: {zone}", "时间：{zone}", "시간: {zone}", "時刻：{zone}", "Horas: {zone}", "Heures : {zone}", "Время: {zone}"],
   setMediaLimitTip: ["The most media generations running at the same time, from 1 to 8. Used when several run at once.", "同时进行的媒体生成数量上限，1 到 8。仅在同时生成多个时使用。", "동시에 진행되는 미디어 생성의 최대 수(1~8)입니다. 여러 개를 동시에 생성할 때 사용됩니다.", "同時に行うメディア生成の上限（1〜8）です。複数を同時に生成する場合に使われます。", "El máximo de generaciones de medios a la vez, de 1 a 8. Se usa cuando se generan varios a la vez.", "Le nombre maximal de générations de médias en même temps, de 1 à 8. Sert quand plusieurs tournent à la fois.", "Наибольшее число генераций медиа одновременно, от 1 до 8. Используется, когда идут несколько сразу."],
 };
 const locales = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];

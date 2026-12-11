@@ -132,17 +132,63 @@ export function skippedClock(clock, timeZone = "UTC") {
   return kept && kept !== asked ? { asked, kept, ms } : null;
 }
 /** A wall clock "YYYY-MM-DDTHH:MM" in the reader's words, as it is written: no zone moves it. "" for none. */
-export function clockWords(clock, locale, options = { hour: "2-digit", minute: "2-digit" }) {
+export function clockWords(clock, locale, options = shortTime(locale)) {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(typeof clock === "string" ? clock : "");
   if (!m || !Number.isFinite(dateDay(`${m[1]}-${m[2]}-${m[3]}`)) || Number(m[4]) > 23 || Number(m[5]) > 59) return "";
   return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(new Date(utcOf(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]))));
 }
 /** The zone a slot is read in: the one sent with it, else this device's. */
 export const slotZone = (timeZone) => validZone(timeZone) || deviceZone() || "UTC";
-/** A zone as it is said beside a time, or "" when the device reads the same zone and the time needs no name. */
-export const zoneNote = (timeZone) => { const zone = slotZone(timeZone); return zone === deviceZone() ? "" : zone.replace(/_/g, " "); };
-/** A zone as it is written after a field's label, " (America/Martinique)", or "" when the device reads the same. */
-export const zoneSuffix = (timeZone) => (zoneNote(timeZone) ? ` (${zoneNote(timeZone)})` : "");
+const ZONE_NAMES = new Map();
+/**
+ * A zone as its owner reads it: the time of a place, in the reader's language ("heure de l’Atlantique", "Atlantic
+ * Time"), never the identifier programs keep ("America/Martinique"), which reads as a path and breaks at its slash
+ * (review 64, D1). The name is Intl's own generic long name for the zone, so it is the one the reader's system uses.
+ * UTC is "UTC" in every language. Where Intl has no name (an engine without generic names), the place the identifier
+ * ends on is said, in words: "St Johns". "" for what names no zone.
+ */
+export function zoneName(timeZone, locale) {
+  const zone = validZone(timeZone);
+  if (!zone) return "";
+  if (zone === "UTC") return "UTC";
+  const key = `${locale || ""}|${zone}`;
+  if (ZONE_NAMES.has(key)) return ZONE_NAMES.get(key);
+  let name = "";
+  try { name = new Intl.DateTimeFormat(locale || undefined, { timeZone: zone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((part) => part.type === "timeZoneName")?.value || ""; } catch { name = ""; }
+  // An identifier given back as it was sent is no name.
+  if (!name.trim() || name === zone) name = zone.slice(zone.lastIndexOf("/") + 1).replace(/_/g, " ");
+  ZONE_NAMES.set(key, (name = name.trim()));
+  return name;
+}
+/** A zone as it is said beside a time (`zoneName`), or "" when the device reads the same zone and the time needs no name. */
+export const zoneNote = (timeZone, locale) => { const zone = slotZone(timeZone); return zone === deviceZone() ? "" : zoneName(zone, locale); };
+/** A zone as it is written after a field's label, " (heure de l’Atlantique)", or "" when the device reads the same. */
+export const zoneSuffix = (timeZone, locale) => { const note = zoneNote(timeZone, locale); return note ? ` (${note})` : ""; };
+/**
+ * Review 66. The one zone the hours of a view are read on, when every record it shows is on the same: the view names
+ * it once, in its header (`zoneNote`), and each hour stands alone. Named under every hour, the same few words filled
+ * each card of a month's narrow day. null when the records are on different zones (each hour keeps its own name) and
+ * when the view shows no hour.
+ */
+export function sharedZone(zones) {
+  const seen = new Set(Array.from(zones, slotZone));
+  return seen.size === 1 ? [...seen][0] : null;
+}
+const SHORT_HOURS = new Map();
+/**
+ * Review 66. An hour and its minutes as the reader's language writes a short time, for Intl, beside a day's options:
+ * "2:00 AM" in English and "02:00" in French. Asked as two digits everywhere, English read "02:00 AM", which no
+ * clock shows; asked as a plain number everywhere, French read "2:00".
+ */
+export function shortTime(locale) {
+  const key = locale || "";
+  if (!SHORT_HOURS.has(key)) {
+    let hour = "2-digit";
+    try { hour = new Intl.DateTimeFormat(locale || undefined, { timeStyle: "short", timeZone: "UTC" }).formatToParts(new Date(Date.UTC(2024, 0, 1, 6))).find((part) => part.type === "hour")?.value.length === 1 ? "numeric" : "2-digit"; } catch { hour = "2-digit"; }
+    SHORT_HOURS.set(key, hour);
+  }
+  return { hour: SHORT_HOURS.get(key), minute: "2-digit" };
+}
 /**
  * Review 48. What a date-time field holds ("YYYY-MM-DDTHH:MM") as the instant to keep, read on its record's clock
  * (its contract's zone, else its company's, as main sends it), never the device's: a time typed in Auckland for a
@@ -155,13 +201,14 @@ export function typedInstant(clock, timeZone = "UTC") {
   return Number.isFinite(ms) ? ms : null;
 }
 /**
- * An instant in words on its zone's clock, named with the zone when the device reads another. null for what is no
+ * An instant in words on its zone's clock, named with the zone (`zoneName`) when the device reads another. null for what is no
  * instant (nothing, text, a number no calendar holds): the screen says the date is unknown, where wording it threw
  * "Invalid time value" and froze the line it was on, or read nothing as 1 January 1970 (review 37).
+ * `named` false leaves the zone unsaid: for a line of a view whose header names it once (`sharedZone`).
  */
-export function slotWords(ms, locale, timeZone, options = { dateStyle: "medium", timeStyle: "short" }) {
+export function slotWords(ms, locale, timeZone, options = { dateStyle: "medium", timeStyle: "short" }, named = true) {
   if (!Number.isFinite(ms) || Math.abs(ms) > MAX_MS) return null;
-  const words = new Intl.DateTimeFormat(locale, { ...options, timeZone: slotZone(timeZone) }).format(new Date(ms)), note = zoneNote(timeZone);
+  const words = new Intl.DateTimeFormat(locale, { ...options, timeZone: slotZone(timeZone) }).format(new Date(ms)), note = named ? zoneNote(timeZone, locale) : "";
   return note && (options.timeStyle || options.hour) ? `${words} (${note})` : words;
 }
 

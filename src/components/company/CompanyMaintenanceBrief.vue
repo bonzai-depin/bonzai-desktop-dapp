@@ -6,7 +6,7 @@ import { vCount } from "../../services/company/countUp.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { readableBrief, unreadLine } from "../../shared/briefShape.js";
-import { clockAt, clockWords, instantAt, skippedClock, slotWords, slotZone, zoneNote } from "../../shared/proposalDay.js";
+import { clockAt, clockWords, instantAt, shortTime, skippedClock, slotWords, slotZone, zoneSuffix } from "../../shared/proposalDay.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import { estimateText } from "../../shared/fieldReport.js";
 import * as gmao from "../../services/company/gmao.js";
@@ -334,11 +334,11 @@ const decideRequest = (r, decision, reason) => mark(`request:${r.id}`) || run(()
 // What standing instructions prepared: the evidence is shown, the text or the slot can be changed, one decision settles it.
 const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives"), announce: ui("Annonces de visite"), followup_offer: ui("Propositions de suite au client") })[kind] || kind;
 // Named with its zone when the owner's device reads another (review 34): the hour said is the one kept on site.
-const when = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) ?? ui("date inconnue");
+const when = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { weekday: "long", day: "numeric", month: "long", ...shortTime(i18n.state.locale) }) ?? ui("date inconnue");
 // The slot field shows the contract's clock, and what is typed in it is read on that clock.
 const localInput = (r) => clockAt(r.scheduledAt, slotZone(r.timeZone));
 const typedSlot = (r) => instantAt(slots.value[r.id], slotZone(r.timeZone));
-const slotLabel = (r) => (zoneNote(r.timeZone) ? `${ui("Créneau proposé")} (${zoneNote(r.timeZone)})` : ui("Créneau proposé"));
+const slotLabel = (r) => `${ui("Créneau proposé")}${zoneSuffix(r.timeZone, i18n.state.locale)}`;
 const drafts = ref({}), slots = ref({}), readOk = ref({});
 // A time the contract's clock skips, the night it goes forward, is kept past the change: the field shows the hour
 // kept as soon as the missing one is typed, and the line under it says so (review 37), where 03:30 was booked for a

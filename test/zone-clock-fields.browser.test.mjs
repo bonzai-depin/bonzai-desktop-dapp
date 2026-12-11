@@ -5,6 +5,10 @@
 // met or missed against that wrong hour. Each field now shows the record's clock (its contract's zone, else its
 // team's, as main sends it), names the zone when the device reads another, sends the instant of that clock, and says
 // so under the field when the time typed is one that clock skips.
+//
+// The lists and the planning read the same clock (the walk of 2026-12-11). A visit at 09:00 in Fort-de-France was
+// listed at 02:00 the next day from Auckland and stood on the next day of the planning, "today" was the device's
+// day, and a contract's days opened a day early on a device west of Greenwich, then were saved so.
 import test from 'node:test';
 // Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
 import './helpers/local-host.mjs';
@@ -13,6 +17,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { clockAt, instantAt, noonOf, dateIn, skippedClock, clockWords } from '../src/shared/proposalDay.js';
+import { placesOf, literal, cutWords, watchZoneIds, zoneIdsSaid } from './helpers/zone-place.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
 const HOUR = 3600000, DAY = 24 * HOUR, ZONE = 'America/Martinique', PARIS = 'Europe/Paris';
 // Two devices away from the site, one of them on a half-hour zone, and one on the site's own clock.
@@ -23,22 +29,29 @@ const SLOT = Math.floor(Date.now() / DAY) * DAY + 4 * DAY + 13 * HOUR;
 let gap = null;
 for (let d = 1; d <= 366 && !gap; d++) gap = skippedClock(`${dateIn(Date.now() + d * DAY, PARIS)}T02:30`, PARIS);
 const skipped = (words) => `02:30 n’existe pas le ${clockWords(gap.asked, 'fr', { weekday: 'long', day: 'numeric', month: 'long' })} ; ${words} sur 03:30.`;
-const named = (label, zone, device) => (zone === device ? label : `${label} (${zone})`);
+// A zone is named as its place's time, in the app's language, as the browser that draws the page names it (review 64).
+const PLACE = {};
+const named = (label, zone, device) => (zone === device ? label : `${label} (${PLACE[zone]})`);
 // "Now" on a clock, as a field filled while the page opened may show it: this minute or the one before.
 const nowOn = (zone) => [clockAt(Date.now(), zone), clockAt(Date.now() - 60000, zone)];
 
-async function blank(browser, timezoneId, { theme = 'dark', width = 1440 } = {}) {
+async function blank(browser, timezoneId, { theme = 'dark', width = 1440, at = null } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 1000 }, timezoneId, locale: 'fr-FR' });
   const page = await context.newPage(), errors = [];
+  // No screen of this file says a zone the way a program does: each test's `errors` would hold it (review 65).
+  await watchZoneIds(page, errors);
+  // A test that reads "today" sets the instant it is read at: timers still run.
+  if (at != null) await page.clock.setFixedTime(at);
   page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
   assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), timezoneId, 'the device reads its own zone');
+  Object.assign(PLACE, await placesOf(page));
   return { page, errors, context };
 }
 const settled = async (page) => {
-  await page.evaluate(() => document.fonts.ready);
+  await waitForFonts(page); // an icon drawn before its font is its ligature word
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 };
 // The field looks like the other fields of its form: the view's own rules for an input reach it.
@@ -47,20 +60,20 @@ const looksLike = (field, other) => Promise.all([field, other].map((l) => l.eval
 // ── Maintenance: the request's time, the slot, the arrival and the departure ─────────────────────────────────────
 async function maintenance(browser, device, options) {
   const opened = await blank(browser, device, options), { page } = opened;
-  await page.evaluate(async ({ SLOT, ZONE, PARIS, HOUR }) => {
+  await page.evaluate(async ({ SLOT, ZONE, PARIS, HOUR, given }) => {
     const source = await fetch('/src/components/company/CompanyGmao.vue').then((r) => r.text());
     const { createApp, h, reactive, ref } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: View } = await import('/src/components/company/CompanyGmao.vue');
     const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
-    i18n.setLocale('fr');
+    i18n.setLocale(given.locale || 'fr');
     const now = Date.now(), order = (id, title, fields) => ({ id, workOrderNumber: `OT-2027-00${id.slice(-1)}`, title, siteId: 's1', priority: 'P2', type: 'corrective', reportedAt: now - 86400000, durationMinutes: 60, assigneeHuman: 'Lucas Bernard', timeZone: ZONE, ...fields });
     // As main sends it: the team keeps Paris, its contract Fort-de-France, and each site and work order carries its zone.
     const data = reactive({
       timeZone: PARIS, contract: { name: 'Opérations', timezone: ZONE }, kpis: {},
-      clients: [{ id: 'a', name: 'Ateliers Martin', email: 'sophie@example.invalid' }], serviceContracts: [], suppliers: [],
+      clients: [{ id: 'a', name: 'Ateliers Martin', email: 'sophie@example.invalid' }], serviceContracts: given.contracts || [], suppliers: [],
       sites: [{ id: 's1', clientId: 'a', name: 'Siège · Fort-de-France', active: true, timeZone: ZONE }, { id: 's2', clientId: 'a', name: 'Dépôt · Paris', active: true, timeZone: PARIS }],
       assets: [], plans: [], procurements: [], quotes: [], invoices: [], documents: [], events: [], attachmentSheets: [], notifications: [], handoffs: [], documentIntake: [], outbox: [],
-      workOrders: [
+      workOrders: given.orders ? given.orders.map((o) => order(o.id, o.title, o)) : [
         order('wo1', 'Climatisation à l’arrêt', { status: 'assigned', scheduledAt: SLOT }),
         order('wo2', 'Groupe froid en défaut', { status: 'on_site', scheduledAt: now - 2 * HOUR, interventionStartedAt: now - HOUR }),
         order('wo3', 'Contrôle ventilation', { status: 'assigned', siteId: 's2', scheduledAt: SLOT, timeZone: PARIS }),
@@ -70,11 +83,12 @@ async function maintenance(browser, device, options) {
     // A work order created is kept and opened, as the team's own store does.
     const createGmaoWorkOrder = async (input) => { calls.push({ action: 'createGmaoWorkOrder', args: [input] }); const record = { ...input, id: `new-${calls.length}`, status: 'reported', repairMode: 'none', workOrderNumber: 'OT-2027-009', reportedAt: Date.now(), timeZone: data.sites.find((site) => site.id === input.siteId)?.timeZone }; data.workOrders.push(record); return record; };
     const store = new Proxy({ state: { activeId: 'maintenance', companies: [] }, createGmaoWorkOrder }, { get: (target, name) => target[name] ?? (typeof name === 'string' ? async (...args) => { calls.push({ action: name, args }); return {}; } : undefined) });
-    const view = ref(null);
+    const view = ref(null), shown = ref(given.view || 'cockpit');
     window.__open = (id) => view.value.openWorkOrder(id);
-    createApp({ render: () => h(View, { ref: view, gmao: data, store }) }).use(createI18nPlugin()).mount('#app');
-  }, { SLOT, ZONE, PARIS, HOUR });
-  await page.getByRole('heading', { name: 'Actions à traiter' }).waitFor();
+    window.__show = (name) => { shown.value = name; };
+    createApp({ render: () => h(View, { ref: view, gmao: data, store, initialView: shown.value }) }).use(createI18nPlugin()).mount('#app');
+  }, { SLOT, ZONE, PARIS, HOUR, given: { orders: options?.orders || null, contracts: options?.contracts || null, view: options?.view || null, locale: options?.locale || '' } });
+  if (!options?.view) await page.getByRole('heading', { name: 'Actions à traiter' }).waitFor();
   return opened;
 }
 // The open form: the dossier a form is opened from is a dialog too, and stays behind it.
@@ -92,10 +106,10 @@ for (const device of DEVICES)
       const received = dialog.locator('input[type=datetime-local]');
       const label = await received.getAttribute('aria-label');
       assert.ok(nowOn(PARIS).includes(await received.inputValue()), `now in Paris, read ${await received.inputValue()}`);
-      assert.equal(label.endsWith(' (Europe/Paris)'), device !== PARIS);
+      assert.equal(label.endsWith(` (${PLACE[PARIS]})`), device !== PARIS);
       await dialog.getByRole('combobox', { name: /^Site/ }).selectOption('s1');
       await page.waitForFunction((clocks) => clocks.includes(document.querySelector('dialog[open] input[type=datetime-local]').value), nowOn(ZONE));
-      const title = label.replace(' (Europe/Paris)', '');
+      const title = label.replace(` (${PLACE[PARIS]})`, '');
       assert.equal(await received.getAttribute('aria-label'), named(title, ZONE, device));
       assert.equal((await received.locator('xpath=..').innerText()).trim(), named(title, ZONE, device), 'the label reads the same');
       assert.deepEqual(...await looksLike(received, dialog.getByLabel('Objet de l’intervention', { exact: true })).then(([a, b]) => [a, b]));
@@ -205,6 +219,255 @@ test('maintenance: a visit typed as preventive is saved as preventive, on the da
   } finally { await browser.close(); }
 });
 
+// 09:30 on Tuesday 12 January 2027 in Fort-de-France: 14:30 that day in Paris, where the team is, 10:00 in St. John's,
+// and already 02:30 on Wednesday in Auckland.
+const READ_AT = Date.UTC(2027, 0, 12, 13, 30);
+for (const device of DEVICES)
+  test(`maintenance: a visit at 09:00 in Fort-de-France is listed at 09:00, on its own day of the planning, read from ${device}`, { skip: !url, timeout: 180000 }, async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+    try {
+      const at = (clock) => instantAt(clock, ZONE), away = device !== ZONE;
+      const { page, errors, context } = await maintenance(browser, device, { at: READ_AT, view: 'today', orders: [
+        { id: 'wo1', title: 'Visite du mardi', status: 'assigned', scheduledAt: at('2027-01-12T09:00') },
+        // Early on the site's Tuesday: Monday evening in St. John's is not it, and it is Tuesday evening in Auckland.
+        { id: 'wo2', title: 'Tournée de nuit', status: 'assigned', scheduledAt: at('2027-01-12T02:00') },
+        // Early on the site's Wednesday: already "today" on a device in Auckland, and not at the site.
+        { id: 'wo3', title: 'Visite du mercredi', status: 'assigned', scheduledAt: at('2027-01-13T01:00') },
+        // A planned visit without a slot is a day, kept at noon where the site is: no hour is said for it.
+        { id: 'wo4', title: 'Entretien annuel', status: 'reported', type: 'preventive', preventiveDueAt: noonOf('2027-01-14', ZONE) },
+        // The last evening of the week at the site is the next week on a device ahead of it, and the last evening of the
+        // month the next month.
+        { id: 'wo5', title: 'Astreinte du dimanche', status: 'assigned', scheduledAt: at('2027-01-17T22:00') },
+        { id: 'wo6', title: 'Dernière visite de janvier', status: 'assigned', scheduledAt: at('2027-01-31T22:00') },
+      ], contracts: [{ id: 'c1', clientId: 'a', name: 'Contrat annuel', startsAt: Date.UTC(2027, 0, 1), endsAt: Date.UTC(2027, 11, 31) }] });
+      const words = (locator) => locator.evaluateAll((nodes) => nodes.map((n) => n.innerText.replace(/\s+/g, ' ').trim()));
+      // The zone is the site's place, in the owner's words; its identifier is nowhere on the screen (review 64, D1).
+      const place = PLACE[ZONE], beside = literal(` (${place})`);
+
+      // Today is the site's Tuesday for its visits, and the team's Tuesday in the heading, whatever day the device is on.
+      await page.locator('.ops-agenda-item').first().waitFor();
+      // (Every visit is at one site: the hours stand alone, and their zone is said once, under the day, when the device
+      // reads another clock. Review 66.)
+      assert.deepEqual(await words(page.locator('.ops-agenda-item time')), ['02:00', '09:00'], 'the visits of the site’s day, at the site’s hours');
+      assert.deepEqual(await words(page.locator('[data-hours-zone=agenda]')), away ? [`Heures : ${place}`] : [], 'their zone once, under the day');
+      assert.deepEqual(await words(page.locator('.ops-agenda-item strong')), ['Tournée de nuit', 'Visite du mardi']);
+      assert.match((await words(page.locator('.ops-subtitle'))).join(' | '), /mardi 12 janvier/);
+
+      // The list of interventions says the same hour, and a day for the visit that has no slot.
+      await page.evaluate(() => window.__show('interventions'));
+      const row = (title) => page.locator('tr', { hasText: title });
+      await row('Visite du mardi').waitFor();
+      const tuesday = (await words(row('Visite du mardi').locator('td').nth(3)))[0], yearly = (await words(row('Entretien annuel').locator('td').nth(3)))[0];
+      assert.match(tuesday, away ? new RegExp(`^12 janv\\.?,? (à )?09:00${beside}`) : /^12 janv\.?,? (à )?09:00(?! \()/, tuesday);
+      assert.match(yearly, /^14 janv\.? 2027/, yearly);
+      assert.doesNotMatch(yearly, /\d\d:\d\d/, 'a planned day has no hour');
+
+      // The planning puts each visit on the day it is at the site.
+      await page.evaluate(() => window.__show('planning'));
+      const cell = (day) => page.locator(`.ops-calendar-day[data-day="${day}"]`);
+      await cell('2027-01-12').waitFor();
+      const on = async (day) => words(cell(day).locator('.ops-calendar-event strong'));
+      assert.deepEqual([await on('2027-01-12'), await on('2027-01-13'), await on('2027-01-14'), await on('2027-01-17'), await on('2027-01-31')], [['Tournée de nuit', 'Visite du mardi'], ['Visite du mercredi'], ['Entretien annuel'], ['Astreinte du dimanche'], ['Dernière visite de janvier']]);
+      assert.deepEqual(await on('2027-01-11'), [], 'nothing slips to the day before');
+      assert.deepEqual(await on('2027-02-01'), [], 'nor to the next month');
+      const hours = await words(cell('2027-01-12').locator('.ops-calendar-event small'));
+      assert.deepEqual(hours.map((w) => w.replace(/^Correctif\s*/, '')), ['02:00', '09:00'], 'the site’s hour in the cell');
+      assert.deepEqual(await words(page.locator('[data-hours-zone=planning]')), away ? [`Heures : ${place}`] : [], 'the planning’s zone once, above its days');
+      // The day marked as today is the team's.
+      assert.deepEqual(await page.locator('.ops-calendar-day.today').evaluateAll((nodes) => nodes.map((n) => n.dataset.day)), ['2027-01-12']);
+      // A day of the grid is worded as the calendar date it is.
+      assert.match(await cell('2027-01-12').getAttribute('aria-label'), /^12 janv\.? 2027$/);
+      // The week and the list hold the same visits.
+      await page.getByLabel('Présentation planning').selectOption('week');
+      await page.waitForFunction(() => document.querySelectorAll('.ops-calendar-day').length === 7);
+      assert.deepEqual([await on('2027-01-12'), await on('2027-01-13'), await on('2027-01-14'), await on('2027-01-17')], [['Tournée de nuit', 'Visite du mardi'], ['Visite du mercredi'], ['Entretien annuel'], ['Astreinte du dimanche']]);
+      // (The week's own list is the one a narrow window shows under the grid: read whether it is shown or not.)
+      const titles = () => page.locator('.ops-task .ops-task-main strong').evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()));
+      assert.deepEqual(await titles(), ['Tournée de nuit', 'Visite du mardi', 'Visite du mercredi', 'Entretien annuel', 'Astreinte du dimanche'], 'the week at the site, its Sunday evening included');
+      await page.getByLabel('Présentation planning').selectOption('month');
+      await page.getByLabel('Présentation planning').selectOption('list');
+      const listed = await words(page.locator('.ops-task time'));
+      assert.deepEqual(await titles(), ['Tournée de nuit', 'Visite du mardi', 'Visite du mercredi', 'Entretien annuel', 'Astreinte du dimanche', 'Dernière visite de janvier'], 'the whole of January at the site, its last evening included');
+      assert.match(listed[1], /^12 janv\.?,? (à )?09:00$/, listed[1]);
+      assert.deepEqual(await words(page.locator('[data-hours-zone=planning]')), away ? [`Heures : ${place}`] : [], 'and once above the list');
+      assert.match(listed[3], /^14 janv\.? 2027 ?· à programmer$/, listed[3]);
+
+      // The dossier words its slot on the same clock.
+      await page.evaluate(() => window.__open('wo1'));
+      await page.locator('dialog[open]').getByRole('button', { name: away ? new RegExp(`12 janv\\.?,? (à )?09:00${beside}`) : /12 janv\.?,? (à )?09:00$/ }).waitFor();
+      assert.deepEqual(await zoneIdsSaid(page), [], 'no zone is said by its identifier, in the list or in the intervention');
+      await page.keyboard.press('Escape');
+
+      // A contract's days open as the days typed, and are saved as they were.
+      await page.evaluate(() => window.__show('clients'));
+      await page.getByRole('button', { name: /Contrat annuel/ }).first().click();
+      const days = page.locator('dialog[open] input[type=date]');
+      await days.first().waitFor();
+      assert.deepEqual(await days.evaluateAll((nodes) => nodes.map((n) => n.value)), ['2027-01-01', '2027-12-31']);
+      assert.deepEqual(errors, []);
+      // Pictures of today's visits and of the planning as a device away from the site shows them.
+      if (shots && away) {
+        mkdirSync(shots, { recursive: true });
+        await page.keyboard.press('Escape');
+        for (const theme of ['dark', 'light']) for (const width of [1440, 720]) for (const view of ['today', 'planning']) {
+          await page.evaluate(({ theme, view }) => { document.documentElement.dataset.theme = theme; window.__show(view); }, { theme, view });
+          await page.setViewportSize({ width, height: 1000 });
+          if (view === 'planning') await page.getByLabel('Présentation planning').selectOption('month');
+          await settled(page);
+          // The theme's colours are faded in: a picture taken at once shows the fade.
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: `${shots}/lists-${view}-${device.split('/')[1]}-${theme}-${width}.png`, fullPage: true });
+        }
+      }
+      await context.close();
+    } finally { await browser.close(); }
+  });
+
+// Review 64, D1. Under an hour of the planning, and beside every time, the zone was its identifier: "America/Martinique".
+// An owner reads a place, not a path, and in the planning's narrow day the identifier was cut at its stroke, "America/"
+// over "Martinique". The zone is now the time of its place in the app's language, and its name wraps between its words.
+//
+// Review 66. Named under every hour, the place's time took four lines of each card of a month's narrow day: a card
+// was mostly its zone. Visits that are all on one zone have it named once, in the view's header, and say their hour
+// alone; only visits on different zones each name their own. An hour is written as the language writes a short time:
+// "2:00 AM" in English, where "02:00 AM" was read.
+const HEAD = { fr: 'Heures : ', en: 'Hours: ' }, SHORT = { fr: ['02:00', '09:00', '15:00'], en: ['2:00 AM', '9:00 AM', '3:00 PM'] };
+// Three visits of Tuesday 12 January 2027: two in Fort-de-France and, for a view on two zones, one in Paris.
+const visits = (mixed) => [
+  { id: 'wo1', title: 'Visite du mardi', status: 'assigned', scheduledAt: instantAt('2027-01-12T09:00', ZONE) },
+  { id: 'wo2', title: 'Tournée de nuit', status: 'assigned', scheduledAt: instantAt('2027-01-12T02:00', ZONE) },
+  ...(mixed ? [{ id: 'wo3', title: 'Contrôle à Paris', status: 'assigned', siteId: 's2', timeZone: PARIS, scheduledAt: instantAt('2027-01-12T15:00', PARIS) }] : []),
+];
+const spaced = (texts) => texts.map((t) => t.replace(/\s+/g, ' ').trim());
+// An hour as its card says it: the card's own words, without its kind's label and without a zone under it.
+const hoursSaid = (cards) => cards.evaluateAll((nodes) => nodes.map((n) => [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').replace(/\s+/g, ' ').trim()));
+// How many times a place's time is said in what a view shows.
+const mentions = (scope, place) => scope.evaluate((el, name) => el.innerText.replace(/\s+/g, ' ').split(name).length - 1, place);
+for (const locale of ['fr', 'en'])
+  for (const mixed of [false, true])
+    test(`the planning and the agenda name ${mixed ? "two zones under each visit's hour, wrapped between words" : 'one zone once, in their header, and their hours stand alone'} (${locale})`, { skip: !url, timeout: 180000 }, async () => {
+      const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+      try {
+        if (shots) mkdirSync(shots, { recursive: true });
+        for (const theme of shots ? ['dark', 'light'] : ['dark']) for (const width of [720, 1440]) {
+          const { page, errors, context } = await maintenance(browser, 'Pacific/Auckland', { at: READ_AT, view: 'planning', theme, width, locale, orders: visits(mixed) });
+          const places = await placesOf(page, locale), place = places[ZONE], seen = `${locale} ${theme} ${width}`, tag = `${mixed ? 'two-zones' : 'one-zone'}-${locale}-${theme}-${width}`;
+          const expected = mixed ? [place, place, places[PARIS]] : [], hours = SHORT[locale].slice(0, mixed ? 3 : 2);
+          // ── A day of the month.
+          const day = page.locator('.ops-calendar-day[data-day="2027-01-12"]'), zones = day.locator('.ops-event-zone'), line = page.locator('[data-hours-zone=planning]');
+          await day.locator('.ops-calendar-event').first().waitFor();
+          // A layout is read once its fonts are in: an icon drawn before its font is a word as wide as a phrase.
+          await waitForFonts(page);
+          assert.deepEqual(await hoursSaid(day.locator('.ops-calendar-event small')), hours, `${seen}: each card's hour, as the language writes it`);
+          assert.deepEqual(spaced(await zones.allInnerTexts()), expected, `${seen}: the zone under an hour only when the visits are on different zones`);
+          assert.deepEqual(spaced(await line.allInnerTexts()), mixed ? [] : [HEAD[locale] + place], `${seen}: one zone is named once, above the days`);
+          if (!mixed) {
+            assert.equal(await mentions(page.locator('#app'), place), 1, `${seen}: and nowhere else in the planning`);
+            assert.deepEqual(await cutWords(line), [], `${seen}: no word of the header's name is cut`);
+            // In a card of the narrow day the hour is one line under the visit's kind: nothing is said beside it.
+            assert.equal(await day.locator('.ops-calendar-event small').first().evaluate((el) => { const text = [...el.childNodes].find((c) => c.nodeType === 3 && c.textContent.trim()), range = document.createRange(); range.selectNodeContents(text); return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size; }), 1, `${seen}: the hour is one line of its card`);
+          }
+          for (const zone of await zones.all()) {
+            assert.deepEqual(await cutWords(zone), [], `${seen}: no word of the name is cut`);
+            assert.equal(await zone.evaluate((el) => { const own = el.getBoundingClientRect(), cell = el.closest('.ops-calendar-day').getBoundingClientRect(); return own.left >= cell.left - 0.5 && own.right <= cell.right + 0.5 && el.scrollWidth <= el.clientWidth + 1; }), true, `${seen}: the name stays inside its day`);
+          }
+          // In the narrow day a name under its hour takes several lines: it wrapped, and only between words.
+          if (mixed && width === 720) assert.ok(await zones.first().evaluate((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(el).lineHeight || '16')), `${seen}: the name wraps in a narrow day`);
+          assert.deepEqual(await zoneIdsSaid(page), [], `${seen}: no zone is said by its identifier`);
+          if (shots) { await settled(page); await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/zone-place-planning-${tag}.png`, fullPage: true }); await day.screenshot({ path: `${shots}/zone-place-day-${tag}.png` }); }
+          // ── Today's visits: the same rule, and the visit's title still beside its hour.
+          await page.evaluate(() => window.__show('today'));
+          const agenda = page.locator('.ops-day'), under = agenda.locator('.ops-agenda-item time small');
+          await agenda.locator('.ops-agenda-item').first().waitFor();
+          await waitForFonts(page);
+          assert.deepEqual(await hoursSaid(agenda.locator('.ops-agenda-item time')), hours, `${seen}: each visit's hour`);
+          assert.deepEqual(spaced(await under.allInnerTexts()), expected, `${seen}: the zone under an hour of the agenda only for visits on different zones`);
+          assert.deepEqual(spaced(await agenda.locator('[data-hours-zone=agenda]').allInnerTexts()), mixed ? [] : [HEAD[locale] + place], `${seen}: one zone is named once, under the day`);
+          if (!mixed) assert.equal(await mentions(agenda, place), 1, `${seen}: and nowhere else in the agenda`);
+          for (const zone of await under.all()) assert.deepEqual(await cutWords(zone), [], `${seen}: no word of the name is cut in the agenda`);
+          assert.equal(await agenda.locator('.ops-agenda-item').first().evaluate((el) => { const title = el.querySelector('strong').getBoundingClientRect(), time = el.querySelector('time').getBoundingClientRect(); return title.width > time.width && el.scrollWidth <= el.clientWidth + 1; }), true, `${seen}: the hour's column stays narrower than the visit's title`);
+          assert.deepEqual(await zoneIdsSaid(page), [], `${seen}: no zone is said by its identifier in the agenda`);
+          if (shots) { await settled(page); await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/zone-place-today-${tag}.png`, fullPage: true }); }
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${seen}: no horizontal scroll`);
+          // ── A field's label names the same place in the same language, and so does the slot said in the dossier:
+          // a dossier is one visit, read away from any header.
+          await page.evaluate(() => window.__open('wo1'));
+          const dossier = page.locator('dialog[open]');
+          await dossier.getByRole('button', { name: new RegExp(`(?<!\\d)${literal(hours[1]).replace(' ', '\\s')}\\s?${literal(`(${place})`)}`) }).waitFor();
+          await page.locator('.ops-dossier-actions button').filter({ has: page.locator('.material-symbols-outlined', { hasText: /^event$/ }) }).click();
+          assert.equal((await form(page).locator('input[type=datetime-local]').getAttribute('aria-label')).endsWith(` (${place})`), true, `${seen}: the slot field's label`);
+          assert.deepEqual(errors, []);
+          await context.close();
+        }
+      } finally { await browser.close(); }
+    });
+
+// Review 66. What decides is what the view shows, as filtered: the planning's month, its week and its list, and the
+// agenda. A planning filtered on one site is on one zone again, and a device that reads one of two zones names the
+// other only.
+test('a view names one zone once in its header and none on its cards; two zones are named card by card, in every mode of the planning', { skip: !url, timeout: 180000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+  try {
+    const { page, errors, context } = await maintenance(browser, 'Pacific/Auckland', { at: READ_AT, view: 'planning', orders: visits(true) });
+    const fdf = PLACE[ZONE], paris = PLACE[PARIS], app = page.locator('#app');
+    const line = page.locator('[data-hours-zone=planning]'), under = page.locator('.ops-calendar-event .ops-event-zone'), listed = page.locator('.ops-task time');
+    const mode = (name) => page.getByLabel('Présentation planning').selectOption(name), site = (id) => page.getByLabel('Filtrer le site du planning').selectOption(id);
+    const read = async () => ({ header: spaced(await line.allInnerTexts()), cards: spaced(await under.allInnerTexts()), fdf: await mentions(app, fdf), paris: await mentions(app, paris) });
+    await page.locator('.ops-calendar-event').first().waitFor();
+    // ── Two zones: no header, and each visit's hour names its own, in the month and in the week.
+    const each = { header: [], cards: [fdf, fdf, paris], fdf: 2, paris: 1 };
+    assert.deepEqual(await read(), each, 'month, two zones');
+    await mode('week');
+    await page.waitForFunction(() => document.querySelectorAll('.ops-calendar-day').length === 7);
+    assert.deepEqual(await read(), each, 'week, two zones');
+    await mode('list');
+    await listed.first().waitFor();
+    // (A day and its hour are joined as the browser's French joins them: "12 janv., 02:00" or "12 janv. à 02:00".)
+    const lines = async () => spaced(await listed.allInnerTexts()).map((t) => t.replace(/^12 janv\.?,? (à )?/, ''));
+    assert.deepEqual(await lines(), [`02:00 (${fdf})`, `09:00 (${fdf})`, `15:00 (${paris})`], 'list, two zones: each line names its own');
+    assert.deepEqual(spaced(await line.allInnerTexts()), []);
+    // ── The planning filtered on the site in Fort-de-France: one zone, named once, and the hours alone.
+    await site('s1');
+    const once = { header: [`Heures : ${fdf}`], cards: [], fdf: 1, paris: 0 };
+    assert.deepEqual(await lines(), ['02:00', '09:00'], 'list, one zone: the hours alone');
+    assert.deepEqual(await read(), once, 'list, one zone');
+    await mode('week');
+    await page.waitForFunction(() => document.querySelectorAll('.ops-calendar-day').length === 7);
+    assert.deepEqual(await read(), once, 'week, one zone');
+    await mode('month');
+    await page.waitForFunction(() => document.querySelectorAll('.ops-calendar-day').length > 7);
+    assert.deepEqual(await read(), once, 'month, one zone');
+    // ── Filtered on the site in Paris: the one zone named is Paris's.
+    await site('s2');
+    assert.deepEqual(await read(), { header: [`Heures : ${paris}`], cards: [], fdf: 0, paris: 1 }, 'month, the other zone');
+    // ── The agenda holds the day's visits whatever the planning's filter: two zones, each named.
+    await page.evaluate(() => window.__show('today'));
+    const agenda = page.locator('.ops-day');
+    await agenda.locator('.ops-agenda-item').first().waitFor();
+    assert.deepEqual([spaced(await agenda.locator('.ops-agenda-item time small').allInnerTexts()), await agenda.locator('[data-hours-zone=agenda]').count()], [[fdf, fdf, paris], 0]);
+    assert.deepEqual(await zoneIdsSaid(page), []);
+    assert.deepEqual(errors, []);
+    await context.close();
+    // ── Each view decides on what it shows. The Paris visit moved to another day: today's visits are on one zone,
+    // named once under the day, while the month still holds two and names each.
+    const moved = await maintenance(browser, 'Pacific/Auckland', { at: READ_AT, view: 'today', orders: visits(true).map((o) => (o.id === 'wo3' ? { ...o, scheduledAt: instantAt('2027-01-20T15:00', PARIS) } : o)) });
+    const day = moved.page.locator('.ops-day');
+    await day.locator('.ops-agenda-item').first().waitFor();
+    assert.deepEqual([spaced(await day.locator('[data-hours-zone=agenda]').allInnerTexts()), await day.locator('.ops-agenda-item time small').count(), await mentions(day, fdf)], [[`Heures : ${fdf}`], 0, 1]);
+    await moved.page.evaluate(() => window.__show('planning'));
+    await moved.page.locator('.ops-calendar-event').first().waitFor();
+    assert.deepEqual([spaced(await moved.page.locator('.ops-calendar-event .ops-event-zone').allInnerTexts()), await moved.page.locator('[data-hours-zone=planning]').count()], [[fdf, fdf, paris], 0]);
+    assert.deepEqual(moved.errors, []);
+    await moved.context.close();
+    // ── A device that reads one of the two zones: its own hours need no name, the other zone's keep theirs.
+    const near = await maintenance(browser, ZONE, { at: READ_AT, view: 'planning', orders: visits(true) });
+    await near.page.locator('.ops-calendar-event').first().waitFor();
+    assert.deepEqual([spaced(await near.page.locator('.ops-calendar-event .ops-event-zone').allInnerTexts()), await near.page.locator('[data-hours-zone]').count()], [[PLACE[PARIS]], 0]);
+    assert.deepEqual(near.errors, []);
+    await near.context.close();
+  } finally { await browser.close(); }
+});
+
 test("maintenance: a time the record's clock skips is set to the hour kept, and the owner is told under the field", { skip: !url, timeout: 240000 }, async () => {
   assert.ok(gap && gap.kept.endsWith('T03:30'), 'Paris skips 02:30 one night a year');
   const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
@@ -300,7 +563,7 @@ for (const device of DEVICES)
       assert.equal(await required.inputValue(), clockAt(SLOT, ZONE));
       assert.equal((await required.inputValue()).slice(11), '09:00');
       // The visit it is for is said on the same clock, in the line above: one hour on the form, not two.
-      assert.match(await page.locator('.logistics-link').innerText(), device === ZONE ? / 09:00$/ : / 09:00 \(America\/Martinique\)$/);
+      assert.match(await page.locator('.logistics-link').innerText(), device === ZONE ? / 09:00$/ : new RegExp(` 09:00${literal(` (${PLACE[ZONE]})`)}$`));
       assert.deepEqual(...await looksLike(required, page.getByLabel('Lieu de livraison', { exact: true })).then(([a, b]) => [a, b]));
       const validity = page.getByLabel(named('Valable jusqu’au', ZONE, device), { exact: true });
       assert.equal(await validity.count(), 7, 'each cost line names the same clock');
@@ -369,7 +632,7 @@ for (const device of DEVICES)
       const deadline = page.locator('input[type=datetime-local]');
       await deadline.waitFor();
       assert.equal(await deadline.inputValue(), clockAt(SLOT, ZONE));
-      assert.equal((await deadline.getAttribute('aria-label')).endsWith(' (America/Martinique)'), device !== ZONE);
+      assert.equal((await deadline.getAttribute('aria-label')).endsWith(` (${PLACE[ZONE]})`), device !== ZONE);
       const typed = `${clockAt(SLOT + DAY, ZONE).slice(0, 10)}T12:00`;
       await deadline.fill(typed);
       await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
@@ -397,18 +660,48 @@ for (const device of DEVICES)
     } finally { await browser.close(); }
   });
 
+// ── The guard itself (review 65) ──────────────────────────────────────────────────────────────────────────────────
+// Every test of this file, of the brief's slot and of the hours panel holds its page to one rule: no zone is said by
+// its identifier. A guard that cannot fail guards nothing: it sees an identifier in a line, in a field's name, in a
+// hint and in a tip's hidden words, written at any moment, and it leaves a place's name, a date and a unit alone.
+test('the guard sees a zone said by its identifier wherever a page says one, and nothing else', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+  try {
+    const { page, errors, context } = await blank(browser, 'Pacific/Auckland');
+    const write = (html) => page.evaluate((html) => { document.querySelector('#app').innerHTML = html; }, html);
+    await write(`<p>Créneau proposé (${PLACE[ZONE]}) le 15/01/2027, 12 km/h, N/A, Atlantic Standard Time, UTC</p><input aria-label="Début (${PLACE[ZONE]})" placeholder="jj/mm/aaaa">`);
+    await page.waitForTimeout(200);
+    assert.deepEqual([errors, await zoneIdsSaid(page)], [[], []], 'a place\'s time, a date, a unit: nothing to say');
+    await write('<p class="line">Les heures sont à l’horloge de l’équipe : America/Martinique.</p>');
+    await page.evaluate(() => {
+      const field = document.createElement('input'); field.setAttribute('aria-label', 'Début (Europe/Paris)'); document.querySelector('#app').append(field);
+      const hint = document.createElement('input'); hint.placeholder = 'Fuseau (Pacific/Auckland)'; document.querySelector('#app').append(hint);
+      const tip = document.createElement('span'); tip.hidden = true; tip.textContent = 'Heure de America/St_Johns'; document.querySelector('#app').append(tip);
+    });
+    // A name that changes later is read again, a label too.
+    await page.evaluate(() => { document.querySelector('.line').firstChild.data = 'Saisi par Camille Durand (America/Port-au-Prince)'; document.querySelector('input').setAttribute('title', 'Asia/Ho_Chi_Minh'); });
+    await page.waitForTimeout(200);
+    const seen = (id) => errors.filter((e) => e.startsWith(`a zone said by its identifier: ${id} `)).length;
+    assert.deepEqual(['America/Martinique', 'Europe/Paris', 'Pacific/Auckland', 'America/St_Johns', 'America/Port-au-Prince', 'Asia/Ho_Chi_Minh'].map(seen), [1, 1, 1, 1, 1, 1], errors.join(' | '));
+    assert.equal(errors.length, 6, errors.join(' | '));
+    // What stands on the page now, read at once: the five still said (the first line was rewritten).
+    assert.deepEqual((await zoneIdsSaid(page)).map((one) => one.split(' ')[0]).sort(), ['America/Port-au-Prince', 'America/St_Johns', 'Asia/Ho_Chi_Minh', 'Europe/Paris', 'Pacific/Auckland']);
+    await context.close();
+  } finally { await browser.close(); }
+});
+
 // ── Pictures: the three forms away from the record's clock, in both themes and at both widths ────────────────────
 test('the fields name their zone without widening their forms, in both themes and at both widths', { skip: !url || !shots, timeout: 240000 }, async () => {
   const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     mkdirSync(shots, { recursive: true });
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
-      const fits = async (page, what) => { await settled(page); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${what} ${theme} ${width}: no horizontal scroll`); };
+      const fits = async (page, what) => { await settled(page); assert.deepEqual(await zoneIdsSaid(page), [], `${what}: no zone is said by its identifier`); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${what} ${theme} ${width}: no horizontal scroll`); };
       {
         const { page, errors, context } = await maintenance(browser, 'Pacific/Auckland', { theme, width });
         await page.evaluate(() => window.__open('wo2'));
         await page.getByRole('button', { name: /^Continuer/ }).click();
-        await form(page).getByLabel('Heure d’arrivée (America/Martinique)', { exact: true }).waitFor();
+        await form(page).getByLabel(`Heure d’arrivée (${PLACE[ZONE]})`, { exact: true }).waitFor();
         await fits(page, 'report');
         await form(page).screenshot({ path: `${shots}/zone-clock-report-${theme}-${width}.png` });
         assert.deepEqual(errors, []); await context.close();
@@ -416,7 +709,7 @@ test('the fields name their zone without widening their forms, in both themes an
       {
         const { page, errors, context } = await logistics(browser, 'America/St_Johns', { theme, width });
         await page.locator('.logistics > label select').selectOption('linked');
-        await page.getByLabel('Nécessaire sur site le (America/Martinique)', { exact: true }).waitFor();
+        await page.getByLabel(`Nécessaire sur site le (${PLACE[ZONE]})`, { exact: true }).waitFor();
         await fits(page, 'logistics');
         await page.locator('.logistics').screenshot({ path: `${shots}/zone-clock-logistics-${theme}-${width}.png` });
         assert.deepEqual(errors, []); await context.close();
@@ -424,7 +717,7 @@ test('the fields name their zone without widening their forms, in both themes an
       {
         const { page, errors, context } = await tenders(browser, 'Pacific/Auckland', { theme, width });
         await page.locator('.tenders__row').nth(1).click();
-        await page.getByLabel('Date et heure de l’accusé de la plateforme (America/Martinique)', { exact: true }).waitFor();
+        await page.getByLabel(`Date et heure de l’accusé de la plateforme (${PLACE[ZONE]})`, { exact: true }).waitFor();
         await fits(page, 'tenders');
         await page.locator('#app').screenshot({ path: `${shots}/zone-clock-tenders-${theme}-${width}.png` });
         assert.deepEqual(errors, []); await context.close();
