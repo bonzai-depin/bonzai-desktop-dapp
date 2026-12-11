@@ -2,11 +2,11 @@
 
 [Team outcomes](TEAM_OUTCOMES.md#company-context-approvals-schedules-and-sources) sets eight standards for every company team and says each has a test anyone can run. This page names that test, standard by standard, says how to run it, and marks what it does not cover.
 
-Last run: 2026-12-11, on an extract of commit `88f24ab9`. 8 unit files, 107 tests, all pass; 7 screen files, 29 tests, all pass. No standard is without a test. Four things are marked, under "Marked" below.
+Last run: 2026-12-11, on commit `8e1a501a`. 8 unit files, 107 tests, all pass; 7 screen files, 29 tests, all pass. No standard is without a test. Two things are marked, under "Marked" below.
 
 ## Running them
 
-The unit tests need nothing running:
+The unit tests need nothing running. `npm run test:company` runs all eight with the rest of the company suite; by name:
 
 ```bash
 node --test test/company-register.test.mjs test/context-selection.test.mjs test/approval-card.test.mjs test/approval-arguments.test.mjs test/company-team-schedule.test.mjs test/citations.test.mjs test/work-found.test.mjs test/agent-connector.test.mjs
@@ -19,8 +19,10 @@ npx vite --config vite.renderer.config.ts --port 5199 --strictPort
 ```
 
 ```bash
-BONZAI_UI_URL="http://[::1]:5199" node --test test/company-register.browser.test.mjs test/context-sent.browser.test.mjs test/approval-card.browser.test.mjs test/team-schedule.browser.test.mjs test/sources.browser.test.mjs test/work-found.browser.test.mjs test/agent-connector.browser.test.mjs
+BONZAI_UI_URL="http://[::1]:5199" npm run test:standards
 ```
+
+`test:standards` runs the seven screen files: `company-register`, `context-sent`, `approval-card`, `team-schedule`, `sources`, `work-found` and `agent-connector`, each `test/<name>.browser.test.mjs`. Without `BONZAI_UI_URL` they are skipped, not passed.
 
 A screen test refuses a server that reloaded a source after it started. While sources are being saved in the checkout, serve a frozen copy instead (`git archive HEAD | tar -x -C <folder>`).
 
@@ -41,7 +43,5 @@ Each row gives the test whose title is the standard's "Delivered when", then the
 
 ## Marked
 
-1. **Standards 5, 7 and 8 are proved by unit tests no script runs.** `company-team-schedule.test.mjs`, `work-found.test.mjs` and `agent-connector.test.mjs` are in no `npm` script, so `npm run test:company` passes without them. The other five unit files are in `test:company`.
-2. **No script runs the seven screen tests.** `test:ui` lists other files. They run by name, as above, or with every `test/*.browser.test.mjs`.
-3. **Standards 3 and 6 are proved on written answers, not on a model's.** The tests run the team's fourteen task sentences (`test/fixtures/team-task-corpus.mjs`) through the code that selects context and reads citations, with answers written in the test: one that cites, one that cites a number it was never given, one with no source. For standard 3, "success" is counted as every record a task needs being sent. Whether a given local model cites as asked is not measured here.
-4. **Standard 7 reads mail and calendar from files.** The tests give the reader messages and an `.ics` file. No test runs against a connected mailbox or calendar; that run is the maintenance entry's missing item 5 in [Team outcomes](TEAM_OUTCOMES.md#maintenance-hvac_gmao-template-hvac_residential).
+1. **Standards 3 and 6 are proved on written answers, not on a model's.** The tests run the team's fourteen task sentences (`test/fixtures/team-task-corpus.mjs`) through the code that selects context and reads citations, with answers written in the test: one that cites, one that cites a number it was never given, one with no source. For standard 3, "success" is counted as every record a task needs being sent. Whether a given local model cites as asked is not measured here.
+2. **Standard 7 reads mail and calendar from files.** The tests give the reader messages and an `.ics` file. No test runs against a connected mailbox or calendar; that run is the maintenance entry's missing item 5 in [Team outcomes](TEAM_OUTCOMES.md#maintenance-hvac_gmao-template-hvac_residential).
