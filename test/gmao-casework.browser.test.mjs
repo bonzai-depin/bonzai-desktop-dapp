@@ -24,6 +24,10 @@ test(
       root: process.cwd(),
       cacheDir: cache,
       plugins: [vue()],
+      // Packages stay where this folder has them. In a copy of the repository whose packages are links to another
+      // folder's, the server otherwise follows each link out of its root, and the PDF worker's `?url` import then
+      // gives no address: the scan preview fails with "Invalid `workerSrc` type" and the page image never appears.
+      resolve: { preserveSymlinks: true },
       server: { host: "127.0.0.1", port, strictPort: true },
       optimizeDeps: { include: ["vue"] },
     });
