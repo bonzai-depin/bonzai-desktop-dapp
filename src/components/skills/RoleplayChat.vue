@@ -110,6 +110,11 @@
             <span>{{ selectedCompanion?.id === featuredCompanion.id ? 'Selected companion' : 'Ready to join your story' }}</span>
             <button class="bz-btn bz-btn--primary" @click="selectCompanion(featuredCompanion)">{{ selectedCompanion?.id === featuredCompanion.id ? 'Selected' : 'Choose companion' }}<span class="material-symbols-outlined" aria-hidden="true">{{ selectedCompanion?.id === featuredCompanion.id ? 'check' : 'arrow_forward' }}</span></button>
           </div>
+          <div v-if="featuredCompanion && featuredRuleBreak" class="bz-notice bz-notice--warning roleplay-rule-notice" role="status">
+            <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">warning</span>
+            <p class="bz-notice__body">{{ $t('agentScreen.companionBreaksRule', { name: featuredCompanion.name, rule: featuredRuleBreak }) }}</p>
+            <button class="bz-btn bz-btn--secondary bz-btn--sm bz-notice__cta" v-tip="$t('agentScreen.companionFixTip', { name: featuredCompanion.name })" @click="fixCompanion(featuredCompanion)">{{ $t('agentScreen.companionFix') }}</button>
+          </div>
           <div class="companion-grid companion-selector__featured">
           <div
             v-for="companion in featuredCompanions"
@@ -1462,7 +1467,8 @@
             </p>
             <button
               class="bz-btn bz-btn--agent-cta is-medium mt-2"
-              :disabled="!canStart"
+              :disabled="!canStart || (!!selectedRuleBreak && !matchingSession)"
+              v-tip="selectedRuleBreak ? $t('agentScreen.companionFixFirst', { name: selectedCompanion?.name }) : ''"
               @click="startNewChat"
             >
               <span class="material-symbols-outlined mr-2">play_arrow</span>
@@ -1473,7 +1479,8 @@
           <template v-else>
             <button
               class="bz-btn bz-btn--agent-cta is-large roleplay-primary-start"
-              :disabled="!canStart"
+              :disabled="!canStart || (!!selectedRuleBreak && !matchingSession)"
+              v-tip="selectedRuleBreak ? $t('agentScreen.companionFixFirst', { name: selectedCompanion?.name }) : ''"
               @click="startNewChat"
             >
               <span class="material-symbols-outlined mr-2">play_arrow</span>
@@ -1525,6 +1532,8 @@
               </button>
               <button
                 class="bz-btn bz-btn--agent-cta is-medium"
+                :disabled="!!selectedRuleBreak"
+                v-tip="selectedRuleBreak ? $t('agentScreen.companionFixFirst', { name: selectedCompanion?.name }) : ''"
                 @click="forceStartNewChat"
               >
                 <span class="material-symbols-outlined mr-2">add</span>
@@ -5061,6 +5070,16 @@ export default {
     const carouselIndex = computed(() => Math.max(0, companions.value.findIndex(c => c.id === carouselId.value)));
     const featuredCompanion = computed(() => companions.value[carouselIndex.value] || null);
     const featuredCompanions = computed(() => featuredCompanion.value ? [featuredCompanion.value] : []);
+    // A saved companion that breaks a rule the creator keeps now (review 36: not human, or aged outside 21 to 60) stays in
+    // the roster, with the rule it breaks and a Fix in the creator: its chats so far continue, and a new chat waits until
+    // it is fixed. One described as a minor never gets here: it is not kept (validateCompanionAge).
+    const ruleBreakOf = (companion) => {
+      if (!companion) return '';
+      const verdict = checkCompanion(companion);
+      return verdict.valid ? '' : companionRuleText(verdict);
+    };
+    const featuredRuleBreak = computed(() => ruleBreakOf(featuredCompanion.value));
+    const selectedRuleBreak = computed(() => ruleBreakOf(selectedCompanion.value));
     const focusCompanion = async (id, keyboard = false) => {
       carouselId.value = id;
       const companion = companions.value.find(item => item.id === id);
@@ -5382,9 +5401,11 @@ export default {
             .map(mintReferenceKey),
         );
 
+        // The creator's rules (checkCompanion): kept as they keep it, its age a number. One described as a minor is not
+        // shown; one that breaks a newer rule is, with the rule and a Fix, as a saved companion is (review 36).
         const newCompanions = nftCompanions.filter((c) =>
           !existingTokenIds.has(mintReferenceKey(c)) && validateCompanionAge(c).valid,
-        );
+        ).map((c) => { const verdict = checkCompanion(c); return verdict.valid ? verdict.companion : c; });
 
         if (newCompanions.length > 0) {
           // Resolve bundled default images for bare companions
@@ -6437,6 +6458,11 @@ export default {
 
     // Start a new chat (fresh session)
     const startNewChat = async () => {
+      // A companion that breaks a rule: its chat resumes, and a new one waits until it is fixed.
+      if (selectedRuleBreak.value) {
+        if (currentSessionKey.value && savedSessions.value[currentSessionKey.value]) showSessionManager.value = true;
+        return;
+      }
       journeyStartError.value = '';
       try { await journeyPanel.value?.prepare(); await nextTick(); }
       catch (error) { journeyStartError.value = error.message; return; }
@@ -6558,6 +6584,8 @@ export default {
 
     // Force start new chat (overwrite existing)
     const forceStartNewChat = async () => {
+      // Never for a companion that breaks a rule: its chat would be deleted for a new one that cannot start.
+      if (selectedRuleBreak.value) return;
       const key = currentSessionKey.value;
       if (key) {
         await deleteSession(key);
@@ -7680,7 +7708,7 @@ export default {
       openCustomCompanion, cancelCustomCompanion, useCustomCompanion, saveCustomCompanionToStore,
       managedCompanions, managementSavedCompanion, selectManagedCompanion, setupSlot, prepareOwnedSlot,
       isRegeneratingImage, regeneratingId, regenerateCompanionImage, previewSpendingChart, previewSpendingHabits,
-      agentLaunchSymbol, attachGeneratedAgentSlot, startGeneratedRoleplay, agentLaunchStep,
+      agentLaunchSymbol, attachGeneratedAgentSlot, startGeneratedRoleplay, agentLaunchStep, fixCompanion,
     } = agentCreator;
     expose({ openCustomCompanion, prepareOwnedSlot, refreshModelAvailability: checkModelAvailability });
 
@@ -7981,6 +8009,7 @@ export default {
       h3Terms,
       scenarioImageError, stageIndex, stageButtons, featuredScenarios, focusStage, moveStage,
       carouselIndex, carouselButtons, featuredCompanion, featuredCompanions, focusCompanion, moveCarousel,
+      featuredRuleBreak, selectedRuleBreak, fixCompanion,
       economyNetwork,
       isCompanionMinted,
       canIssueAgentToken,

@@ -7,6 +7,11 @@
         <p v-if="setupSlot" class="agent-slot-context">{{ $t('agentScreen.slotContext', { id: setupSlot.tokenId }) }}</p>
         <p>{{ $t('agentScreen.purposeLead') }}</p>
       </header>
+      <!-- A saved companion that breaks a rule, opened here to be fixed: what is made next takes its place. -->
+      <div v-if="fixingCompanion" class="bz-notice bz-notice--info agent-fix-notice" role="status">
+        <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">info</span>
+        <p class="bz-notice__body">{{ $t('agentScreen.companionFixing', { name: fixingCompanion.companion.name, rule: fixingCompanion.rule }) }}</p>
+      </div>
       <div class="agent-creation-prompt">
         <label v-if="managementOnly" class="agent-creation-label" for="agent-creation-prompt">{{ $t('agentScreen.describeLabel') }}</label>
         <textarea

@@ -132,6 +132,8 @@ export function useAgentCreator({
     } finally {
       isSavingCompanion.value = false;
     }
+    // A companion being fixed is fixed once its new version is kept in its place.
+    if (fixingCompanion.value?.companion?.id === companionToSave.id) fixingCompanion.value = null;
     // Saving is durable even if the user resets or switches drafts while
     // storage is busy. Do not reopen that previous preview afterward.
     if (customCompanion.value !== savedPreview) return;
@@ -149,6 +151,11 @@ export function useAgentCreator({
   const agentLaunchSymbol = computed(() => customCompanion.value?.tokenSymbol || String(customCompanion.value?.name || '').trim().split(/\s+/)[0].toUpperCase().replace(/[^A-Z0-9]/g, ''));
   const managementSavedCompanion = computed(() => customCompanion.value?.id ? companions.value.find(companion => companion.id === customCompanion.value.id) : null);
   const setupSlot = ref(null);
+  // A saved companion that breaks a rule the creator keeps now (review 36: not human, or aged outside 21 to 60), being
+  // fixed: `{ companion, rule }`. What the creator generates next takes its id, so the save puts it in its place and
+  // its chats stay with it.
+  const fixingCompanion = ref(null);
+  const FIXED_KEYS = ['id', 'tokenId', 'chainId', 'contractAddress', 'network', 'standard', 'txHash', 'launchStatus', 'agentWallet', 'isNFT'];
   const prepareOwnedSlot = async reference => {
     const owned = await companionTokenService.getOwnedAgentSlots({ includeIssued: true });
     const slot = owned.find(item => mintReferenceKey(item) === mintReferenceKey(reference));
@@ -197,10 +204,25 @@ export function useAgentCreator({
     phase.value = "setup";
     showCustomCompanion.value = true;
   };
+  /** Opens the creator on a saved companion that breaks a rule, its description and gender kept where they can be. */
+  const fixCompanion = (companion) => {
+    const verdict = checkCompanion(companion);
+    if (!companion || verdict.valid || agentCreation.status === "running" || isGenerating.value) return;
+    setupSlot.value = null;
+    fixingCompanion.value = { companion, rule: companionRuleText(verdict) };
+    customCompanion.value = null;
+    customCompanionPrompt.value = typeof companion.description === "string" ? companion.description : "";
+    customCompanionGender.value = ["female", "male"].includes(companion.gender) ? companion.gender : "female";
+    if (companion.style) customCompanionStyle.value = companion.style;
+    generationError.value = null;
+    rosterSaveError.value = '';
+    openCustomCompanion();
+  };
 
   const cancelCustomCompanion = () => {
     if (agentCreation.status === "running") return;
     setupSlot.value = null;
+    fixingCompanion.value = null;
     companionGenerationRevision++;
     generationCancelled.value = true;
     isGenerating.value = false;
@@ -223,6 +245,7 @@ export function useAgentCreator({
         selectedSlot = { ...setupSlot.value, network: ECONOMY_NETWORK_KEY, needsSetup: true };
       } catch { generationError.value = { key: "agentScreen.errorSlotGone" }; return; }
     }
+    const fixing = selectedSlot ? null : fixingCompanion.value?.companion || null;
     if (!beginAgentCreation(customCompanionPrompt.value, { gender: customCompanionGender.value, style: customCompanionStyle.value })) return;
     const generationRevision = ++companionGenerationRevision;
     // The job is the record's: stopped from this view or from one opened since, it is no longer current.
@@ -353,6 +376,8 @@ export function useAgentCreator({
           result[key] = selectedSlot[key];
         }
         result.isBare = true; result.needsSetup = true;
+      } else if (fixing) {
+        for (const key of FIXED_KEYS) if (fixing[key] !== undefined) result[key] = fixing[key];
       }
       customCompanion.value = result;
       creationStep.value = "agentScreen.previewSaving";
@@ -417,19 +442,17 @@ export function useAgentCreator({
         return;
       }
 
-      // Add to companions list if not already there
-      const existingIdx = companions.value.findIndex(
-        (c) => c.id === customCompanion.value.id,
-      );
+      // Kept as the rules keep it (review 36): the checked companion, its age a number and an unstated one the
+      // creator's default, not the preview it was checked from.
+      const kept = verdict.companion;
+      const existingIdx = companions.value.findIndex((c) => c.id === kept.id);
       if (existingIdx === -1) {
-        companions.value.push({ ...customCompanion.value });
+        companions.value.push({ ...kept });
         await saveCompanions();
-        console.log(
-          `[Roleplay] Added custom companion to list: ${customCompanion.value.name}`,
-        );
+        console.log(`[Roleplay] Added custom companion to list: ${kept.name}`);
       }
 
-      selectedCompanion.value = customCompanion.value;
+      selectedCompanion.value = kept;
       showCustomCompanion.value = false;
       customCompanion.value = null;
       customCompanionPrompt.value = "";
@@ -545,6 +568,8 @@ export function useAgentCreator({
     openCustomCompanion, cancelCustomCompanion, useCustomCompanion, saveCustomCompanionToStore,
     // Saved agents and owned slots
     managedCompanions, managementSavedCompanion, selectManagedCompanion, setupSlot, prepareOwnedSlot,
+    // A saved companion that breaks a rule, opened in the creator to be fixed
+    fixingCompanion, fixCompanion,
     // Preview
     isRegeneratingImage, regeneratingId, regenerateCompanionImage, previewSpendingChart, previewSpendingHabits,
     // Launch step
