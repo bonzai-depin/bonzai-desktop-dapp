@@ -97,9 +97,11 @@ test('integrated company pages have one scroll owner, aligned actions and a usab
       await layout('chat', '.company-command');
       await nav.getByRole('button', { name: 'Activity', exact: true }).click();
       await layout('activity', '.company-execution-strip');
-      // The market is no tab of the row: the header's hiring button opens it.
-      await page.locator('.company-hire').click();
-      await layout('market', '.team-agent-market');
+      // The market is no page of these teams. Since 1c28dc73 it has no tab and no header button, and a records team
+      // (purchasing, maintenance) is not served by it at all: nothing of it is laid out on their pages. Where it is
+      // served, test/team-market-entry.browser.test.mjs opens it from the organisation view.
+      assert.equal(await page.locator('.company-hire, .team-agent-market, [data-tour="org-hire"], [data-tour="org-market"]').count(), 0, `${theme} ${width}: no hire button and no market on a records team`);
+      assert.equal(await nav.getByRole('button', { name: /market|hire/i }).count(), 0, `${theme} ${width}: the market is no tab of the row`);
       await nav.getByRole('button', { name: 'Inbox', exact: true }).click();
       await layout('inbox', '.inbox-workspace');
       assert.equal(await page.locator('.inbox-empty').count(), 1);
