@@ -3,6 +3,7 @@ import * as gmaoAutomation from "../db/repos/gmaoAutomation.js";
 import * as gmaoBrief from "../db/repos/gmaoBrief.js";
 import * as gmaoActions from "../db/repos/gmaoActions.js";
 import * as gmaoWeek from "../db/repos/gmaoWeek.js";
+import * as gmaoDuty from "../db/repos/gmaoDuty.js";
 import * as gmaoAvailability from "../db/repos/gmaoAvailability.js";
 import * as gmaoClientReports from "../db/repos/gmaoClientReports.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
@@ -622,6 +623,12 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     if (!["list", "save", "remove"].includes(method)) throw new Error("Unknown maintenance action.");
     try { return gmaoAvailability[method](companyId, input || {}); }
     finally { if (method !== "list") broadcast("db:gmao:changed", { companyId }); }
+  });
+  // The team's hours, which contract deadlines are read against. Owner-only; never an agent action.
+  ipcMain.handle("db:gmao:duty", (_e, companyId, method, input) => {
+    if (!["read", "saveHours"].includes(method)) throw new Error("Unknown maintenance action.");
+    try { return gmaoDuty[method](companyId, input || {}); }
+    finally { if (method !== "read") broadcast("db:gmao:changed", { companyId }); }
   });
   ipcMain.handle("db:gmao:week", (_e, companyId, method, input) => {
     if (!["propose", "accept", "decline", "undo"].includes(method)) throw new Error("Unknown maintenance action.");

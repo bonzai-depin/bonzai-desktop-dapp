@@ -227,7 +227,8 @@ import "./company-design.css";
 import { readMaintenanceFile } from "../../services/company/maintenanceImport.js";
 import { readInventoryFile } from "../../services/company/inventoryImport.js";
 import { i18n } from "../../i18n/index.js";
-import { operationText } from "../../i18n/operations.js";
+import { operationText, operationError } from "../../i18n/operations.js";
+import { clockAt, shortTime, slotWords, typedInstant, zoneSuffix } from "../../shared/proposalDay.js";
 const mt=(fr,en)=>i18n.state.locale?.startsWith('fr')?fr:en;
 const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch } from "vue";
@@ -325,6 +326,9 @@ const current = computed(() => tabs.find((t) => t.id === view.value)),
   rowsFor = (id) => data.value[id] || [];
 const siteName = (id) =>
   (data.value.sites || []).find((s) => s.id === id)?.name || ui("Tous les sites");
+// The clock the team's hours and on-call periods are read on, as main sends it.
+const dutyZone = computed(() => data.value.duty?.zone || data.value.timeZone || "");
+const fmtSlot = (v) => slotWords(v, i18n.state.locale, dutyZone.value, { day: "numeric", month: "short", ...shortTime(i18n.state.locale) }) ?? ui("À définir");
 const fmtDate = (v) =>
   v ? new Date(v).toLocaleDateString(i18n.state.locale) : ui("À définir");
 const money = (c) =>
@@ -348,7 +352,7 @@ const rowDetail = (r) =>
     assets: `${siteName(r.siteId)} · ${r.brand || ""} ${r.modelReference || ""}`,
     plans: `${r.equipmentType || ui("Tous les types")} · ${r.technicalSection} · ${ui("Tous les {count} mois", {count:r.periodicityMonths})}`,
     compliance: `${r.recordType} · ${siteName(r.siteId)}`,
-    onCall: `${r.phone} · ${siteName(r.siteId)}`,
+    onCall: [r.phone, siteName(r.siteId)].filter(Boolean).join(" · "),
     rates: `${r.rateType} · ${r.technicalSection || ui("Toutes les sections")}`,
     suppliers: [r.email, r.phone, r.reference].filter(Boolean).join(" · "),
     subcontractors: r.registration || ui("Immatriculation à compléter"),
@@ -367,7 +371,7 @@ const rowValue = (r) =>
         get expired() { return ui("Expirée"); },
         get expiring() { return ui("À renouveler"); },
       }[r.effectiveStatus||r.status] || r.effectiveStatus || r.status,
-    onCall: `${fmtDate(r.startsAt)} → ${fmtDate(r.endsAt)}`,
+    onCall: r.status === "cancelled" ? i18n.t("companyScreen.dutyWithdrawn") : `${fmtSlot(r.startsAt)} → ${fmtSlot(r.endsAt)}`,
     rates:
       r.rateType === "coefficient"
         ? `× ${r.coefficient}`
@@ -499,13 +503,16 @@ const fields = computed(() => {
           wide: true,
         }),
       ],
+      // A name and a period are enough; the period is typed on the team's clock, named when this device reads another,
+      // and the entry is made under the owner's name (it decides how a deadline reads: shared/dutyHours.js).
       onCall: [
         field("personName", ui("Intervenant"), { required: true }),
-        field("phone", ui("Téléphone"), { type: "tel", required: true }),
+        field("phone", ui("Téléphone"), { type: "tel" }),
         field("siteId", ui("Site"), sites),
-        field("startsAt", ui("Début"), { type: "datetime-local", required: true }),
-        field("endsAt", ui("Fin"), { type: "datetime-local", required: true }),
+        field("startsAt", ui("Début") + zoneSuffix(dutyZone.value, i18n.state.locale), { type: "datetime-local", required: true }),
+        field("endsAt", ui("Fin") + zoneSuffix(dutyZone.value, i18n.state.locale), { type: "datetime-local", required: true }),
         field("notes", ui("Consignes"), { type: "textarea", wide: true }),
+        field("enteredBy", i18n.t("companyScreen.ownerName"), { required: true }),
       ],
       rate: [
         field("label", ui("Libellé"), { required: true, wide: true }),
@@ -592,7 +599,8 @@ function edit(type, row = {}) {
   for (const k of ["checklist", "evidenceRequirements"])
     form[k] = (row[k] || []).join("\n");
   for (const k of ["nextDueAt", "validUntil"]) form[k] = inputDate(row[k]);
-  for (const k of ["startsAt", "endsAt"]) form[k] = inputDate(row[k], true);
+  for (const k of ["startsAt", "endsAt"]) form[k] = type === "onCall" ? clockAt(row[k], dutyZone.value) : inputDate(row[k], true);
+  form.enteredBy = "";
   if (type === "rate")
     form.value =
       row.rateType === "coefficient"
@@ -610,7 +618,7 @@ async function run(fn, message) {
     return { result };
   } catch (e) {
     error.value = true;
-    notice.value = e.message || ui("Enregistrement impossible.");
+    notice.value = operationError(e, i18n.state.locale) || ui("Enregistrement impossible.");
   } finally {
     busy.value = false;
   }
@@ -620,6 +628,9 @@ async function save() {
   for (const k of ["siteId", "documentId"]) if (!payload[k]) payload[k] = null;
   for (const k of ["nextDueAt", "validUntil", "startsAt", "endsAt"])
     payload[k] = payload[k] ? new Date(payload[k]).getTime() : null;
+  // An on-call period is a time on the team's clock, not this device's.
+  if (editor.value.type === "onCall")
+    for (const k of ["startsAt", "endsAt"]) payload[k] = typedInstant(form[k], dutyZone.value);
   for (const k of ["checklist", "evidenceRequirements"])
     payload[k] = String(payload[k] || "")
       .split("\n")

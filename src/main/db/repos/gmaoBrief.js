@@ -12,6 +12,7 @@ import * as quoteApprovals from "./gmaoQuoteApprovals.js";
 import { received } from "./companySales.js";
 import * as register from "./companyRegister.js";
 import { workOrderZone } from "./companyZone.js";
+import * as dutyRepo from "./gmaoDuty.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -155,6 +156,13 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   // ── What is drifting, though nobody asked ──────────────────────────────────
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const start = today.getTime();
+  // Contract deadlines against who is on duty (shared/dutyHours.js), exceptions only: the ones nobody is there to
+  // hold are said before they pass, the ones that passed on open work say who was on duty, and with no hours entered
+  // the brief asks for them once, where the owner decides.
+  const drift = dutyRepo.drifting(companyId, { now, siteIds });
+  sections.watch.push(...line("deadlines_unattended", drift.unattended, {}, (r) => r));
+  sections.watch.push(...line("deadlines_missed", drift.missed, {}, (r) => r));
+  if (!drift.hours && drift.unread) sections.decide.push({ code: "duty_hours_missing", count: drift.unread, params: {}, refs: [] });
   sections.watch.push(...line("preventive_overdue", orders(`${TO_DO} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) < ?`, start)));
   sections.watch.push(...line("corrective_unplanned", orders(`${TO_DO} AND type<>'preventive' AND scheduled_at IS NULL AND COALESCE(received_at, reported_at) < ?`, now - 2 * DAY)));
   // Standing instructions the owner wrote: each line is one rule and the work orders that break it now.

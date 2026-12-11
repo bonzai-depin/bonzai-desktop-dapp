@@ -184,8 +184,45 @@ et les jours non travaillés chaque semaine (`gmao_technician_absences`, migrati
 - La note d’une absence reste sur l’appareil ; le journal garde qui, pour qui et quand, pas la
   raison.
 
-Non géré : horaires individuels, jours fériés, astreintes. Un créneau proposé au client reste à
-9 h : une absence le matin écarte le jour entier pour ce créneau.
+Non géré : horaires individuels. Un créneau proposé au client reste à 9 h : une absence le matin
+écarte le jour entier pour ce créneau. Les horaires de l’équipe et l’astreinte (ci-dessous) servent
+à lire les délais, pas à proposer les créneaux.
+
+### Horaires et astreinte
+
+Un délai contractuel compte toutes les heures, nuits et dimanches compris ; l’équipe ne travaille
+pas toutes les heures. Le propriétaire saisit, dans « Horaires et astreinte » sous le point du
+jour :
+
+- les horaires de l’équipe : jours travaillés, ouverture et fermeture (ou « jour et nuit »), et les
+  jours fermés (fériés, fermeture) ;
+- l’astreinte : un nom et une période. Le téléphone et le site restent facultatifs, dans les
+  réglages.
+
+Chaque saisie se fait sous son nom et le journal la garde (`gmao.dutyHours`, `gmao.onCall`). Toutes
+les heures sont à l’horloge de l’équipe (le fuseau de son contrat, sinon celui de l’entreprise),
+nommée à l’écran quand l’appareil en lit une autre.
+
+Chaque délai d’une intervention (début d’intervention, remise en service) est ensuite lu par règles
+fixes (`src/shared/dutyHours.js`), au moment qui le décide :
+
+| Délai | Lu au moment | Qui était de service |
+| --- | --- | --- |
+| Tenu | où le travail a été fait | l’équipe dans ses horaires, sinon la personne d’astreinte |
+| Dépassé | de son échéance | idem |
+| En cours | de maintenant à son échéance | quiconque est de service d’ici là |
+
+Hors des horaires et sans astreinte saisie, la lecture est « personne de service » : un travail fait
+à temps à une heure où personne n’est saisi ne se lit pas « tenu » tant que la période n’est pas
+saisie. Tant que les horaires ne sont pas saisis, rien n’est lu contre eux : le délai reste tenu ou
+dépassé comme avant, et le point du jour demande les horaires.
+
+La lecture figure sur l’intervention, sous son état. Le point du jour n’en dit que les exceptions :
+les délais qui arrivent à échéance sans personne de service (avant qu’ils passent), les délais
+dépassés sur une intervention encore ouverte, avec qui était de service, et l’absence d’horaires.
+
+Non géré : horaires différents selon le jour, pause de midi, jours fériés connus d’avance (ils se
+saisissent comme jours fermés).
 
 ### Trajets entre sites
 
@@ -253,7 +290,7 @@ Une équipe sans intervention voit, au-dessus du point du jour, quatre étapes (
 - Les consignes sont quatre règles fixes.
 - Les questions suivent un schéma fixe (voir « Questions ») : interventions, devis, factures, pièces et commandes, contrats, équipements. Les heures passées ne s’additionnent pas, et la lecture d’une question par un modèle réel n’a pas été rejouée dans l’application.
 - Le compte-rendu produit reprend le brouillon enregistré sans mise en forme propre à un client (pas de logo, pas de photos) ; il existe en français et en anglais.
-- Les absences sont saisies à la main ; horaires individuels, jours fériés et astreintes ne sont pas gérés.
+- Les absences, les horaires de l’équipe, ses jours fermés et l’astreinte sont saisis à la main ; les horaires individuels ne sont pas gérés, et les jours fériés ne sont pas connus d’avance.
 - L’ordre des règles de courrier se change en les montant une à une.
 
 ## Implémentation et tests
@@ -263,6 +300,7 @@ Une équipe sans intervention voit, au-dessus du point du jour, quatre étapes (
 - Écrans : `CompanyMaintenanceBrief.vue`, `CompanyMaintenanceAutomation.vue`, `CompanyRegisterLayout.vue`.
 - `test/fixtures/company/maintenance-brief.js` : les chiffres viennent des enregistrements et les portent ; un client ne voit que son travail, y compris dans le texte généré ; rien n’est écrit avant la décision ; une décision de groupe exige la confirmation et le compte affiché.
 - `test/fixtures/company/maintenance-automation.js` : rien n’est classé seul avant l’autorisation ; un classement automatique s’annule et l’annulation retire l’autorisation ; une consigne signale exactement ce que dit sa phrase ; une règle de courrier écarte ou oriente selon l’enveloppe ; une mise en page apprise relit le classeur suivant.
+- Horaires et astreinte : migration `0057_gmao_duty_hours.sql`, `src/shared/dutyHours.js`, `src/main/db/repos/gmaoDuty.js`, `CompanyDutyHours.vue`, `DeadlineReading.vue`. `test/duty-hours.test.mjs` : la règle dans quatre fuseaux, de part et d’autre d’un changement d’heure ; `test/maintenance-duty.test.mjs` : saisies nommées et journalisées, lignes du point du jour ; `test/maintenance-duty.browser.test.mjs` : la même lecture depuis trois fuseaux, la saisie à l’horloge de l’équipe, le point du jour en français et en anglais.
 - `test/fixtures/company/maintenance-notices.js` : les constats nomment leurs dossiers ; le brouillon cite les enregistrements ; les réponses citent les dossiers comptés ; une demande client attend le propriétaire.
 
 ## Confier une tâche à l’équipe

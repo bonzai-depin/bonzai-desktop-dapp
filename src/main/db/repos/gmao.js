@@ -15,6 +15,8 @@ import { assertDispatch, assertCompletion, assertScheduleChange, policyFor, fiel
 import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
 import { charterZone, recordZones } from "./companyZone.js";
+import * as dutyRepo from "./gmaoDuty.js";
+import * as audit from "./audit.js";
 import { deviceZone } from "../../../shared/proposalDay.js";
 import * as purchasingTeams from "./teamCommunication.js";
 import {
@@ -335,6 +337,9 @@ export function snapshot(companyId, now = Date.now()) {
     casework: casework.snapshot(companyId),
     fetchedAt: now,
     timeZone: zones.company,
+    // What a contract deadline is read against: the team's hours (null until entered) and the clock they are on.
+    // The on-call periods are `onCall`, below.
+    duty: { zone: dutyRepo.dutyZone(companyId), hours: dutyRepo.hours(companyId) },
     contract,
     sites,
     assets,
@@ -2494,20 +2499,20 @@ export function saveInvoice(companyId, input = {}) {
   );
 }
 
+/**
+ * Who is on call, and when: a name and a period, as the owner enters them; the phone and the site are optional.
+ * A period decides how a deadline outside the team's hours reads to the client (shared/dutyHours.js), so entering,
+ * changing or withdrawing one is a named act kept in the journal.
+ */
 export function saveOnCallShift(companyId, input = {}) {
   scopeInput("gmao_on_call_shifts", companyId, input);
-  if (
-    !input.personName?.trim() ||
-    !input.phone?.trim() ||
-    !input.startsAt ||
-    !input.endsAt
-  ) {
-    throw new Error(
-      "Intervenant, téléphone, début et fin d'astreinte obligatoires.",
-    );
-  }
+  const personName = String(input.personName ?? "").trim().slice(0, 120);
+  if (!personName || !(Number(input.startsAt) > 0) || !(Number(input.endsAt) > 0))
+    throw new Error("On-call needs a name, a start and an end.");
   if (input.endsAt <= input.startsAt)
-    throw new Error("La fin d'astreinte doit suivre son début.");
+    throw new Error("The on-call period must end after it starts.");
+  const by = String(input.enteredBy ?? "").trim().slice(0, 120);
+  if (!by) throw new Error("Name who approves this.");
   const { db } = get();
   const now = Date.now();
   const id = input.id || uuid();
@@ -2515,11 +2520,11 @@ export function saveOnCallShift(companyId, input = {}) {
     id,
     companyId,
     siteId: input.siteId ?? null,
-    personName: input.personName.trim(),
-    phone: input.phone.trim(),
+    personName,
+    phone: String(input.phone ?? "").trim(),
     startsAt: input.startsAt,
     endsAt: input.endsAt,
-    status: input.status || "planned",
+    status: input.status === "cancelled" ? "cancelled" : "planned",
     notes: input.notes ?? null,
     createdAt: input.createdAt || now,
     updatedAt: now,
@@ -2536,6 +2541,8 @@ export function saveOnCallShift(companyId, input = {}) {
     status=excluded.status, notes=excluded.notes, updated_at=excluded.updated_at
   `,
   ).run(row);
+  audit.append(companyId, { kind: "gmao", action: "gmao.onCall", status: row.status === "cancelled" ? "withdrawn" : input.id ? "changed" : "entered",
+    note: `${personName} · ${new Date(row.startsAt).toISOString()} → ${new Date(row.endsAt).toISOString()}`, approvedBy: by });
   return onCallRow(
     db.prepare("SELECT * FROM gmao_on_call_shifts WHERE id = ?").get(id),
   );

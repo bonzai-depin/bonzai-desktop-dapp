@@ -56,6 +56,10 @@
 .brief-ref { display: grid; gap: var(--bz-space-1); width: 100%; padding: var(--bz-space-2) var(--bz-space-3); background: none; border: 0; border-top: 1px solid var(--bz-border); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .brief-ref strong { font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .brief-ref small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+/* A deadline's reading under its work order: a dot in the reading's tone, then the words. The tone never colours the text. */
+.brief-deadline::before { content: ""; display: inline-block; width: var(--bz-space-2); height: var(--bz-space-2); margin-right: var(--bz-space-2); border-radius: 50%; background: var(--bz-info); }
+.brief-deadline[data-tone="danger"]::before { background: var(--bz-danger); }
+.brief-deadline[data-tone="warning"]::before { background: var(--bz-warning); }
 .brief-evidence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .brief-decision { display: grid; gap: var(--bz-space-3); padding-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); }
 .brief-decision label:not(.brief-field) { display: flex; gap: var(--bz-space-2); align-items: flex-start; }

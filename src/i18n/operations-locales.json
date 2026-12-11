@@ -2733,7 +2733,11 @@
     "harness_bb6b517b15": "Espacio del equipo",
     "team_workspace_0": "Vistas del equipo",
     "cmms_slot_skipped_0": "{time} no existe el {day}; franja fijada a las {kept}.",
-    "cmms_time_skipped_0": "{time} no existe el {day}; hora fijada a las {kept}."
+    "cmms_time_skipped_0": "{time} no existe el {day}; hora fijada a las {kept}.",
+    "cmms_4df5a3afd": "Elija al menos un día laborable.",
+    "cmms_6ebdfe325": "Indique una hora de apertura y una hora de cierre posterior.",
+    "cmms_9bfaeb3c7": "Una guardia necesita un nombre, un inicio y un final.",
+    "cmms_03ab0977c": "El periodo de guardia debe terminar después de empezar."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5469,7 +5473,11 @@
     "harness_bb6b517b15": "チームのワークスペース",
     "team_workspace_0": "チームのビュー",
     "cmms_slot_skipped_0": "{day}に {time} という時刻はありません。枠は {kept} に設定されました。",
-    "cmms_time_skipped_0": "{day}に {time} という時刻はありません。時刻は {kept} に設定されました。"
+    "cmms_time_skipped_0": "{day}に {time} という時刻はありません。時刻は {kept} に設定されました。",
+    "cmms_4df5a3afd": "勤務日を1日以上選んでください。",
+    "cmms_6ebdfe325": "始業時刻と、それより後の終業時刻を入力してください。",
+    "cmms_9bfaeb3c7": "オンコールには氏名、開始、終了が必要です。",
+    "cmms_03ab0977c": "オンコール期間の終了は開始より後にしてください。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8205,7 +8213,11 @@
     "harness_bb6b517b15": "팀 작업 공간",
     "team_workspace_0": "팀 보기",
     "cmms_slot_skipped_0": "{day}에는 {time} 시각이 없습니다. 설정된 시각: {kept}.",
-    "cmms_time_skipped_0": "{day}에는 {time} 시각이 없습니다. 설정된 시각: {kept}."
+    "cmms_time_skipped_0": "{day}에는 {time} 시각이 없습니다. 설정된 시각: {kept}.",
+    "cmms_4df5a3afd": "근무일을 하나 이상 고르세요.",
+    "cmms_6ebdfe325": "시작 시간과 그보다 늦은 종료 시간을 입력하세요.",
+    "cmms_9bfaeb3c7": "당직에는 이름, 시작, 종료가 필요합니다.",
+    "cmms_03ab0977c": "당직 기간은 시작보다 늦게 끝나야 합니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10941,7 +10953,11 @@
     "harness_bb6b517b15": "Рабочее пространство команды",
     "team_workspace_0": "Разделы команды",
     "cmms_slot_skipped_0": "{day}: времени {time} не существует, визит назначен на {kept}.",
-    "cmms_time_skipped_0": "{day}: времени {time} не существует, время установлено на {kept}."
+    "cmms_time_skipped_0": "{day}: времени {time} не существует, время установлено на {kept}.",
+    "cmms_4df5a3afd": "Выберите хотя бы один рабочий день.",
+    "cmms_6ebdfe325": "Укажите время начала и более позднее время окончания.",
+    "cmms_9bfaeb3c7": "Для дежурства нужны имя, начало и окончание.",
+    "cmms_03ab0977c": "Период дежурства должен заканчиваться позже начала."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13677,6 +13693,10 @@
     "harness_bb6b517b15": "团队工作区",
     "team_workspace_0": "团队视图",
     "cmms_slot_skipped_0": "{day}没有 {time} 这个时间，时段已设为 {kept}。",
-    "cmms_time_skipped_0": "{day}没有 {time} 这个时间，时间已设为 {kept}。"
+    "cmms_time_skipped_0": "{day}没有 {time} 这个时间，时间已设为 {kept}。",
+    "cmms_4df5a3afd": "请至少选择一个工作日。",
+    "cmms_6ebdfe325": "请填写开始时间和更晚的结束时间。",
+    "cmms_9bfaeb3c7": "值班需要填写姓名、开始和结束时间。",
+    "cmms_03ab0977c": "值班时段的结束时间必须晚于开始时间。"
   }
 }

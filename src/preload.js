@@ -391,6 +391,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       actions: (companyId, method, input) => ipcRenderer.invoke("db:gmao:actions", companyId, method, input),
       week: (companyId, method, input) => ipcRenderer.invoke("db:gmao:week", companyId, method, input),
       availability: (companyId, method, input) => ipcRenderer.invoke("db:gmao:availability", companyId, method, input),
+      duty: (companyId, method, input) => ipcRenderer.invoke("db:gmao:duty", companyId, method, input),
       digest: (companyId, input) => ipcRenderer.invoke("db:gmao:digest", companyId, input),
       decideDriftSlot: (companyId, input) => ipcRenderer.invoke("db:gmao:decideDriftSlot", companyId, input),
       dismissQuoteFinding: (companyId, input) => ipcRenderer.invoke("db:gmao:dismissQuoteFinding", companyId, input),

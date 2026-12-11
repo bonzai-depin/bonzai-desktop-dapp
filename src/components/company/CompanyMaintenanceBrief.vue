@@ -7,6 +7,7 @@ import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { readableBrief, unreadLine } from "../../shared/briefShape.js";
 import { clockAt, clockWords, instantAt, shortTime, skippedClock, slotWords, slotZone, zoneSuffix } from "../../shared/proposalDay.js";
+import { deadlineWords } from "../../services/company/deadlineWords.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import { estimateText } from "../../shared/fieldReport.js";
 import * as gmao from "../../services/company/gmao.js";
@@ -125,6 +126,9 @@ function sentence(l) {
   if (l.unreadable) return ui(UNREAD);
   try { return worded(l) || ui(UNREAD); } catch { return ui(UNREAD); }
 }
+// A catalog sentence written "one | several": the form is chosen by the count's value, and the count is placed as it
+// was given, so the brief can emphasise it (`parts`).
+const counted = (forms, count) => { const v = String(forms).split(" | "); return v[Number(count) === 1 ? 0 : Math.min(1, v.length - 1)]; };
 function worded(l) {
   const p = { count: l.count, kind: kind(l) };
   return (
@@ -160,6 +164,10 @@ function worded(l) {
       contract_lapsing: ui("{count} contrat(s) échu(s) ou à échéance sous 60 jours", p),
       client_without_contact: ui("{count} client(s) avec des interventions ouvertes et sans coordonnées", p),
       site_without_client: ui("{count} site(s) sans client", p),
+      // Contract deadlines against who is on duty (shared/dutyHours.js): the catalog words them, in every language.
+      deadlines_unattended: counted(i18n.t("companyScreen.briefDeadlinesUnattended", p), l.count),
+      deadlines_missed: counted(i18n.t("companyScreen.briefDeadlinesMissed", p), l.count),
+      duty_hours_missing: counted(i18n.t("companyScreen.briefDutyHoursMissing", p), l.count),
       actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p),
         announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
       quote_approvals: ui("{count} accord(s) de client sur devis, à accepter", p),
@@ -187,6 +195,11 @@ const DESTINATION = {
   policy_breach: ["interventions", "open"], report_closes_dossier: ["interventions", "open"], duplicates_suspected: ["interventions", "open"],
   contract_lapsing: ["clients"], client_without_contact: ["clients"], site_without_client: ["clients"], autonomy_offered: ["settings"], actions_carried_out: ["settings"],
 };
+// A deadline's line in the owner's words: when it falls due, its state, who was on duty (deadlineWords.js).
+const deadlineNote = (r) => { const w = deadlineWords(r.reading, r.zone); return { tone: w.tone, text: [w.due, w.state, w.detail].filter(Boolean).join(" · ") }; };
+// The owner has something to enter when the hours are missing or a deadline has nobody on duty. The hours and the
+// on-call periods are the team's: one client's brief shows the line, and leads nowhere.
+const dutyToEnter = (l) => !props.clientId && (l.code === "duty_hours_missing" || (["deadlines_unattended", "deadlines_missed"].includes(l.code) && l.refs.some((r) => r.reading?.nobody || r.reading?.known === false)));
 const lineKey = (section, l) => `${section}:${l.code}:${l.unreadable ? l.at : l.group?.key || l.policy?.id || l.autonomy?.kind || l.params?.kind || ""}`;
 // A day or a time of a work order is worded on its contract's clock (`zone`, sent with the line), not the device's.
 // A record that holds no date says so (review 37): wording nothing threw, and froze the line it was on.
@@ -738,6 +751,7 @@ async function decide(l, decision, reason) {
                 <strong>{{ refLabel(r) }}</strong>
                 <small v-if="r.type === 'field_report'">{{ [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: r.day }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
+                <small v-else-if="r.type === 'deadline'" class="brief-deadline" :data-tone="deadlineNote(r).tone">{{ deadlineNote(r).text }}</small>
                 <small v-else-if="r.declined">{{ declinedNote(r) }}</small>
                 <small v-else-if="r.error">{{ operationError(r.error, i18n.state.locale) }}</small>
                 <small v-else-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
@@ -940,6 +954,10 @@ async function decide(l, decision, reason) {
             <label><input type="checkbox" :checked="checked === lineKey(s.id, l)" @change="checked = $event.target.checked ? lineKey(s.id, l) : ''" />
               <span>{{ ui("J’autorise ce type d’action sans me consulter.") }}</span></label>
             <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || checked !== lineKey(s.id, l)" @click="enableActionAutonomy(l)">{{ ui("Activer") }}</button></div>
+          </div>
+          <!-- A deadline nobody is entered on duty for is settled where the hours and the on-call periods are entered. -->
+          <div v-else-if="dutyToEnter(l)" class="brief-actions">
+            <button v-tip="$t('companyScreen.briefDutyOpenTip')" class="bz-btn" @click="emit('go', 'duty')">{{ $t("companyScreen.briefDutyOpen") }}<span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span></button>
           </div>
           <div v-else-if="DESTINATION[l.code]" class="brief-actions">
             <button class="bz-btn" @click="emit('go', ...DESTINATION[l.code])">{{ ui("Ouvrir la liste complète") }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>

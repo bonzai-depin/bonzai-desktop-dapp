@@ -105,7 +105,7 @@
           @open-order="(id) => open(orders.find((w) => w.id === id) || (data.workOrders || []).find((w) => w.id === id))"
           @open-source="view = 'documents'"
           @open-report="(sourceId) => $emit('open-intake', sourceId)"
-          @go="(target, wanted) => { view = target; filter = wanted || 'all'; }"
+          @go="(target, wanted) => { if (target === 'duty') return dutyPanel?.show(); view = target; filter = wanted || 'all'; }"
           @add-client="edit('client')"
           @changed="store.refreshActive()"
         />
@@ -121,6 +121,7 @@
         />
         <CompanyTechnicianLinks v-if="!clientId" :company-id="store.state.activeId" @open-review="$emit('open-review')" />
         <CompanyTechnicianAvailability v-if="!clientId" :company-id="store.state.activeId" />
+        <CompanyDutyHours v-if="!clientId" ref="dutyPanel" :company-id="store.state.activeId" :duty="data.duty" :on-call="data.onCall || []" :sites="(data.sites || []).map((site) => ({ id: site.id, name: site.name }))" :now="now" @changed="store.refreshActive()" />
         <CompanyEquipmentManuals v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyFluidForms v-if="!clientId" :company-id="store.state.activeId" />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
@@ -845,6 +846,10 @@
               selected.type === "preventive" ? ui("Préventif") : ui("Correctif")
             }}</span
           >
+        </div>
+        <!-- Each contract deadline, read against who was on duty (shared/dutyHours.js), on the team's clock. -->
+        <div v-if="deadlinesOf(selected).length" class="ops-dossier-deadlines" role="group" :aria-label="i18n.t('companyScreen.dutyDeadlines')">
+          <DeadlineReading v-for="d in deadlinesOf(selected)" :key="d.kind" :deadline="d" :zone="data.duty?.zone || clockOf(selected)" />
         </div>
         <p class="gmao-description">{{ selected.description || ui("Aucune description complémentaire.") }}</p>
         <CompanyWorkflowProgress :stages="processFor(selected).stages" />
@@ -1921,6 +1926,9 @@ import CompanyMaintenanceFirstRun from "./CompanyMaintenanceFirstRun.vue";
 import CompanyFieldCapture from "./CompanyFieldCapture.vue";
 import CompanyTechnicianLinks from "./CompanyTechnicianLinks.vue";
 import CompanyTechnicianAvailability from "./CompanyTechnicianAvailability.vue";
+import CompanyDutyHours from "./CompanyDutyHours.vue";
+import DeadlineReading from "./DeadlineReading.vue";
+import { orderDeadlines } from "../../shared/dutyHours.js";
 import CompanyEquipmentManuals from "./CompanyEquipmentManuals.vue";
 import CompanyFluidForms from "./CompanyFluidForms.vue";
 import CompanyExportMapping from "./CompanyExportMapping.vue";
@@ -2349,6 +2357,9 @@ const money = (v) =>
 // 02:00 the next day from Auckland, and stood on the next day of the planning. An hour is named with its zone when
 // the device reads another (slotWords), as in the brief.
 const clockOf = (record) => record?.timeZone || data.value.timeZone;
+// What a deadline is read against, as main sends it: the team's hours (none until entered) and its on-call periods.
+const dutyPanel = ref(null);
+const deadlinesOf = (order) => orderDeadlines(order, { zone: data.value.duty?.zone, hours: data.value.duty?.hours || null, onCall: data.value.onCall || [] }, now.value);
 // (`named` false: the line's view names the zone once, in its header.)
 const date = (v, withTime = true, record, named = true) =>
   v
