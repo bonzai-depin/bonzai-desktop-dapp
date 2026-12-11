@@ -125,6 +125,7 @@
         <CompanyEquipmentManuals v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyFluidForms v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyRefrigerantYear v-if="!clientId" :company-id="store.state.activeId" />
+        <CompanyMaintenanceAttestations v-if="!clientId" :company-id="store.state.activeId" />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
         <div class="ops-metrics" data-tour="today-metrics">
           <button
@@ -1940,6 +1941,7 @@ import { orderDeadlines } from "../../shared/dutyHours.js";
 import CompanyEquipmentManuals from "./CompanyEquipmentManuals.vue";
 import CompanyFluidForms from "./CompanyFluidForms.vue";
 import CompanyRefrigerantYear from "./CompanyRefrigerantYear.vue";
+import CompanyMaintenanceAttestations from "./CompanyMaintenanceAttestations.vue";
 import CompanyExportMapping from "./CompanyExportMapping.vue";
 import CompanyMaintenanceAutomation from "./CompanyMaintenanceAutomation.vue";
 import * as gmaoApi from "../../services/company/gmao.js";

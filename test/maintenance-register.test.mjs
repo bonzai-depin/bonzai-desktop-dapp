@@ -326,6 +326,8 @@ test("sales entries reach the accounting file once, only after the invoice is se
   runFixture("test/fixtures/company/accounting-export.js", /Accounting export passed/));
 test("a refrigerant sheet is prepared from one dossier's own records and declares nothing", () =>
   runFixture("test/fixtures/company/fluid-forms.js", /Fluid forms passed/));
+test("a two-year maintenance attestation is prepared from the equipment's last completed maintenance and sends nothing", () =>
+  runFixture("test/fixtures/company/maintenance-attestations.js", /Maintenance attestations passed/));
 test("an imported manual answers with its page, only for the equipment it covers, and only for its team", () =>
   runFixture("test/fixtures/company/equipment-manuals.js", /Equipment manuals passed/));
 test("a voicemail waits to be listened to, and only a person's own words about it are analysed", () =>

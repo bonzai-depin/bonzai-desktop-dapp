@@ -68,6 +68,7 @@ import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
 import * as gmaoManuals from "../db/repos/gmaoManuals.js";
 import * as gmaoFirstRun from "../db/repos/gmaoFirstRun.js";
 import * as gmaoFluidForms from "../db/repos/gmaoFluidForms.js";
+import * as gmaoAttestations from "../db/repos/gmaoAttestations.js";
 import * as gmaoQuoteDrafts from "../db/repos/gmaoQuoteDrafts.js";
 import * as gmaoQuoteApprovals from "../db/repos/gmaoQuoteApprovals.js";
 import * as treasuryRepo from "../db/repos/treasury.js";
@@ -719,6 +720,16 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:saveFluidCharge", (_e, companyId, input) => { try { return gmaoFluidForms.saveCharge(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:noteFluidYear", (_e, companyId, input) => { try { return gmaoFluidForms.noteYear(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:noteFluidSheet", (_e, companyId, input) => { try { return gmaoFluidForms.notePrepared(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
+  // Two-year maintenance attestations: read from the completed preventive work orders, printed here. Nothing is sent.
+  ipcMain.handle("db:gmao:attestations", (_e, companyId) => gmaoAttestations.standing(companyId));
+  ipcMain.handle("db:gmao:prepareAttestation", async (_e, companyId, input) => {
+    // Logged once the page is printed: a print that fails leaves no "prepared" in the log.
+    const made = gmaoAttestations.page(companyId, input || {});
+    const bytes = await printLocalPdf(made.html);
+    gmaoAttestations.logPrepared(companyId, made);
+    broadcast("db:audit:changed", { companyId });
+    return { bytes, filename: made.filename, order: made.order };
+  });
   ipcMain.handle("db:gmao:manuals", (_e, companyId) => gmaoManuals.list(companyId));
   ipcMain.handle("db:gmao:saveManual", (_e, companyId, input) => { try { return gmaoManuals.save(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:removeManual", (_e, companyId, manualId, input) => { try { return gmaoManuals.remove(companyId, manualId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
