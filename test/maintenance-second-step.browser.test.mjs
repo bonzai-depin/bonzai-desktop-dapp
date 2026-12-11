@@ -1,6 +1,10 @@
 // Taking something away in the maintenance brief never happens on one click. Refusing the proposed week is decided on
 // its approval card (review 25): Deny asks the owner's reason, which main keeps. Replacing words the owner typed with
 // the base text takes a second step that names the act and hears nothing for its first 400 ms.
+//
+// Taking back a slot the team set without asking is a person's act too. It went under the name of whoever allowed that
+// kind of action, and its take-back left the log saying nobody did it: the second step sent no name. It now asks for
+// the name where the act is confirmed, waits until it is written, and sends it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -73,6 +77,74 @@ test("refusing the week takes the owner's reason on its card, and replacing the 
     await replace.getByRole("button", { name: "Remplacer votre texte par le texte de base", exact: true }).click();
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === "actions"));
     assert.deepEqual((await page.evaluate(() => window.__calls)).filter((c) => c[0] === "actions").map((c) => [c[1], c[2].drafter]), [["setDraft", "template"]]);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+for (const [locale, copy] of [
+  ["fr", { line: /action menée sans vous consulter/, first: "Annuler ce créneau", act: "Retirer ce créneau du planning", name: "Votre nom, pour le journal", why: "Écrivez d’abord votre nom.", keep: "Garder" }],
+  ["en", { line: /action carried out without asking/, first: "Take this slot back", act: "Remove this slot from the schedule", name: "Your name, for the log", why: "Write your name first.", keep: "Keep" }],
+]) test(`a slot set without asking is taken back under the owner's name, asked for in the second step (${locale})`, { skip: !url, timeout: 90000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await keepLocal(page);
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async ({ servedDeps, locale }) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
+      const served = await fetch("/src/components/company/CompanyMaintenanceBrief.vue").then((r) => r.text());
+      const { i18n, createI18nPlugin } = await import(served.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
+      const { vTip } = await import("/src/services/guide/tooltip.js");
+      i18n.setLocale(locale);
+      const now = Date.now(), calls = (window.__calls = []);
+      const slot = { type: "action", id: "s1", kind: "slot", label: "OI-0042 · Climatisation en panne", workOrderId: "o1", scheduledAt: now + 2 * 86400000, timeZone: "Europe/Paris", decision: "auto", decidedBy: "R. Martin", reversible: true };
+      const api = new Proxy({
+        brief: async () => ({ generatedAt: now, since: now - 86400000, seenAt: null, empty: false, sections: { arrived: [], decide: [], unplaced: [], watch: [],
+          done: [{ code: "actions_carried_out", count: 1, params: { kind: "slot" }, refs: [slot] }] } }),
+        actions: async (...args) => { calls.push(args.slice(1)); return {}; },
+        onChanged: () => () => {},
+      }, { get: (target, name) => target[name] ?? (async () => ({})) });
+      window.electronAPI = { db: { gmao: api } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance", roles: ["CEO", "Technician"] }) });
+      window.__app.use(createI18nPlugin()).directive("tip", vTip);
+      window.__app.mount("#app");
+    }, { servedDeps: await servedDepsVersion(url), locale });
+    await page.getByRole("button", { name: copy.line }).click();
+    await page.getByRole("button", { name: copy.first, exact: true }).click();
+    const step = page.getByRole("group", { name: copy.act }), confirm = step.getByRole("button", { name: copy.act, exact: true });
+    // The step asks whose act it is, and carries nothing out until it is said: the button stays reachable and its tip
+    // says what is missing.
+    const name = step.getByLabel(copy.name);
+    await name.waitFor();
+    await page.waitForTimeout(450);
+    assert.equal(await confirm.getAttribute("aria-disabled"), "true");
+    assert.equal(await confirm.evaluate((node) => document.getElementById(node.getAttribute("aria-describedby"))?.textContent), copy.why);
+    // (Forced: the button is marked unavailable, and the click a person can still make on it must do nothing.)
+    await confirm.click({ force: true });
+    await page.waitForTimeout(150);
+    assert.deepEqual(await page.evaluate(() => window.__calls), [], "nothing is taken back under no name");
+    await name.fill("   ");
+    await confirm.click({ force: true });
+    await page.waitForTimeout(150);
+    assert.deepEqual(await page.evaluate(() => window.__calls), [], "spaces are not a name");
+    await step.getByRole("button", { name: copy.keep, exact: true }).waitFor();
+    if (process.env.BONZAI_SHOTS_DIR) for (const theme of ["midnight", "light"]) for (const width of [1440, 720]) {
+      await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+      await page.setViewportSize({ width, height: 900 });
+      // The theme's colours are faded in: a picture taken at once shows the fade, not the theme.
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${process.env.BONZAI_SHOTS_DIR}/take-back-name-${locale}-${theme}-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await name.fill("Camille Durand");
+    assert.equal(await confirm.getAttribute("aria-disabled"), "false");
+    await confirm.click();
+    await page.waitForFunction(() => window.__calls.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.__calls), [["undo", { id: "s1", confirmed: true, decidedBy: "Camille Durand" }]]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

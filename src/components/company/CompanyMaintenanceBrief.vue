@@ -413,7 +413,8 @@ async function reword(r) {
   }
 }
 const baseText = (r) => run(async () => { await gmao.actions(props.companyId, "setDraft", { id: r.id, drafter: "template" }); delete drafts.value[r.id]; }, ui("Texte de base rétabli."));
-const undoAction = (r) => run(() => gmao.actions(props.companyId, "undo", { id: r.id, confirmed: true }), ui("Créneau annulé. Ce type d’action attend de nouveau votre accord."));
+// Taken back under the owner's name, as it was allowed under one: main refuses a take-back that names nobody.
+const undoAction = (r) => run(() => gmao.actions(props.companyId, "undo", { id: r.id, confirmed: true, decidedBy: owner.value }), ui("Créneau annulé. Ce type d’action attend de nouveau votre accord."));
 const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: l.actionAutonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
 // The opening sentences. The fixed wording is shown at once; a local model may then compose them
 // from the same lines, and its text replaces the fixed wording only if every number is a line's
@@ -861,7 +862,9 @@ async function decide(l, decision, reason) {
                 <div v-if="r.reversible" class="brief-actions">
                   <button v-tip="ui('Retire ce créneau du planning ; ce type d’action attend ensuite de nouveau votre accord.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce créneau") }}</button>
                 </div>
-                <SecondStep v-if="r.reversible && armed === 'undo:' + r.id" :busy="busy" :label="ui('Retirer ce créneau du planning')" :note="ui('Ce type d’action attend ensuite de nouveau votre accord.')" @confirm="undoAction(r)" @cancel="armed = ''" />
+                <SecondStep v-if="r.reversible && armed === 'undo:' + r.id" :busy="busy" :label="ui('Retirer ce créneau du planning')" :note="ui('Ce type d’action attend ensuite de nouveau votre accord.')" :blocked="owner.trim() ? '' : $t('companyScreen.approvalNameFirst')" @confirm="undoAction(r)" @cancel="armed = ''">
+                  <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </SecondStep>
               </div>
               <div v-else-if="r.type === 'auto'" class="brief-action">
                 <div class="brief-actions">

@@ -351,6 +351,10 @@ export function decide(companyId, input = {}) {
  * Takes back a slot the team's calendar received from a proposal, as long as nobody moved it since.
  * Undoing one that went without asking also stops that kind from going without asking: the trust
  * it rested on was wrong.
+ *
+ * It is a person's act, taken under their name like every decision of the brief: the slot went without asking under
+ * the name of whoever allowed it, and a take-back with no name left the log, the dossier's history and the end of
+ * that permission saying nobody did it.
  */
 export function undo(companyId, input = {}) {
   const r = row(companyId, input.id);
@@ -358,13 +362,14 @@ export function undo(companyId, input = {}) {
   if (r.status !== "done" || !REVERSIBLE.has(r.kind)) throw new Error("This action cannot be undone here: correct it where it lives.");
   const order = owned("gmao_work_orders", companyId, r.work_order_id), at = parse(r.result, {})?.scheduledAt;
   if (["completed", "cancelled"].includes(order.status) || order.scheduled_at !== at) throw new Error("This slot was changed since: correct it in the planning.");
+  const by = who(input.decidedBy);
   return db().transaction(() => {
-    gmao.updateWorkOrder(companyId, r.work_order_id, { scheduledAt: null, note: "Créneau proposé annulé" });
+    gmao.updateWorkOrder(companyId, r.work_order_id, { scheduledAt: null, actorName: by, note: "Créneau proposé annulé" });
     if (r.decision === "auto") {
       db().prepare("DELETE FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id IN ('', ?)").run(companyId, r.kind, r.client_id || "");
-      audit.append(companyId, { kind: "gmao", action: "gmao.actionAutonomy", status: "disabled", note: r.kind, reason: "undo" });
+      audit.append(companyId, { kind: "gmao", action: "gmao.actionAutonomy", status: "disabled", note: r.kind, reason: "undo", approvedBy: by });
     }
-    settle(companyId, r, { status: "undone", decision: "undone", by: input.decidedBy, result: parse(r.result, null) });
+    settle(companyId, r, { status: "undone", decision: "undone", by, result: parse(r.result, null) });
     return view(row(companyId, r.id));
   })();
 }

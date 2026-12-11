@@ -216,9 +216,22 @@ assert.equal(actions.goesWithoutAsking({ grounded: true, createdAt: 2 }, { enabl
 assert.equal(actions.goesWithoutAsking({ grounded: true, createdAt: 2 }, null), false);
 // Undoing takes the slot back and ends the permission: the trust it rested on was wrong.
 assert.throws(() => actions.undo(id, { id: carried.id }), /Confirm/);
-actions.undo(id, { id: carried.id, confirmed: true });
+// It is a person's act, like the permission it ends: with no name nothing is taken back and the permission stands.
+// (A take-back that named nobody left the log, the dossier's history and the end of the permission unsigned.)
+for (const nobody of [undefined, "", "   "]) assert.throws(() => actions.undo(id, { id: carried.id, confirmed: true, decidedBy: nobody }), /Name who approves this/);
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(auto.id).scheduled_at, carried.scheduledAt);
+assert.deepEqual(actions.autonomy(id).find((k) => k.kind === "slot").scopes.map((s) => s.enabledBy), ["R. Martin"]);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='gmao.actionAutonomy' AND status='disabled'").get(id).n, 0);
+actions.undo(id, { id: carried.id, confirmed: true, decidedBy: "  C. Durand " });
 assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(auto.id).scheduled_at, null);
 assert.deepEqual(actions.autonomy(id).find((k) => k.kind === "slot").scopes, []);
+// Whose act it was is on the action, in the log for the take-back and for the permission it ended, and in the
+// dossier's history on the line that took the slot off the planning.
+const signed = (action, status) => db.prepare("SELECT extra FROM audit_entries WHERE company_id=? AND action=? AND status=?").all(id, action, status).map((e) => JSON.parse(e.extra));
+assert.equal(db.prepare("SELECT decided_by FROM gmao_actions WHERE id=?").get(carried.id).decided_by, "C. Durand");
+assert.deepEqual(signed("gmao.action", "undone").map((e) => [e.actionId, e.approvedBy]), [[carried.id, "C. Durand"]]);
+assert.deepEqual(signed("gmao.actionAutonomy", "disabled").map((e) => [e.reason, e.approvedBy]), [["undo", "C. Durand"]]);
+assert.deepEqual(db.prepare("SELECT actor_name FROM gmao_work_order_events WHERE company_id=? AND work_order_id=? AND note='Créneau proposé annulé'").all(id, auto.id).map((e) => e.actor_name), ["C. Durand", "C. Durand"]);
 const after = order(south, "Après annulation", stamp++);
 assert.equal(actions.propose(id, { now: stamp + HOUR }).applied, 0);
 assert.ok(pending("slot").some((a) => a.workOrderId === after.id));
