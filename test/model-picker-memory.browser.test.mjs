@@ -13,7 +13,7 @@ test('every model in the picker shows memory from the fit estimate, at least its
     page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(10000);
     await page.route('**/*', r => new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort());
     await page.goto(`${url}/src/assets/tokens.css`);
-    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body class="dark-mode"><div id="app"></div></body></html>');
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body class="dark-mode"><div id="app"></div></body></html>');
     const expected = await page.evaluate(async (servedDeps) => {
       // A workstation every model fits (fixture hardware only), so no row is filtered out as too large.
       window.electronAPI = { systemInformation: async () => ({ memBudget: 4e12, vram: 0, platform: 'darwin', gpu: 'Apple M3 Ultra' }),

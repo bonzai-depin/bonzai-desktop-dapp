@@ -17,7 +17,7 @@ test('the model library explains each control, says failures in its own words an
     page.on('dialog', dialog => { asked.push(dialog.message()); dialog.accept(); });
     await page.route('**/*', r => new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort());
     await page.goto(`${url}/src/assets/tokens.css`);
-    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body class="dark-mode"><div id="app"></div></body></html>');
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body class="dark-mode"><div id="app"></div></body></html>');
     const picked = await page.evaluate(async (servedDeps) => {
       const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { listAllLLMs } = await import('/src/skills/flagship.js');
@@ -54,6 +54,12 @@ test('the model library explains each control, says failures in its own words an
     const described = (locator) => locator.evaluate((element) => (element.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim());
     const filled = () => dialog.locator('.bz-btn--primary').evaluateAll((buttons) => buttons.map((button) => button.closest('.bz-row')?.dataset.filename));
     await row(picked.ready).getByRole('button', { name: 'Load' }).waitFor();
+    // The page loads the app's icon font, so an icon is its glyph, as in the app, and never its ligature word ("close",
+    // "delete") overflowing its button in a picture or a layout check.
+    await page.evaluate(() => document.fonts.ready);
+    const icons = await dialog.locator('button .material-symbols-outlined').evaluateAll((spans) => spans.map((span) => [span.textContent.trim(), span.getBoundingClientRect().width, span.closest('button').getBoundingClientRect().width]));
+    assert.ok(icons.length > 0);
+    for (const [ligature, width, button] of icons) assert.ok(width <= button && width < 40, `${ligature}: drawn as a glyph, ${width}px in a ${button}px button`);
 
     // Every control and field says what it does.
     const bare = await dialog.locator('button, input, [role="button"]').evaluateAll((controls) => controls
