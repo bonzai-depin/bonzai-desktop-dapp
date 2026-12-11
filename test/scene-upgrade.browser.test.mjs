@@ -67,13 +67,13 @@ test('a scene written with stand-ins is shown with the engine\'s water, trees an
   assert.equal(level.blobs,0,'and no green ball is still drawn');
   assert.equal(level.water,1); assert.ok(level.waterPass,'the sheet is the see-through water, drawn in its own pass');
   assert.equal(level.horizon,1,'the sea does not stop in a square');
-  assert.deepEqual(level.ground,['grass'],'the green disc is photographed ground');
+  assert.deepEqual(level.ground,['grass','sand'],'the green disc is photographed ground, with a beach where it meets the sea');
   assert.ok(level.barkMaps>=1,'bark has its scan before the first frame');
   assert.ok(level.bevelled>=1,'a wall in a level catches light on its edges');
   assert.ok(level.bounds>40&&level.bounds<120,`the camera frames the island, not ${level.bounds} m of sea`);
 
   const played=await page.evaluate(code=>window.shown(code,'game','Collect a shell on a small island'),game);
-  assert.equal(played.trees,5); assert.equal(played.water,1); assert.equal(played.horizon,1); assert.deepEqual(played.ground,['grass']);
+  assert.equal(played.trees,5); assert.equal(played.water,1); assert.equal(played.horizon,1); assert.deepEqual(played.ground,['grass','sand']);
   assert.ok(await page.evaluate(()=>!!window.viewer._activeEngine.GAME.active.actors.get('player')),'the game still plays');
 
   const object=await page.evaluate(code=>window.shown(code,'object','A tabletop garden'),garden);

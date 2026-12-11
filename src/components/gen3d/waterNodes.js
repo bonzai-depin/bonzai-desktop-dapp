@@ -89,6 +89,13 @@ class WaterLighting extends PhysicalLightingModel {
   }
 }
 
+
+/** How far from its coast a sounded bed keeps the distance, in the water's own metres: past it, the shelf is deep water. */
+export const COAST_REACH = 64;
+// Where the swell dies down: from this depth of bed (the water's own metres) it heaves a little, and in full over a bed
+// this many times as deep as its crests are high.
+export const CALM_FROM = .05, CALM_OVER = 3;
+
 /**
  * The nodes of a water surface. `uniforms` is what its GLSL reads; `live`
  * gives what the GLSL pass works out each frame and nodes have to ask for
@@ -121,7 +128,18 @@ export function surfaceNodes(material, uniforms, live) {
     const wave = waves.element(i), f = phase(wave), a = wave.z.mul(wave.w).div(6.2831853);
     moved = moved.add(vec3(wave.x.mul(a).mul(cos(f)), a.mul(sin(f)), wave.y.mul(a).mul(cos(f))).mul([heave.x, heave.y, heave.z, heave.w][i]));
   }
-  material.positionNode = drawn.position(material).add(modelWorldMatrixInverse.mul(vec4(moved.mul(unit).mul(still.oneMinus()), 0)).xyz);
+  // The swell dies down as the bed comes up under it, to nothing where there is land: no crest ever rises through the
+  // ground (`PROJECT` in water.js). A water not sounded heaves everywhere.
+  let calm = float(1);
+  if (bedMap) {
+    const onMap = at.xz.mul(unit).sub(bedBox.xy).mul(bedBox.zw);
+    const inside = bedBox.z.greaterThan(0).and(onMap.x.greaterThanEqual(0)).and(onMap.y.greaterThanEqual(0)).and(onMap.x.lessThanEqual(1)).and(onMap.y.lessThanEqual(1));
+    let high = float(0);
+    for (let i = 0; i < 4; i++) { const wave = waves.element(i); high = high.add(wave.z.mul(wave.w).div(6.2831853).mul([heave.x, heave.y, heave.z, heave.w][i])); }
+    const bedUnder = bedMap.sample(onMap).level(0).r.mul(2).mul(foam.y);
+    calm = select(inside, clamp(bedUnder.sub(CALM_FROM).div(max(high.mul(CALM_OVER), 1e-4)), 0, 1), 1);
+  }
+  material.positionNode = drawn.position(material).add(modelWorldMatrixInverse.mul(vec4(moved.mul(unit).mul(still.oneMinus()).mul(calm), 0)).xyz);
 
   // The way the sheet faces: straight up, but for a stream that comes down a slope.
   const lie = select(flow.w.greaterThan(.5), select(normalWorldGeometry.y.lessThan(0), normalWorldGeometry.negate(), normalWorldGeometry), vec3(0, 1, 0));
@@ -190,6 +208,11 @@ export function surfaceNodes(material, uniforms, live) {
     const lay = cross(dFdx(ground), dFdy(ground)), laid = select(dot(lay, lay).greaterThan(0), smoothstep(.2, .55, abs(normalize(lay).y)), 1).toVar();
     const path = under.z.negate().sub(self).mul(length(toEye)).div(max(self, .001)).div(unit).toVar(), spread = ground.xz.div(unit).toVar();
     const off = away.toVar();
+    // Measured from the coast as it was sounded, where it was (soundWater); from the shapes the bed was supposed from elsewhere.
+    if (bedMap) {
+      const onCoast = at.xz.mul(unit).sub(bedBox.xy).mul(bedBox.zw).toVar(), coast = bedMap.sample(onCoast).level(0).toVar();
+      If(bed.w.greaterThan(0).and(bedBox.z.greaterThan(0)).and(onCoast.x.greaterThanEqual(0)).and(onCoast.y.greaterThanEqual(0)).and(onCoast.x.lessThanEqual(1)).and(onCoast.y.lessThanEqual(1)).and(coast.a.greaterThan(.5)), () => { off.assign(coast.b.mul(COAST_REACH)); });
+    }
     If(bed.w.greaterThan(0), () => {
       // Sand falls away from the shore of whatever stands in this water, gently and then steeply.
       // It is seen wherever nothing real lies nearer the surface, and the water hides it as it deepens.

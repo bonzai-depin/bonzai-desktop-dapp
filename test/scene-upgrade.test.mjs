@@ -939,7 +939,7 @@ test('a sea is sounded off its land once the land is there, and what floats in i
   assert.ok(u.uWaterFoam.value.y > 0 && u.uWaterBedBox.value.z === 0, 'a sea has surf, and none breaks before it knows its bed');
   assert.equal(soundSeas(root), 1);
   const box = u.uWaterBedBox.value, map = u.uWaterBedMap.value.image, cells = map.width;
-  const deep = (x, z) => map.data[(Math.min(cells - 1, Math.floor((z - box.y) * box.w * cells)) * cells + Math.min(cells - 1, Math.floor((x - box.x) * box.z * cells))) * 2] / 255;
+  const deep = (x, z) => map.data[(Math.min(cells - 1, Math.floor((z - box.y) * box.w * cells)) * cells + Math.min(cells - 1, Math.floor((x - box.x) * box.z * cells))) * 4] / 255;
   // The map covers the island with room off it for the swell to gather, not the whole sea: the cells are spent near the shore.
   assert.ok(1 / box.z < 150 && box.x < -30 && box.x + 1 / box.z > 30, `sounded over ${(1 / box.z).toFixed(0)} m around the island`);
   assert.equal(deep(0, 0), 0, 'the island is land');

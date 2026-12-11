@@ -91,7 +91,8 @@ test('an island written with stand-ins has an open sea, boulders and worked grou
   // Rocks: every grey box is a boulder of photographed stone.
   assert.equal(level.boulders,18); assert.equal(level.boxRocks,0); assert.equal(level.rockMaps,18);
   // Ground: earth under foot, things growing and lying on it, and paths worn into it.
-  assert.deepEqual(level.ground,['island:earth']);
+  // Its own ground, and where it meets the open sea, a beach of sand.
+  assert.deepEqual(level.ground,['island:earth','island_beach:sand']);
   assert.equal(level.paths,3); assert.equal(level.pathBoxes,0,'no path is a box lying on the ground');
   assert.ok(level.tufts>200&&level.stones>40,`${level.tufts} tufts and ${level.stones} stones lie on the island`);
   assert.ok(level.edging>10,'stones gather along the paths');
@@ -100,7 +101,7 @@ test('an island written with stand-ins has an open sea, boulders and worked grou
 
   const played=await page.evaluate(code=>window.shown(code,'game','Collect a shell on a quiet island'),game);
   assert.equal(played.horizon,1); assert.ok(played.sea.bed>4); assert.ok(played.pond.bed<-.2);
-  assert.equal(played.boulders,18); assert.deepEqual(played.ground,['island:earth']); assert.equal(played.paths,3); assert.ok(played.tufts>200);
+  assert.equal(played.boulders,18); assert.deepEqual(played.ground,['island:earth','island_beach:sand']); assert.equal(played.paths,3); assert.ok(played.tufts>200);
   assert.ok(await page.evaluate(()=>!!window.viewer._activeEngine.GAME.active.actors.get('player')),'the game still plays');
 
   const object=await page.evaluate(code=>window.shown(code,'object','A cairn of three stones'),cairn);

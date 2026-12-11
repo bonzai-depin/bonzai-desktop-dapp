@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { BED_CELLS, FALL_LAYERS, WATER_LAYER, WaterPass, carryToHorizon, faceFall, fallSheet, fallUniforms, fallingWater, mistUniforms, soundWater, supposeBed, surfDepth, waterAbsorption, waterClarity, waterSheet, waterSurface, waterSwell, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
+import { BED_CELLS, CALM_FROM, CALM_OVER, COAST_REACH, FALL_LAYERS, WATER_LAYER, WaterPass, carryToHorizon, faceFall, fallSheet, fallUniforms, fallingWater, mistUniforms, soundWater, supposeBed, surfDepth, waterAbsorption, waterClarity, waterSheet, waterSurface, waterSwell, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
 import { sceneNeedsWebGL } from '../src/components/gen3d/gpu.js';
 
 const compiled = material => {
@@ -373,7 +373,7 @@ test('a sea is told how deep it is off its shores, so its surf lies on the beach
   const beach = (x, z) => (x > 60 ? undefined : 2 - x * .1);
   assert.equal(soundWater(sea, { min: [-40, -50], size: [120, 100] }, beach), true);
   assert.deepEqual(u.uWaterBedBox.value.toArray().map(n => +n.toFixed(5)), [-40, -50, +(1 / 120).toFixed(5), .01]);
-  const at = (x, z) => { const i = Math.floor((x + 40) / 120 * BED_CELLS), j = Math.floor((z + 50) / 100 * BED_CELLS), k = (j * BED_CELLS + i) * 2; return { deep: map.image.data[k] / 255 * 2 * surf, steep: map.image.data[k + 1] / 255 * 2 }; };
+  const at = (x, z) => { const i = Math.floor((x + 40) / 120 * BED_CELLS), j = Math.floor((z + 50) / 100 * BED_CELLS), k = (j * BED_CELLS + i) * 4; return { deep: map.image.data[k] / 255 * 2 * surf, steep: map.image.data[k + 1] / 255 * 2 }; };
   assert.equal(at(-20, 0).deep, 0, 'land is no depth at all');
   assert.ok(Math.abs(at(10, 0).deep - 1) < .05, `a metre of water ten metres out, not ${at(10, 0).deep}`);
   assert.ok(Math.abs(at(10, 30).deep - 1) < .05, 'all along the beach');
@@ -384,7 +384,7 @@ test('a sea is told how deep it is off its shores, so its surf lies on the beach
   bare.updateMatrixWorld(true);
   supposeBed(bare, { shelf: 20, shapes: [{ at: new THREE.Vector3(0, 0, 0), radius: 30 }] });
   soundWater(bare, { min: [-100, -100], size: [200, 200] }, () => undefined);
-  const b = water(bare), read = (x, z) => b.uWaterBedMap.value.image.data[(Math.floor((z + 100) / 200 * BED_CELLS) * BED_CELLS + Math.floor((x + 100) / 200 * BED_CELLS)) * 2] / 255 * 2 * b.uWaterFoam.value.y;
+  const b = water(bare), read = (x, z) => b.uWaterBedMap.value.image.data[(Math.floor((z + 100) / 200 * BED_CELLS) * BED_CELLS + Math.floor((x + 100) / 200 * BED_CELLS)) * 4] / 255 * 2 * b.uWaterFoam.value.y;
   assert.ok(read(0, 0) < .01 && read(33, 0) > .1 && read(33, 0) < read(36, 0) && read(90, 0) > b.uWaterFoam.value.y * 1.9, 'shallow off the island and deepening away from it');
   // A lake drawn as a sheet on the lawn lies a hand above the grass from bank to bank. The grass is what it was laid on,
   // not its bed: read as its bed, the whole lake is one shoal and foams all over. It has the basin supposed under it.
@@ -392,7 +392,7 @@ test('a sea is told how deep it is off its shores, so its surf lies on the beach
   lake.position.y = .05; lake.updateMatrixWorld(true);
   supposeBed(lake, { basin: 2.5 });
   assert.equal(soundWater(lake, { min: [-40, -40], size: [80, 80] }, () => 0), true);
-  const l = water(lake), sound = (x, z) => l.uWaterBedMap.value.image.data[(Math.floor((z + 40) / 80 * BED_CELLS) * BED_CELLS + Math.floor((x + 40) / 80 * BED_CELLS)) * 2] / 255 * 2 * l.uWaterFoam.value.y;
+  const l = water(lake), sound = (x, z) => l.uWaterBedMap.value.image.data[(Math.floor((z + 40) / 80 * BED_CELLS) * BED_CELLS + Math.floor((x + 40) / 80 * BED_CELLS)) * 4] / 255 * 2 * l.uWaterFoam.value.y;
   assert.ok(sound(0, 0) > 1 && sound(20, -12) > 1, `metres deep out on the lake, not ${sound(0, 0).toFixed(2)}`);
   assert.ok(sound(-28, 0) < sound(-20, 0), 'and shelving in from its bank');
   // A pond has no surf and is not sounded.
@@ -435,4 +435,59 @@ test('a fall has depth: sheets one behind another that curve clear of the rock, 
   // Both renderers draw all of it.
   const scene = new THREE.Scene(); scene.add(fall, waterSurface(new THREE.PlaneGeometry(200, 200)));
   assert.deepEqual(sceneNeedsWebGL(scene), [], 'the fall, its spray and a sea with surf all have their nodes');
+});
+
+test('a sounded sea measures its shallows from the coast as it really runs, not from the shapes its shelf was supposed from', () => {
+  // The business reason: a level laid as a square and shaped into a rounded island kept a square of pale water round it,
+  // because its shelf was supposed from the square it was drawn as. Sounded, the shelf follows the land's own waterline.
+  const sea = waterSurface(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2));
+  sea.updateMatrixWorld(true);
+  const u = water(sea), map = u.uWaterBedMap.value.image, cells = map.width;
+  supposeBed(sea, { shelf: 20, shapes: [{ at: new THREE.Vector3(0, 0, 0), width: 40, depth: 40 }] });
+  // A round island 20 m across its radius, standing a metre out of the still water.
+  const island = (x, z) => (Math.hypot(x, z) <= 20 ? 1 : -6);
+  assert.equal(soundWater(sea, { min: [-80, -80], size: [160, 160] }, island), true);
+  const cell = (x, z) => (Math.floor((z + 80) / 160 * cells) * cells + Math.floor((x + 80) / 160 * cells)) * 4;
+  const off = (x, z) => map.data[cell(x, z) + 2] / 255 * COAST_REACH;
+  assert.equal(map.data[cell(0, 0) + 3], 255, 'the coast was found');
+  assert.equal(off(0, 0), 0, 'on the land there is no distance to it');
+  // Ten metres off the coast, straight out and on the diagonal: the square it was supposed from would say 1.7 m there.
+  for (const turn of [0, Math.PI / 4, Math.PI / 3, 2.5]) {
+    const x = Math.cos(turn) * 30, z = Math.sin(turn) * 30;
+    assert.ok(Math.abs(off(x, z) - 10) < 1, `ten metres from the shore at ${turn.toFixed(2)}: ${off(x, z).toFixed(2)}`);
+  }
+  // The depth the surf reads follows the same coast: as deep on the diagonal as straight out.
+  const deep = (x, z) => map.data[cell(x, z)];
+  assert.ok(Math.abs(deep(Math.SQRT1_2 * 26, Math.SQRT1_2 * 26) - deep(26, 0)) <= 3, `${deep(Math.SQRT1_2 * 26, Math.SQRT1_2 * 26)} against ${deep(26, 0)}`);
+  // Far out, the distance runs to the reach and stops there.
+  assert.equal(map.data[cell(79, 79) + 2], 255);
+
+  // What is no coast (a boat, a pier) is told apart: only what `coastAt` calls land counts.
+  const other = waterSurface(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2)); other.updateMatrixWorld(true);
+  supposeBed(other, { shelf: 20, shapes: [{ at: new THREE.Vector3(0, 0, 0), radius: 20 }] });
+  const hull = (x, z) => (Math.abs(x - 50) < 4 && Math.abs(z) < 2 ? 1 : island(x, z));
+  soundWater(other, { min: [-80, -80], size: [160, 160] }, hull, island);
+  const o = water(other).uWaterBedMap.value.image.data;
+  assert.ok(o[cell(56, 0) + 2] / 255 * COAST_REACH > 30, 'a boat has no shallows round it');
+  // A sea with no land in it keeps the shapes it was supposed from.
+  const open = waterSurface(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2)); open.updateMatrixWorld(true);
+  soundWater(open, { min: [-80, -80], size: [160, 160] }, () => -9);
+  assert.equal(water(open).uWaterBedMap.value.image.data[cell(0, 0) + 3], 0);
+});
+
+test('every sea that is sounded calms its swell over the shallows, to nothing over land, in both renderers', async () => {
+  // The business reason: a sea's crests rose through low ground, and pale water showed in the hollows of an island.
+  // The vertex stage of both renderers reads the sounded bed and scales the heave by it.
+  const source = await import('node:fs').then(fs => fs.readFileSync(new URL('../src/components/gen3d/water.js', import.meta.url), 'utf8'));
+  const nodes = await import('node:fs').then(fs => fs.readFileSync(new URL('../src/components/gen3d/waterNodes.js', import.meta.url), 'utf8'));
+  assert.match(source, /waterWave\( uWaterWaves\[ i \], vWaterAt, uWaterTime \) \* uWaterHeave\[ i \] \* uWaterUnit \* \( 1\.0 - waterStill \) \* waterCalm/);
+  assert.match(nodes, /moved\.mul\(unit\)\.mul\(still\.oneMinus\(\)\)\.mul\(calm\)/);
+  // What the shaders work out, the same numbers here: over land nothing heaves, over a bed thrice as deep as a crest is high, all of it.
+  const sea = waterSurface(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2)), high = waterSwell(sea);
+  assert.ok(high > .05, `a sea this size has a swell: ${high}`);
+  const calm = under => Math.min(1, Math.max(0, (under - CALM_FROM) / Math.max(CALM_OVER * high, 1e-4)));
+  assert.equal(calm(0), 0);
+  assert.equal(calm(CALM_FROM + CALM_OVER * high), 1);
+  // A crest over a bed never reaches it: its height, calmed, stays under the depth there.
+  for (let under = 0; under < 2; under += .01) assert.ok(high * calm(under) < under + 1e-9, `at ${under.toFixed(2)} m the crest is at ${(high * calm(under)).toFixed(3)}`);
 });

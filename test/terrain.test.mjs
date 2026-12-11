@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CLIFF_FROM, landHeight, shapeTerrain, slabOf, terrainOf, terrainUnder } from '../src/components/gen3d/terrain.js';
-import { waterSurface } from '../src/components/gen3d/water.js';
+import { waterSurface, waterSwell, waterUniforms } from '../src/components/gen3d/water.js';
 
 const matte = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .9, ...extra });
 const mesh = (geometry, material, name = '', at = [0, 0, 0]) => { const made = new THREE.Mesh(geometry, material); made.name = name; made.position.set(...at); return made; };
@@ -284,4 +284,19 @@ test('a pond\'s bank, a cliff, rock and ground that is sand already are no beach
   assert.equal(beachOf({ ...islandIn({ kind: 'rock' }), options: { sand: sand() } }), null, 'rock meets the sea as rock');
   assert.equal(beachOf({ ...islandIn({ kind: 'sand' }), options: { sand: sand() } }), null, 'sand is its own beach');
   assert.equal(beachOf({ ...islandIn(), options: {} }), null, 'with no sand to lay, the land is shaped as before');
+});
+
+test('land in a water nobody sounded stays above the crests of its swell, not only above its still surface', () => {
+  // The business reason: the hollows of an island were shaped down to a hand over the still sea, and the swell's
+  // crests rose through them as pale pools in the grass.
+  // A wide water with no surf (so with no bed to sound), and an island standing half a metre out of it.
+  const root = new THREE.Group(), island = ground(new THREE.CylinderGeometry(22, 24, 3, 64), 'grass', 'islet', [0, -.9, 0]);
+  const pond = waterSurface(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), { surf: false }); pond.position.y = .1;
+  root.add(island, pond); root.updateMatrixWorld(true);
+  const swell = waterSwell(pond);
+  assert.ok(swell > .02 && !waterUniforms(pond.material).uWaterBedMap.value, `a water with a swell (${swell.toFixed(3)}) and no bed sounded`);
+  shapeTerrain(root);
+  const inland = points(island).filter(({ p, n }) => n.y > .6 && Math.hypot(p.x, p.z) < 16);
+  const lowest = Math.min(...inland.map(({ p }) => p.y));
+  assert.ok(inland.length > 50 && lowest >= .1 + swell + .1 * .99, `the lowest hollow is at ${lowest.toFixed(3)}, the crests at ${(.1 + swell).toFixed(3)}`);
 });

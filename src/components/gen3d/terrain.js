@@ -17,7 +17,7 @@
 // floor is the land itself (`terrainUnder`).
 
 import * as THREE from 'three';
-import { waterUniforms } from './water.js';
+import { waterSwell, waterUniforms } from './water.js';
 
 const hash = (x, z, salt) => { const s = Math.sin(x * 127.1 + z * 311.7 + salt * 74.7) * 43758.5453; return s - Math.floor(s); };
 const ease = t => t * t * (3 - 2 * t);
@@ -767,7 +767,9 @@ export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 
     const cell = Math.max(.6 * metre, Math.sqrt(Math.abs(area) / 14000), slab.span / 220) * Math.min(2.5, Math.max(.6, coarse)), base = slab.box.max.y - slab.thick;
     // What the land may not sink below: its own underside, and any water it stands in.
     let deep = slab.thick > 1e-6 ? slab.thick * .75 : Infinity;
-    for (const water of waters) if (water.box.max.y < slab.box.max.y && beside(slab, water.box)) deep = Math.min(deep, slab.box.max.y - water.box.max.y - .15 * metre);
+    // A water whose bed is sounded is calm over land (soundWater); any other heaves as high as its swell, and the land
+    // stays above its crests.
+    for (const water of waters) if (water.box.max.y < slab.box.max.y && beside(slab, water.box)) deep = Math.min(deep, slab.box.max.y - water.box.max.y - .15 * metre - (waterUniforms(single(water.node))?.uWaterBedMap?.value ? 0 : waterSwell(water.node) * Math.max(1e-6, water.node.matrixWorld.getMaxScaleOnAxis())));
     let carrier = null;
     for (const other of slabs) {
       if (other === slab || !other.rise || !beside(slab, other.box)) continue;

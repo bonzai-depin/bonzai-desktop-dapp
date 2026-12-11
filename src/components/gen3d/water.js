@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { Pass } from 'postprocessing';
 import { hookOf, pairHook } from './gpu.js';
-import { fallNodes, lensNodes, mistNodes, surfaceNodes } from './waterNodes.js';
+import { CALM_FROM, CALM_OVER, COAST_REACH, fallNodes, lensNodes, mistNodes, surfaceNodes } from './waterNodes.js';
+
+export { CALM_FROM, CALM_OVER, COAST_REACH };
 
 // Water that is drawn after the rest of the frame, so it can look through
 // itself. The surface heaves with trochoidal waves and carries finer ripples
@@ -50,6 +52,8 @@ function levelOver(mesh, eye, box) {
 }
 // What the pass works out for every surface each frame, for nodes, which draw a surface without it. The sun is looked for once a frame.
 const suns = new WeakMap();
+// GLSL wants its numbers as floats.
+const glsl = n => Number(n).toFixed(4);
 const live = tint => ({
   unit: object => Math.max(1e-4, object.matrixWorld.getMaxScaleOnAxis()),
   sky: skyGain,
@@ -71,6 +75,9 @@ varying vec3 vWaterWorld;      // on the moving one, in the world`;
 
 const VERTEX = `
 uniform vec4 uWaterHeave;
+uniform sampler2D uWaterBedMap;
+uniform vec4 uWaterBedBox;
+uniform vec4 uWaterFoam;
 uniform vec3 uWaterAcross;
 uniform vec3 uWaterAlong;
 // 1 where the sheet must lie still: at the rim of an open sea, so the far water joins it without a step. Absent, it reads 0.
@@ -89,7 +96,16 @@ vec4 mvPosition = vec4( transformed, 1.0 );
 #endif
 vec4 waterWorld = modelMatrix * mvPosition;
 vWaterAt = waterWorld.xyz / uWaterUnit;
-for ( int i = 0; i < 4; i ++ ) waterWorld.xyz += waterWave( uWaterWaves[ i ], vWaterAt, uWaterTime ) * uWaterHeave[ i ] * uWaterUnit * ( 1.0 - waterStill );
+// The swell dies down as the bed comes up under it, to nothing where there is land: no crest ever rises through the
+// ground (the map of the bed, soundWater; a water not sounded heaves everywhere).
+float waterCalm = 1.0;
+vec2 waterSoundAt = ( vWaterAt.xz * uWaterUnit - uWaterBedBox.xy ) * uWaterBedBox.zw;
+if ( uWaterBedBox.z > 0.0 && waterSoundAt.x >= 0.0 && waterSoundAt.y >= 0.0 && waterSoundAt.x <= 1.0 && waterSoundAt.y <= 1.0 ) {
+  float waterHigh = 0.0;
+  for ( int i = 0; i < 4; i ++ ) waterHigh += uWaterWaves[ i ].z * uWaterWaves[ i ].w / 6.2831853 * uWaterHeave[ i ];
+  waterCalm = clamp( ( textureLod( uWaterBedMap, waterSoundAt, 0.0 ).r * 2.0 * uWaterFoam.y - ${glsl(CALM_FROM)} ) / max( ${glsl(CALM_OVER)} * waterHigh, 1e-4 ), 0.0, 1.0 );
+}
+for ( int i = 0; i < 4; i ++ ) waterWorld.xyz += waterWave( uWaterWaves[ i ], vWaterAt, uWaterTime ) * uWaterHeave[ i ] * uWaterUnit * ( 1.0 - waterStill ) * waterCalm;
 vWaterWorld = waterWorld.xyz;
 vWaterStill = waterStill;
 vWaterOn = vec2( dot( transformed, uWaterAcross ), dot( transformed, uWaterAlong ) );
@@ -275,7 +291,14 @@ if ( uWaterLive > 0.5 ) {
     if ( uWaterBed.w > 0.0 ) {
       // Sand falls away from the shore of whatever stands in this water, gently and then steeply.
       // It is seen wherever nothing real lies nearer the surface, and the water hides it as it deepens.
-      float waterOut = max( 0.0, waterAway( vWaterOn ) ) / uWaterBed.w, waterShelf = uWaterBed.w * ( 0.1 * waterOut + 0.24 * waterOut * waterOut );
+      // Measured from the coast as it was sounded, where it was (soundWater); from the shapes the bed was supposed from elsewhere.
+      float waterOff = waterAway( vWaterOn );
+      vec2 waterCoastAt = ( vWaterAt.xz * uWaterUnit - uWaterBedBox.xy ) * uWaterBedBox.zw;
+      if ( uWaterBedBox.z > 0.0 && waterCoastAt.x >= 0.0 && waterCoastAt.y >= 0.0 && waterCoastAt.x <= 1.0 && waterCoastAt.y <= 1.0 ) {
+        vec4 waterCoast = texture2D( uWaterBedMap, waterCoastAt );
+        if ( waterCoast.a > 0.5 ) waterOff = waterCoast.b * ${glsl(COAST_REACH)};
+      }
+      float waterOut = max( 0.0, waterOff ) / uWaterBed.w, waterShelf = uWaterBed.w * ( 0.1 * waterOut + 0.24 * waterOut * waterOut );
       if ( waterShelf < waterDeep ) { waterDeep = waterShelf; waterPath = waterShelf / max( 0.3, waterFacing ); waterFloor = vWaterAt.xz * 1.6; waterLaid = 1.0; waterBehind = uWaterBed.rgb * waterLight * 0.8; }
     } else if ( uWaterBed.w < 0.0 ) {
       // A sheet laid on the ground has no depth under it: a basin is supposed there, shelving in from the banks.
@@ -361,11 +384,48 @@ export function surfDepth(options = {}, { size = 0, wavelength = 1, strength = 0
 export const BED_CELLS = 256;
 
 const bedMap = () => {
-  const map = new THREE.DataTexture(new Uint8Array(BED_CELLS * BED_CELLS * 2).fill(255), BED_CELLS, BED_CELLS, THREE.RGFormat, THREE.UnsignedByteType);
+  // Red: how deep; green: how steep; blue: how far from the coast (COAST_REACH); alpha: whether the coast was found.
+  const map = new THREE.DataTexture(new Uint8Array(BED_CELLS * BED_CELLS * 4).fill(255).map((v, i) => (i % 4 === 3 ? 0 : v)), BED_CELLS, BED_CELLS, THREE.RGBAFormat, THREE.UnsignedByteType);
   map.magFilter = map.minFilter = THREE.LinearFilter; map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping; map.generateMipmaps = false; map.colorSpace = THREE.NoColorSpace;
   map.needsUpdate = true;
   return map;
 };
+
+// The distance from each of `n` by `n` cells over `box` to the nearest one `dry(x, z)` says is land, in the water's
+// own metres (`unit` world metres each), exactly: two passes of the lower envelope of parabolas, by rows then by
+// columns (Felzenszwalb and Huttenlocher). Null when no cell is land.
+function coastFrom(n, box, unit, dry) {
+  const dx = box.size[0] / n / unit, dz = box.size[1] / n / unit, far = 1e20, field = new Float64Array(n * n);
+  let any = false;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const land = dry(box.min[0] + (i + .5) / n * box.size[0], box.min[1] + (j + .5) / n * box.size[1]);
+    field[j * n + i] = land ? 0 : far; any ||= land;
+  }
+  if (!any) return null;
+  const line = new Float64Array(n), out = new Float64Array(n), hull = new Int32Array(n), edges = new Float64Array(n + 1);
+  const pass = (step, along, across) => {
+    for (let k = 0; k < n; k++) {
+      for (let q = 0; q < n; q++) line[q] = field[along(k, q)];
+      let top = 0; hull[0] = 0; edges[0] = -Infinity; edges[1] = Infinity;
+      for (let q = 1; q < n; q++) {
+        if (line[q] >= far) continue;
+        while (true) {
+          const r = hull[top], meet = ((line[q] + (q * step) ** 2) - (line[r] + (r * step) ** 2)) / (2 * step * step * (q - r));
+          if (line[r] >= far || meet <= edges[top]) { if (top === 0) { hull[0] = q; edges[1] = Infinity; break; } top--; continue; }
+          top++; hull[top] = q; edges[top] = meet; edges[top + 1] = Infinity; break;
+        }
+      }
+      if (line[hull[0]] >= far) { for (let q = 0; q < n; q++) out[q] = far; }
+      else for (let q = 0, h = 0; q < n; q++) { while (edges[h + 1] < q) h++; const r = hull[h]; out[q] = line[r] + ((q - r) * step) ** 2; }
+      for (let q = 0; q < n; q++) field[along(k, q)] = out[q];
+    }
+  };
+  pass(dx, (j, i) => j * n + i);
+  pass(dz, (i, j) => j * n + i);
+  const coast = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) coast[k] = Math.sqrt(field[k]);
+  return coast;
+}
 
 /**
  * Sounds the bed of a water that has surf, so its swell breaks where the
@@ -377,10 +437,14 @@ const bedMap = () => {
  * twice the depth the swell starts to break at, and how steeply it shelves.
  * Land above the water is depth 0, and a bed that is supposed (supposeBed)
  * counts where nothing real lies nearer the surface, as it does to the eye.
+ * It also keeps how far each cell lies from the coast, so a supposed shelf
+ * shelves away from the land as its shore really runs and not from the shapes
+ * it was supposed from: `coastAt(x, z)` gives the height of what counts as
+ * coast (the ground, not a boat or a pier), and is `heightAt` when not given.
  * Call it again when the land has changed. Returns false for a water that
  * has no surf, which keeps no map.
  */
-export function soundWater(water, box, heightAt) {
+export function soundWater(water, box, heightAt, coastAt = heightAt) {
   const uniforms = waterUniforms(water?.material), map = uniforms?.uWaterBedMap?.value;
   if (!map || !(uniforms.uWaterFoam.value.y > 0) || !(box?.size?.[0] > 0) || !(box.size[1] > 0) || typeof heightAt !== 'function') return false;
   water.updateWorldMatrix(true, false);
@@ -402,7 +466,11 @@ export function soundWater(water, box, heightAt) {
     }
     return away;
   };
-  const shelfAt = (x, z) => { const out = Math.max(0, awayAt(x, z)) / bed; return bed * (.1 * out + .24 * out * out) * unit; };
+  // How far each cell lies from the coast, in the water's own metres: the land that stands out of the still water, as
+  // its waterline really runs. Null when none does, and the shapes the shelf was supposed from are kept.
+  const coast = coastFrom(n, box, unit, (x, z) => { const high = coastAt(x, z); return Number.isFinite(high) && high >= level; });
+  const offAt = (x, z, i, j) => (coast ? coast[j * n + i] : awayAt(x, z));
+  const shelfAt = (x, z, i, j) => { const out = Math.max(0, offAt(x, z, i, j)) / bed; return bed * (.1 * out + .24 * out * out) * unit; };
   // A sheet laid on the ground has the basin that was supposed under it: the lawn a hand under its surface is what it
   // was laid on, not its bed, and a lake is not one shoal from bank to bank.
   const dugAt = (x, z) => { const away = awayAt(x, z); return (away > 9e4 ? -bed : -bed * (1 - Math.exp(1.2 * Math.min(0, away) / -bed))) * unit; };
@@ -410,7 +478,7 @@ export function soundWater(water, box, heightAt) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = box.min[0] + (i + .5) / n * box.size[0], z = box.min[1] + (j + .5) / n * box.size[1], high = heightAt(x, z);
     const real = Number.isFinite(high) ? Math.min(reach, Math.max(0, level - high)) : reach;
-    deep[j * n + i] = bed > 0 ? Math.min(real, shelfAt(x, z)) : bed < 0 && real > 0 ? Math.min(reach, Math.max(real, dugAt(x, z))) : real;
+    deep[j * n + i] = bed > 0 ? Math.min(real, shelfAt(x, z, i, j)) : bed < 0 && real > 0 ? Math.min(reach, Math.max(real, dugAt(x, z))) : real;
   }
   // A bed laid in triangles and read in cells comes out in steps: it is evened out, twice, so the surf runs in lines and not in stairs.
   for (let pass = 0; pass < 2; pass++) {
@@ -425,8 +493,10 @@ export function soundWater(water, box, heightAt) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const at = j * n + i, l = deep[j * n + Math.max(0, i - 1)], r = deep[j * n + Math.min(n - 1, i + 1)], d = deep[Math.max(0, j - 1) * n + i], u = deep[Math.min(n - 1, j + 1) * n + i];
     const steep = Math.hypot((r - l) / (dx * (i > 0 && i < n - 1 ? 2 : 1)), (u - d) / (dz * (j > 0 && j < n - 1 ? 2 : 1)));
-    data[at * 2] = Math.round(255 * deep[at] / reach);
-    data[at * 2 + 1] = Math.round(255 * Math.min(1, steep / 2));
+    data[at * 4] = Math.round(255 * deep[at] / reach);
+    data[at * 4 + 1] = Math.round(255 * Math.min(1, steep / 2));
+    data[at * 4 + 2] = coast ? Math.round(255 * Math.min(1, coast[at] / COAST_REACH)) : 255;
+    data[at * 4 + 3] = coast ? 255 : 0;
   }
   map.needsUpdate = true;
   uniforms.uWaterBedBox.value.set(box.min[0], box.min[1], 1 / box.size[0], 1 / box.size[1]);

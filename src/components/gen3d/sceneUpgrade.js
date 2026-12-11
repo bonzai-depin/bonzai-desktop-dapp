@@ -479,7 +479,8 @@ export function soundSeas(root) {
   let sounded = 0;
   for (const sea of seas) {
     const unit = Math.max(1e-6, sea.matrixWorld.getMaxScaleOnAxis()), water = boxOf(sea.geometry, sea.matrixWorld), level = water.max.y;
-    const reach = waterUniforms(sea.material).uWaterFoam.value.y * 2 * unit, room = 25 * unit;
+    // Room off the shores for the swell to gather, and for a supposed shelf to fall away to deep water before the map ends.
+    const reach = waterUniforms(sea.material).uWaterFoam.value.y * 2 * unit, room = Math.max(25, waterUniforms(sea.material).uWaterBed.value.w * 3) * unit;
     const shores = lands.filter(({ node, box }) => box.min.y <= level && box.max.y >= level - reach * 3
       && box.max.x >= water.min.x && box.min.x <= water.max.x && box.max.z >= water.min.z && box.min.z <= water.max.z
       && (node.userData?.landform || node.userData?.groundFrom || Math.min(box.max.x - box.min.x, box.max.z - box.min.z) >= LAND_ACROSS * unit));
@@ -492,7 +493,10 @@ export function soundSeas(root) {
     if (!(size[0] > 0) || !(size[1] > 0)) continue;
     const survey = createSurvey(min, size, { cells: BED_CELLS * 2, finest: 0 });
     for (const { node } of shores) surveyMesh(survey, node);
-    if (soundWater(sea, { min, size }, (x, z) => topAt(survey, x, z) ?? -Infinity)) sounded++;
+    // The coast the shallows run along is the land's: a boat, a pier or a buoy has none round it.
+    const coast = createSurvey(min, size, { cells: BED_CELLS * 2, finest: 0 });
+    for (const { node } of shores) if ((node.userData?.landform || node.userData?.groundFrom || node.userData?.rockFrom) && !any(named(node, root), NOT_SHORE)) surveyMesh(coast, node);
+    if (soundWater(sea, { min, size }, (x, z) => topAt(survey, x, z) ?? -Infinity, (x, z) => topAt(coast, x, z) ?? -Infinity)) sounded++;
   }
   return sounded;
 }
