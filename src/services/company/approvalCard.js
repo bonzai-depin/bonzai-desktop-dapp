@@ -23,7 +23,7 @@ import { operationText } from "../../i18n/operations.js";
 import { taskGrantClass } from "../../shared/taskGrants.js";
 import { factsOf, fieldOf, jsonOf, missingFacts, recipientOf } from "../../shared/actionFacts.js";
 import { mayUseProviders } from "../../shared/teamPrivacy.js";
-import { dayProblem, slotProblem, dateDay, zoneOf, DAY_MS } from "../../shared/proposalDay.js";
+import { dayProblem, slotProblem, dateDay, zoneOf, validZone, slotWords, DAY_MS } from "../../shared/proposalDay.js";
 
 // A service is named as it names itself, in every language.
 const SERVICES = {
@@ -312,7 +312,8 @@ export function maintenanceProposalCard(r = {}, { locale = "en", scheduledAt, re
     });
   }
   const when = scheduledAt === undefined ? r.scheduledAt : scheduledAt;
-  const shown = Number.isFinite(when) ? argumentValue("scheduledAt", when, { locale }) : "";
+  // The slot as the contract's clock reads it, named with its zone when the owner's device reads another (review 34).
+  const shown = !Number.isFinite(when) ? "" : validZone(r.timeZone) && Math.abs(when) < 8.64e15 ? slotWords(when, locale, r.timeZone) : argumentValue("scheduledAt", when, { locale });
   return proposal({
     type: `maintenance.${r.kind}`, title: text(r.label),
     effect: t("Books this work order for {date} in the planning. Nothing is sent.", { date: shown || "?" }),

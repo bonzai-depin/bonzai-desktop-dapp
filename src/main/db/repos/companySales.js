@@ -8,6 +8,8 @@ import * as gmao from './gmao.js';
 import * as gmaoOps from './gmaoOperations.js';
 import { recordLinkedOutcome } from './teamDossiers.js';
 import { orderOf } from './findingCases.js';
+import { noonOf } from '../../../shared/proposalDay.js';
+import { companyZone } from './companyZone.js';
 const db = () => get().db;
 const decode = r => r && ({...JSON.parse(r.data),id:r.id,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at});
 function company(id) { if (!db().prepare('SELECT id FROM companies WHERE id=?').get(id)) throw new Error('Team not found.'); }
@@ -73,6 +75,8 @@ export function snapshot(id) {
  company(id);
  return {clients:db().prepare('SELECT id,name FROM gmao_clients WHERE company_id=? ORDER BY name').all(id),records:db().prepare('SELECT * FROM company_sales_records WHERE company_id=? ORDER BY updated_at DESC').all(id).map(decode).map(live),
  incoming:received(id),
+ // The zone its days are kept in: a follow-up day shows as that zone's date.
+ timeZone:companyZone(id),
  teams:teams.directory(id).map(t=>({...t,takesWork:takesWork(t.id)}))};
 }
 // The origin of a case (the owner's own sentence) is written only by the brief, through saveFromSentence. saveRecord is also
@@ -94,7 +98,9 @@ function save(id,input,from) { return db().transaction(()=>{
  if(['proposal','accepted'].includes(stage) && (!Number.isSafeInteger(input.amountCents)||input.amountCents<0))throw new Error('A valid quoted amount is required.');
  if(input.amountCents!=null && (!Number.isSafeInteger(input.amountCents)||input.amountCents<0))throw new Error('A valid quoted amount is required.');
  const evidence=['accepted','lost','closed'].includes(stage)?required(input.evidenceReference,'Customer decision evidence'):String(input.evidenceReference||'').trim();
- const nextAt=input.nextAt?Number(input.nextAt):null;
+ // A day the owner picks arrives as the date itself, "YYYY-MM-DD", and is kept as noon of it in the team's zone (review 34):
+ // an instant taken on the device moved the day back on each save where the device runs ahead of UTC by twelve hours or more.
+ const nextAt=typeof input.nextAt==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(input.nextAt.trim())?noonOf(input.nextAt.trim(),companyZone(id)):input.nextAt?Number(input.nextAt):null;
  if(nextAt!==null && (!Number.isFinite(nextAt)||nextAt<=0)) throw new Error('Invalid follow-up date.');
  return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,...(['ht','ttc','unsaid'].includes(input.amountBasis)&&input.amountCents!=null?{amountBasis:input.amountBasis}:{}),currency:'EUR',nextAt,evidenceReference:evidence,...(old?.teamRequest?{teamRequest:old.teamRequest}:{}),...(old?.messages?{messages:old.messages}:{}),...((old?.origin||from)?{origin:old?.origin||origin(from)}:{}),history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
 })(); }

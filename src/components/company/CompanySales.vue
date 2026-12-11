@@ -64,6 +64,7 @@ import {formatRoleTitle} from '../../services/company/presentation.js';
 import {nothingText} from '../../services/company/teamCopy.js';
 import {operationText,operationError} from '../../i18n/operations.js';
 import {i18n} from '../../i18n/index.js';
+import {dateIn} from '../../shared/proposalDay.js';
 const props=defineProps({companyId:String,incomingOnly:Boolean,sites:{type:Array,default:()=>[]},models:{type:Array,default:()=>[]}}), emit=defineEmits(['open-work-order']);
 const ui=text=>operationText(text,i18n.state.locale);
 const t=(en,fr)=>i18n.state.locale.startsWith('fr')?fr:operationText(en,i18n.state.locale);
@@ -103,9 +104,9 @@ const stageName=s=>({enquiry:t('Enquiry','Demande'),qualified:t('Qualified','Qua
 const targetRoles=computed(()=>state.value.teams.find(t=>t.id===targetId.value)?.roles||[]);
 const roleLabel=role=>formatRoleTitle(role,i18n.state.locale);
 async function load(){try{state.value=await api().snapshot(props.companyId);}catch(e){error.value=operationError(e,i18n.state.locale);}}
-function edit(r){form.value=r?JSON.parse(JSON.stringify(r)):{type:'opportunity',stage:'enquiry',title:'',customer:'',clientId:null,scope:'',evidenceReference:''};amount.value=r?.amountCents!=null?r.amountCents/100:'';followup.value=r?.nextAt?new Date(r.nextAt).toISOString().slice(0,10):'';}
+function edit(r){form.value=r?JSON.parse(JSON.stringify(r)):{type:'opportunity',stage:'enquiry',title:'',customer:'',clientId:null,scope:'',evidenceReference:''};amount.value=r?.amountCents!=null?r.amountCents/100:'';followup.value=r?.nextAt?dateIn(r.nextAt,state.value.timeZone):'';}
 async function act(fn){if(busy.value)return;busy.value=true;error.value='';try{await fn();await load();}catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}}
-async function save(){await act(async()=>{form.value=await api().saveRecord(props.companyId,{...JSON.parse(JSON.stringify(form.value)),amountCents:amount.value===''?null:Math.round(Number(amount.value)*100),nextAt:followup.value?new Date(followup.value+'T12:00:00').getTime():null});});}
+async function save(){await act(async()=>{form.value=await api().saveRecord(props.companyId,{...JSON.parse(JSON.stringify(form.value)),amountCents:amount.value===''?null:Math.round(Number(amount.value)*100),nextAt:followup.value||null});});}
 async function handoff(){await act(async()=>{form.value=await api().handoff(props.companyId,{id:form.value.id,revision:form.value.revision,targetTeamId:targetId.value,targetRole:targetRole.value,confirmed:true});});}
 async function accept(h){await act(async()=>{const result=await api().acceptHandoff(props.companyId,{conversationId:h.id,siteId:siteIds[h.id],confirmed:true});emit('open-work-order',result.workOrderId);});}
 let off;onMounted(()=>{load();off=window.electronAPI?.db?.companySales?.onChanged?.(e=>{if(e.companyId===props.companyId)load();});});onUnmounted(()=>off?.());

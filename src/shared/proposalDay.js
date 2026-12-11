@@ -73,16 +73,46 @@ export function dateIn(ms, timeZone = "UTC") {
   const c = clockIn(ms, zoneOf(timeZone)), two = (n) => String(n).padStart(2, "0");
   return c.year < 1 || c.year > 9999 ? "" : `${String(c.year).padStart(4, "0")}-${two(c.month)}-${two(c.day)}`;
 }
-/** Noon of a calendar date in a time zone, as an instant: the day kept for a date the owner chose. NaN for no date. */
-export function noonOf(date, timeZone = "UTC") {
-  const day = dateDay(date);
-  if (!Number.isFinite(day)) return NaN;
-  timeZone = zoneOf(timeZone);
-  const wanted = day * DAY_MS + 12 * 3600000;
+/** The instant a wall clock (a day count and the minutes into that day) names in a time zone. */
+function instantOf(day, minutes, timeZone) {
+  const wanted = day * DAY_MS + minutes * 60000;
   // The zone's offset at that moment, read twice so a change of offset that day is met.
   let ms = wanted;
   for (let i = 0; i < 2; i++) { const c = clockIn(ms, timeZone); ms -= utcOf(c.year, c.month, c.day, c.hour, c.minute) - wanted; }
   return ms;
+}
+/** Noon of a calendar date in a time zone, as an instant: the day kept for a date the owner chose. NaN for no date. */
+export function noonOf(date, timeZone = "UTC") {
+  const day = dateDay(date);
+  return Number.isFinite(day) ? instantOf(day, 12 * 60, zoneOf(timeZone)) : NaN;
+}
+
+/**
+ * Review 34, item 4. A slot is a time on the contract's clock: the technician keeps 09:00 where the site is, wherever
+ * the owner reads it. A slot field shows that clock (clockAt) and what the owner types is read on it (instantAt),
+ * never on the device's, which showed and sent another hour to an owner away from the contract.
+ */
+/** The wall clock of an instant in a time zone, written "YYYY-MM-DDTHH:MM": what a slot field shows. "" for none. */
+export function clockAt(ms, timeZone = "UTC") {
+  const date = dateIn(ms, timeZone);
+  if (!date) return "";
+  const c = clockIn(ms, zoneOf(timeZone)), two = (n) => String(n).padStart(2, "0");
+  return `${date}T${two(c.hour)}:${two(c.minute)}`;
+}
+/** The instant of a wall clock "YYYY-MM-DDTHH:MM" in a time zone: the slot kept for a time the owner chose. NaN for none. */
+export function instantAt(clock, timeZone = "UTC") {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(typeof clock === "string" ? clock : "");
+  const day = m ? dateDay(m[1]) : NaN, hour = Number(m?.[2]), minute = Number(m?.[3]);
+  return Number.isFinite(day) && hour < 24 && minute < 60 ? instantOf(day, hour * 60 + minute, zoneOf(timeZone)) : NaN;
+}
+/** The zone a slot is read in: the one sent with it, else this device's. */
+export const slotZone = (timeZone) => validZone(timeZone) || deviceZone() || "UTC";
+/** A zone as it is said beside a time, or "" when the device reads the same zone and the time needs no name. */
+export const zoneNote = (timeZone) => { const zone = slotZone(timeZone); return zone === deviceZone() ? "" : zone.replace(/_/g, " "); };
+/** An instant in words on its zone's clock, named with the zone when the device reads another. */
+export function slotWords(ms, locale, timeZone, options = { dateStyle: "medium", timeStyle: "short" }) {
+  const words = new Intl.DateTimeFormat(locale, { ...options, timeZone: slotZone(timeZone) }).format(new Date(ms)), note = zoneNote(timeZone);
+  return note && (options.timeStyle || options.hour) ? `${words} (${note})` : words;
 }
 
 /**

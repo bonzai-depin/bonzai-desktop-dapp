@@ -6,6 +6,7 @@ import { vCount } from "../../services/company/countUp.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { readableBrief } from "../../shared/briefShape.js";
+import { clockAt, instantAt, slotWords, slotZone, zoneNote } from "../../shared/proposalDay.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import { estimateText } from "../../shared/fieldReport.js";
 import * as gmao from "../../services/company/gmao.js";
@@ -177,7 +178,8 @@ const DESTINATION = {
   contract_lapsing: ["clients"], client_without_contact: ["clients"], site_without_client: ["clients"], autonomy_offered: ["settings"], actions_carried_out: ["settings"],
 };
 const lineKey = (section, l) => `${section}:${l.code}:${l.group?.key || l.policy?.id || l.autonomy?.kind || l.params?.kind || ""}`;
-const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" });
+// A day or a time of a work order is worded on its contract's clock (`zone`, sent with the line), not the device's.
+const day = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { day: "numeric", month: "long" });
 const windowLabel = computed(() => (brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: day(brief.value.since) }) : ui("Sur les dernières 24 heures")));
 // The name the owner signs decisions with, typed once for this visit.
 const owner = ref(""), pending = ref(""), requestSite = ref({});
@@ -293,7 +295,7 @@ const enableAutonomy = (l) => run(() => window.electronAPI.db.companyIntake.setA
 const historyNote = (r) =>
   ({
     repeat: () => (r.onSite ? ui("{count} pannes sur ce site en {days} jours, sans équipement désigné", r) : ui("{count} pannes en {days} jours", r)),
-    drift: () => [ui("Délai contractuel : {date} · {hours} h restantes", { date: when(r.deadline), hours: r.hoursLeft }), r.planned ? ui("visite prévue après, le {date}", { date: when(r.planned) }) : ui("aucune visite prévue"), !r.slot && ui("aucun jour ouvré avant l’échéance")].filter(Boolean).join(" · "),
+    drift: () => [ui("Délai contractuel : {date} · {hours} h restantes", { date: when(r.deadline, r.timeZone), hours: r.hoursLeft }), r.planned ? ui("visite prévue après, le {date}", { date: when(r.planned, r.timeZone) }) : ui("aucune visite prévue"), !r.slot && ui("aucun jour ouvré avant l’échéance")].filter(Boolean).join(" · "),
     late_ack: () => ui("{late} prise(s) en compte tardive(s) sur {total} demande(s) en {days} jours · votre consigne : {hours} h", r),
   })[r.type]?.() || "";
 // The analysis of a repeating failure is handed to the team like any instruction: read back first, in the owner's hands.
@@ -304,7 +306,7 @@ function analyse(r) {
 }
 // The slot the history offers a drifting work order, decided on its approval card: fixed, or set aside with a reason.
 const decideDrift = (r, decision, reason) => mark(`drift:${r.workOrderId}`) || run(() => gmao.decideDriftSlot(props.companyId, { workOrderId: r.workOrderId, slot: r.slot, decision, reason, decidedBy: owner.value, confirmed: true }),
-  decision === "accept" ? ui("Créneau fixé : {date}. Le client n’est pas informé.", { date: when(r.slot) }) : ui("Créneau écarté : il ne sera plus proposé pour cette intervention."));
+  decision === "accept" ? ui("Créneau fixé : {date}. Le client n’est pas informé.", { date: when(r.slot, r.timeZone) }) : ui("Créneau écarté : il ne sera plus proposé pour cette intervention."));
 const actOnPolicy = (r) => run(() => gmao.automation(props.companyId, "savePolicy", { id: r.policy.id, rule: r.policy.rule, params: { ...r.policy.params, act: true }, clientId: r.policy.clientId, approvedBy: owner.value, confirmed: true }), ui("La consigne prépare désormais les accusés de réception des nouvelles demandes ; chacun attend votre accord."));
 const followup = (r) => run(() => gmao.prepareFollowup(props.companyId, { recordId: r.id, confirmed: true, locale: i18n.state.locale }), (w) => ui("Suite préparée : {number}. Le client n’est pas informé.", { number: w.workOrderNumber }));
 const sitesOf = (clientId) => props.sites.filter((s) => s.clientId === clientId);
@@ -315,32 +317,35 @@ const requestSiteName = (r) => { const id = requestSite.value[r.id] || sitesOf(r
 const decideRequest = (r, decision, reason) => mark(`request:${r.id}`) || run(() => gmao.decideClientRequest(props.companyId, { id: r.id, decision, reason, confirmed: true, decidedBy: owner.value, siteId: requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id }), decision === "accept" ? (d) => ui("Demande acceptée : {number}.", { number: d.workOrder.workOrderNumber }) : ui("Demande rejetée."));
 // What standing instructions prepared: the evidence is shown, the text or the slot can be changed, one decision settles it.
 const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives"), announce: ui("Annonces de visite"), followup_offer: ui("Propositions de suite au client") })[kind] || kind;
-const when = (ms) => new Date(ms).toLocaleString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-const two = (n) => String(n).padStart(2, "0");
-const localInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`; };
+// Named with its zone when the owner's device reads another (review 34): the hour said is the one kept on site.
+const when = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+// The slot field shows the contract's clock, and what is typed in it is read on that clock.
+const localInput = (r) => clockAt(r.scheduledAt, slotZone(r.timeZone));
+const typedSlot = (r) => instantAt(slots.value[r.id], slotZone(r.timeZone));
+const slotLabel = (r) => (zoneNote(r.timeZone) ? `${ui("Créneau proposé")} (${zoneNote(r.timeZone)})` : ui("Créneau proposé"));
 const drafts = ref({}), slots = ref({}), readOk = ref({});
 const typed = (r) => drafts.value[r.id] != null && drafts.value[r.id].trim() !== r.draft;
 function actionEvidence(r) {
   if (r.kind === "followup_offer") return ui("Proposition de suite au constat de ce dossier. Elle ne part jamais seule.");
-  if (r.kind === "announce") return ui("Visite prévue le {date}. À annoncer avant le {deadline}.", { date: when(r.slot), deadline: day(r.deadline) });
-  if (r.draft != null) return r.late ? ui("Délai de prise en compte dépassé depuis le {date}.", { date: when(r.deadline) }) : ui("À prendre en compte avant le {date}.", { date: when(r.deadline) });
+  if (r.kind === "announce") return ui("Visite prévue le {date}. À annoncer avant le {deadline}.", { date: when(r.slot, r.timeZone), deadline: day(r.deadline, r.timeZone) });
+  if (r.draft != null) return r.late ? ui("Délai de prise en compte dépassé depuis le {date}.", { date: when(r.deadline, r.timeZone) }) : ui("À prendre en compte avant le {date}.", { date: when(r.deadline, r.timeZone) });
   return [
-    ui("Proposé : {date}", { date: when(r.scheduledAt) }),
-    r.late ? ui("Aucun jour ouvré avant l’échéance du {date} : premier jour possible.", { date: day(r.deadline) }) : ui("Échéance : {date}", { date: day(r.deadline) }),
+    ui("Proposé : {date}", { date: when(r.scheduledAt, r.timeZone) }),
+    r.late ? ui("Aucun jour ouvré avant l’échéance du {date} : premier jour possible.", { date: day(r.deadline, r.timeZone) }) : ui("Échéance : {date}", { date: day(r.deadline, r.timeZone) }),
     r.sameSite ? ui("{count} intervention(s) déjà prévue(s) sur ce site ce jour-là", { count: r.sameSite }) : ui("{count} intervention(s) déjà prévue(s) ce jour-là", { count: r.load || 0 }),
     !r.sameSite && r.travelMinutes != null ? ui("environ {minutes} min de trajet depuis la visite la plus proche ce jour-là", { minutes: r.travelMinutes }) : "",
-  ].join(" · ");
+  ].filter(Boolean).join(" · ");
 }
 // The slot the owner chose, null once the field is cleared, undefined while untouched.
-const chosenSlot = (r) => (r.draft != null || slots.value[r.id] == null ? undefined : slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : null);
+const chosenSlot = (r) => (r.draft != null || slots.value[r.id] == null ? undefined : slots.value[r.id] ? typedSlot(r) : null);
 const decideAction = (r, decision, reason) =>
   mark(`action:${r.id}`) || run(
-    () => gmao.actions(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : undefined }),
+    () => gmao.actions(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? typedSlot(r) : undefined }),
     (a) =>
       decision === "dismiss"
         ? ui("Proposition écartée.")
         : a.result?.scheduledAt
-          ? ui("Créneau retenu : {date}.", { date: when(a.result.scheduledAt) })
+          ? ui("Créneau retenu : {date}.", { date: when(a.result.scheduledAt, r.timeZone) })
           : [
               a.kind === "acknowledge" ? ui("Demande prise en compte.") : ui("Message approuvé."),
               !a.result?.recipient
@@ -802,11 +807,11 @@ async function decide(l, decision, reason) {
                     <!-- The owner's own text is never thrown away on one click: the base text replaces it in a second step. -->
                     <SecondStep v-if="armed === 'base:' + r.id && typed(r)" :busy="busy" :label="ui('Remplacer votre texte par le texte de base')" :note="ui('Ce que vous avez tapé sera perdu.')" @confirm="armed = ''; baseText(r)" @cancel="armed = ''" />
                   </template>
-                  <label v-else class="brief-field">{{ ui("Créneau proposé") }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r.scheduledAt)" @input="slots[r.id] = $event.target.value" /></label>
+                  <label v-else class="brief-field">{{ slotLabel(r) }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r)" @input="slots[r.id] = $event.target.value" /></label>
                 </ApprovalCard>
               </div>
               <div v-else-if="r.type === 'action'" class="brief-action">
-                <small>{{ r.scheduledAt ? ui("Retenu : {date} · autorisé par {name}", { date: when(r.scheduledAt), name: r.decidedBy }) : ui("Pris en compte · autorisé par {name}", { name: r.decidedBy }) }}</small>
+                <small>{{ r.scheduledAt ? ui("Retenu : {date} · autorisé par {name}", { date: when(r.scheduledAt, r.timeZone), name: r.decidedBy }) : ui("Pris en compte · autorisé par {name}", { name: r.decidedBy }) }}</small>
                 <div v-if="r.reversible" class="brief-actions">
                   <button v-tip="ui('Retire ce créneau du planning ; ce type d’action attend ensuite de nouveau votre accord.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce créneau") }}</button>
                 </div>

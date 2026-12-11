@@ -60,8 +60,12 @@ test("a deadline typed in local time comes back as typed, however often it is sa
 });
 
 test("the same day tests hold in Martinique and at the date line", { skip: !!process.env.BONZAI_ZONE_CHILD }, () => {
+  // A run started from inside the test runner inherits its context and reports nothing, pass or fail: these runs
+  // passed without running. The child gets no context, and must say it ran the four tests above.
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
   for (const TZ of ZONES) {
-    const run = spawnSync(process.execPath, ["--test", fileURLToPath(import.meta.url)], { env: { ...process.env, TZ, BONZAI_ZONE_CHILD: "1" }, encoding: "utf8" });
+    const run = spawnSync(process.execPath, ["--test", fileURLToPath(import.meta.url)], { env: { ...env, TZ, BONZAI_ZONE_CHILD: "1" }, encoding: "utf8" });
     assert.equal(run.status, 0, `${TZ}\n${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /pass 4\b[\s\S]*fail 0\b/, `${TZ}\n${run.stdout}`);
   }
 });
