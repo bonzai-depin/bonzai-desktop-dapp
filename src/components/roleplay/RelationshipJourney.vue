@@ -24,14 +24,14 @@
       <div v-if="expanded" class="journey__body">
         <nav :aria-label="t('roleplayJourney.journal')"><button v-for="item in tabs" :key="item.id" class="bz-btn bz-btn--sm" :class="tab === item.id ? 'bz-btn--primary' : 'bz-btn--secondary'" :aria-pressed="tab === item.id" @click="tab = item.id">{{ item.label }}</button></nav>
         <div v-if="tab === 'quests'">
-          <div class="journey__row"><h4>{{ chapter.title }}</h4><button v-if="!chapter.turns.length && !chapter.completed.length" class="bz-btn bz-btn--secondary bz-btn--sm" :disabled="busy || disabled" v-tip="personalizeTip" @click="personalize">{{ busy ? t('roleplayJourney.preparing') : t('roleplayJourney.personalize') }}</button></div>
-          <ol class="journey__quests"><li v-for="(quest, i) in chapter.quests" :key="quest.id" :class="{ current: current?.id === quest.id }"><span class="material-symbols-outlined" aria-hidden="true">{{ i < chapter.completed.length ? 'check_circle' : current?.id === quest.id ? 'explore' : 'lock' }}</span><div><strong>{{ quest.title }}</strong><p>{{ quest.objective }}</p><small>{{ i < chapter.completed.length ? t('roleplayJourney.completed') : current?.id === quest.id ? t('roleplayJourney.currentQuest') : t('roleplayJourney.locked') }} · {{ t('roleplayJourney.questBond') }}</small></div></li></ol>
-          <div class="journey__row" v-if="current"><button class="bz-btn bz-btn--primary" :disabled="busy || editable || disabled" v-tip="continueTip" @click="act(t('roleplayJourney.questAction', { objective: current.objective }))">{{ t('roleplayJourney.continue') }}</button><button class="bz-btn bz-btn--secondary" :disabled="busy || disabled || chapter.turns.length < 2" v-tip="checkTip" @click="review">{{ t('roleplayJourney.check') }}</button></div>
+          <div class="journey__row"><h4>{{ shown.title }}</h4><button v-if="!chapter.turns.length && !chapter.completed.length" class="bz-btn bz-btn--secondary bz-btn--sm" :disabled="busy || disabled" v-tip="personalizeTip" @click="personalize">{{ busy ? t('roleplayJourney.preparing') : t('roleplayJourney.personalize') }}</button></div>
+          <ol class="journey__quests"><li v-for="(quest, i) in chapter.quests" :key="quest.id" :class="{ current: current?.id === quest.id }"><span class="material-symbols-outlined" aria-hidden="true">{{ i < chapter.completed.length ? 'check_circle' : current?.id === quest.id ? 'explore' : 'lock' }}</span><div><strong>{{ words(quest).title }}</strong><p>{{ words(quest).objective }}</p><small>{{ i < chapter.completed.length ? t('roleplayJourney.completed') : current?.id === quest.id ? t('roleplayJourney.currentQuest') : t('roleplayJourney.locked') }} · {{ t('roleplayJourney.questBond') }}</small></div></li></ol>
+          <div class="journey__row" v-if="current"><button class="bz-btn bz-btn--primary" :disabled="busy || editable || disabled" v-tip="continueTip" @click="act(t('roleplayJourney.questAction', { objective: words(current).objective }))">{{ t('roleplayJourney.continue') }}</button><button class="bz-btn bz-btn--secondary" :disabled="busy || disabled || chapter.turns.length < 2" v-tip="checkTip" @click="review">{{ t('roleplayJourney.check') }}</button></div>
           <p v-else class="journey__notice">{{ t('roleplayJourney.chapterDone') }}</p>
           <p class="journey__hint">{{ t('roleplayJourney.questHint') }} {{ editable ? t('roleplayJourney.startScene') : '' }}</p>
         </div>
         <div v-if="tab === 'activities'" class="journey__list"><button v-for="activity in activities" :key="activity.id" class="bz-btn bz-btn--secondary" :disabled="busy || disabled || editable || rank < activity.hearts" v-tip="activityTip(activity)" @click="act(activity.instruction)"><span>{{ activity.title }}</span><small>{{ rank < activity.hearts ? requiresHearts(activity) : t('roleplayJourney.spendTime') }}</small></button><p class="journey__hint">{{ t('roleplayJourney.activitiesHint') }}</p></div>
-        <div v-if="tab === 'memories'"><p v-if="!track.journal.length">{{ t('roleplayJourney.memoriesEmpty') }}</p><ol class="journey__memories"><li v-for="(entry, index) in [...track.journal].reverse()" :key="index"><strong>{{ entry.title }}</strong><p>{{ entry.memory }}</p><small>{{ track.scenes[entry.sceneId]?.title }}</small></li></ol></div>
+        <div v-if="tab === 'memories'"><p v-if="!track.journal.length">{{ t('roleplayJourney.memoriesEmpty') }}</p><ol class="journey__memories"><li v-for="(entry, index) in memories" :key="index"><strong>{{ entry.title }}</strong><p>{{ entry.memory }}</p><small>{{ entry.place }}</small></li></ol></div>
       </div>
     </template>
     <p v-else-if="!error" role="status">{{ t('roleplayJourney.opening') }}</p>
@@ -42,6 +42,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { useI18n } from '../../i18n/index.js';
 import { HEART_THRESHOLDS, BOND_NAMES, ACTIVITIES, hearts, newTrack, sceneChapter, expandSceneChapter, activeQuest, reduceJourney, journeyContext, loadJourneys, saveJourney, validateQuestPlan, parseStoryJSON } from '../../services/roleplayJourney.js';
 import { generateRoleplayStory } from '../../skills/flagship.js';
+import { roleplayScenarioMessages } from '../../i18n/roleplay-scenarios.js';
 const props = defineProps({ companion: { type: Object, required: true }, scene: { type: Object, required: true }, trackId: String, editable: Boolean, disabled: Boolean });
 const emit = defineEmits(['select-track', 'action']);
 const { t, tc } = useI18n();
@@ -57,15 +58,53 @@ const ACTIVITY_WORDS = {
   milestone: ['roleplayJourney.actMilestone', 'roleplayJourney.doMilestone'],
   future: ['roleplayJourney.actFuture', 'roleplayJourney.doFuture'],
 };
+// A built-in scenario is product copy: its name, its description, its activities and its hooks read in the owner's
+// language, as Roleplay shows them. A scenario the owner wrote, or one saved under another name, keeps its own words.
+const BUILT_IN = roleplayScenarioMessages.en.roleplayScenarios;
+function sceneAsRead(scene) {
+  const own = BUILT_IN[scene?.id];
+  if (!own || own.name !== scene.name) return scene;
+  const copy = (field, text) => own[field] === text ? t(`roleplayScenarios.${scene.id}.${field}`) : text;
+  return { ...scene, name: copy('name', scene.name), description: copy('description', scene.description), metadata: { ...scene.metadata,
+    activities: (scene.metadata?.activities || []).map((text, i) => copy(`activity${i}`, text)),
+    narrativeHooks: (scene.metadata?.narrativeHooks || []).map((text, i) => copy(`hook${i}`, text)) } };
+}
+// The scene a saved chapter belongs to: this one, a built-in known by its name, or another one known by its title.
+const sceneOf = (id, saved) => id === props.scene.id ? props.scene : BUILT_IN[id]?.name === saved.title
+  ? { id, name: saved.title, description: BUILT_IN[id].description, metadata: { activities: [0, 1, 2].map((i) => BUILT_IN[id][`activity${i}`]), narrativeHooks: [0, 1].map((i) => BUILT_IN[id][`hook${i}`]) } }
+  : { id, name: saved.title };
+// A quest's title and objective, each still in the scene's own English, read in the owner's language; a quest the model
+// personalized, or one saved with other words, is shown as saved. The track and the model keep the English.
+const say = (key, params) => t(`roleplayJourney.${key}`, params);
+function wordsOf(saved, scene) {
+  const english = sceneChapter(scene, props.companion), read = sceneChapter(sceneAsRead(scene), props.companion, say);
+  const quests = new Map(saved.quests.map((quest) => {
+    const i = english.quests.findIndex((q) => q.id === quest.id);
+    const field = (name) => i >= 0 && english.quests[i][name] === quest[name] ? read.quests[i][name] : quest[name];
+    return [quest.id, { title: field('title'), objective: field('objective') }];
+  }));
+  return { title: saved.title === english.title ? read.title : saved.title, quests };
+}
 const track = ref(null), tracks = ref([]), busy = ref(false), error = ref(null), notice = ref(null), expanded = ref(props.editable), tab = ref('quests'), showNew = ref(false), trackName = ref('');
 const chapter = computed(() => track.value?.scenes[props.scene.id]);
 const rank = computed(() => hearts(track.value));
 const current = computed(() => activeQuest(chapter.value));
+const shown = computed(() => chapter.value ? wordsOf(chapter.value, props.scene) : null);
+const words = (quest) => shown.value?.quests.get(quest.id) || quest;
+// A memory names the quest it came from as saved; read in the owner's language when that quest still is.
+const memories = computed(() => [...(track.value?.journal || [])].reverse().map((entry) => {
+  const saved = track.value.scenes[entry.sceneId];
+  if (!saved) return { title: entry.title, memory: entry.memory, place: '' };
+  const read = entry.sceneId === props.scene.id ? shown.value : wordsOf(saved, sceneOf(entry.sceneId, saved));
+  const quest = saved.quests.find((q) => q.title === entry.title);
+  const title = quest ? read.quests.get(quest.id).title : entry.title;
+  return { title, memory: entry.memory === entry.title ? title : entry.memory, place: read.title };
+}));
 const nextThreshold = computed(() => HEART_THRESHOLDS[rank.value] || HEART_THRESHOLDS[5]);
 const bondName = computed(() => t(BOND_KEYS[rank.value]));
 const tabs = computed(() => [{ id: 'quests', label: t('roleplayJourney.tabQuests') }, { id: 'activities', label: t('roleplayJourney.tabActivities') }, { id: 'memories', label: t('roleplayJourney.tabMemories') }]);
 const activities = computed(() => [
-  ...(props.scene.metadata?.activities || []).slice(0, 3).map((a, i) => ({ id: `scene-${i}`, title: a, hearts: 0, instruction: t('roleplayJourney.sceneActivity', { activity: a }) })),
+  ...(sceneAsRead(props.scene).metadata?.activities || []).slice(0, 3).map((a, i) => ({ id: `scene-${i}`, title: a, hearts: 0, instruction: t('roleplayJourney.sceneActivity', { activity: a }) })),
   ...ACTIVITIES.map((activity) => { const words = ACTIVITY_WORDS[activity.id]; return words ? { ...activity, title: t(words[0]), instruction: t(words[1]) } : activity; }),
 ]);
 // Why a control waits, or what it does: the step under way, a scene not started, a reply still coming in.
@@ -78,7 +117,11 @@ const activityTip = (activity) => waiting() || (props.editable ? t('roleplayJour
 // refusal the panel writes itself carries its own sentence (catalogKey), for the panel and for Roleplay, which shows
 // a story that could not be prepared.
 // A sentence that counts hearts is said in the count's own form (one heart, two hearts).
-const said = (message) => message.count == null ? t(message.key, message.params) : tc(message.key, message.count, message.params);
+// A finished quest is named as the panel reads it, in the language on screen now.
+const said = (message) => {
+  const params = message.quest?.scene === props.scene.id && shown.value?.quests.has(message.quest.id) ? { ...message.params, title: shown.value.quests.get(message.quest.id).title } : message.params;
+  return message.count == null ? t(message.key, params) : tc(message.key, message.count, params);
+};
 const requiresHearts = (activity) => tc('roleplayJourney.requiresHearts', activity.hearts, { hearts: activity.hearts });
 const refusal = (key, message, detail = null) => Object.assign(new Error(message), { catalogKey: key, detail });
 const failure = (cause, key) => cause?.catalogKey ? { key: cause.catalogKey, detail: cause.detail || null } : { key, detail: String(cause?.message || cause || '').trim() || null };
@@ -131,7 +174,8 @@ async function assess() {
   if (result.complete !== true) { notice.value = { key: 'roleplayJourney.unfolding' }; return; }
   const before = rank.value;
   await commit(reduceJourney(track.value, { type: 'complete', id: `quest:${props.scene.id}:${q.id}`, sceneId: props.scene.id, questId: q.id, evidence: result.evidence, memory: result.memory }));
-  notice.value = rank.value > before ? { key: 'roleplayJourney.questDoneHearts', count: rank.value, params: { title: q.title, hearts: rank.value } } : { key: 'roleplayJourney.questDone', params: { title: q.title } };
+  const quest = { scene: props.scene.id, id: q.id };
+  notice.value = rank.value > before ? { key: 'roleplayJourney.questDoneHearts', count: rank.value, params: { title: q.title, hearts: rank.value }, quest } : { key: 'roleplayJourney.questDone', params: { title: q.title }, quest };
 }
 async function review() { await perform(assess, 'roleplayJourney.checkFailed'); }
 async function recordTurn(user, assistant, id) {

@@ -28,3 +28,21 @@ test('existing chapters gain twelve quests without changing earned progress or p
  validateJourney({...t,scenes:{gallery:legacy}});
  validateJourney({...t,scenes:{gallery:upgraded}});
 });
+
+test('a scene’s quests are worded from the catalog: the English is the story’s own, and each language words the same quests', async () => {
+ const { roleplayPanelMessages } = await import('../src/i18n/roleplay-panels.js');
+ const english = sceneChapter(scene, companion);
+ // Saved chapters keep matching what a new one says, so the panel can tell a quest still in its own words.
+ assert.equal(english.quests[0].title, 'A shared purpose in Midnight gallery');
+ assert.equal(english.quests[10].objective, 'Respond together to this new complication: your first solution no longer works under changed conditions. Try a different approach and show its outcome.');
+ for (const [locale, { roleplayJourney }] of Object.entries(roleplayPanelMessages)) {
+  const say = (key, params = {}) => roleplayJourney[key].replace(/\{(\w+)\}/g, (hole, name) => params[name] ?? hole);
+  const read = sceneChapter(scene, companion, say);
+  assert.deepEqual(read.quests.map(q => [q.id, q.points]), english.quests.map(q => [q.id, q.points]), locale);
+  for (const q of read.quests) assert.ok(!/\{\w+\}/.test(q.title + q.objective), `${locale} ${q.id} fills every hole`);
+  if (locale !== 'en') assert.ok(read.quests.every((q, i) => q.objective !== english.quests[i].objective), `${locale} words every objective`);
+  // An activity and a hook the owner wrote stay in their words inside the sentence.
+  assert.match(read.quests[1].objective, /lighting tests/, locale);
+  assert.match(read.quests[2].objective, /A sculpture does not fit/, locale);
+ }
+});

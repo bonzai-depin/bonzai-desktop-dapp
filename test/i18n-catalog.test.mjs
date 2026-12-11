@@ -96,12 +96,15 @@ test('the built-in Roleplay scenarios read in every language, and their English 
   assert.deepEqual(builtInScenarioIds, DEFAULT_SCENARIOS.map((scene) => scene.id), 'one entry for each built-in scenario, in its order')
   for (const scene of DEFAULT_SCENARIOS) {
     const en = roleplayScenarioMessages.en.roleplayScenarios[scene.id]
-    assert.deepEqual(en, { name: scene.name, description: scene.description, mood: scene.mood }, scene.id)
+    // A relationship journey turns the first three activities and the first two story hooks into quests.
+    const [activity0, activity1, activity2] = scene.metadata.activities
+    const [hook0, hook1] = scene.metadata.narrativeHooks
+    assert.deepEqual(en, { name: scene.name, description: scene.description, mood: scene.mood, activity0, activity1, activity2, hook0, hook1 }, scene.id)
     const moods = scene.mood.split(',').length
     for (const [locale, { roleplayScenarios }] of Object.entries(roleplayScenarioMessages)) {
       const copy = roleplayScenarios[scene.id]
-      for (const field of ['name', 'description', 'mood']) assert.ok(copy[field]?.trim(), `${locale} ${scene.id} ${field}`)
-      if (locale !== 'en') assert.notEqual(copy.description, scene.description, `${locale} ${scene.id} is translated`)
+      for (const field of Object.keys(en)) assert.ok(copy[field]?.trim(), `${locale} ${scene.id} ${field}`)
+      if (locale !== 'en') for (const field of ['description', 'hook0', 'hook1']) assert.notEqual(copy[field], en[field], `${locale} ${scene.id} ${field} is translated`)
       // The card cycles through the moods one by one: each language lists as many.
       assert.equal(copy.mood.split(/[,，、]/).filter((mood) => mood.trim()).length, moods, `${locale} ${scene.id} moods`)
     }

@@ -2,7 +2,8 @@
 // owner's language: its name, its description and the moods its card cycles through. A scenario the owner wrote,
 // generated or imported stays as written. The English rows are the scenarios' own text; test/i18n-catalog.test.mjs
 // holds them to it. Order of a row: en, zh, ko, ja, es, fr, ru. A mood row lists its moods with commas (、 in
-// Chinese and Japanese).
+// Chinese and Japanese). activity0-2 and hook0-1 are the activities and story hooks a relationship journey turns
+// into quests (roleplay/RelationshipJourney.vue): each is a phrase that reads after a colon or inside a sentence.
 const LOCALES = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];
 
 const scenarios = {
@@ -18,6 +19,11 @@ const scenarios = {
       'Помогите куратору подготовить крупную выставку до открытия дверей, совмещая художественные амбиции, хрупкие работы и сжатые сроки.',
     ],
     mood: ['Curious, exacting, creative, quietly exhilarating', '好奇、严谨、富有创意、静静振奋', '호기심 어린, 꼼꼼한, 창의적인, 은근히 짜릿한', '好奇心旺盛、緻密、創造的、静かな高揚', 'Curioso, exigente, creativo, serenamente emocionante', 'Curieux, exigeant, créatif, discrètement exaltant', 'Любопытство, точность, творчество, тихий восторг'],
+    activity0: ['curating a sequence', '策划展陈顺序', '전시 순서 구성', '展示順の構成', 'secuenciación de las obras', 'mise en séquence des œuvres', 'выстраивание экспозиции'],
+    activity1: ['writing wall labels', '撰写展签', '벽면 설명문 작성', '解説パネルの執筆', 'redacción de cartelas', 'rédaction des cartels', 'написание этикеток'],
+    activity2: ['testing light', '测试灯光', '조명 테스트', '照明のテスト', 'pruebas de iluminación', 'essais d’éclairage', 'проверка света'],
+    hook0: ['A centerpiece does not fit its planned location', '核心展品放不进原定位置', '핵심 작품이 예정된 자리에 맞지 않는다', '目玉作品が予定の場所に収まらない', 'La pieza central no cabe en el lugar previsto', 'L’œuvre phare ne tient pas à l’emplacement prévu', 'Центральная работа не помещается на отведённое место'],
+    hook1: ['An unsigned work reveals an unexpected story', '一件未署名的作品揭示出意想不到的故事', '서명 없는 작품에서 뜻밖의 이야기가 드러난다', '無署名の作品から思わぬ物語が見えてくる', 'Una obra sin firma revela una historia inesperada', 'Une œuvre non signée révèle une histoire inattendue', 'Неподписанная работа раскрывает неожиданную историю'],
   },
   private_kitchen: {
     name: ['The Test Kitchen', '试验厨房', '테스트 키친', 'テストキッチン', 'La cocina de pruebas', 'La cuisine d’essai', 'Экспериментальная кухня'],
@@ -31,6 +37,11 @@ const scenarios = {
       'Разработайте фирменное меню на экспериментальной кухне под руководством шефа, превращая местные продукты и отзывы гостей в цельный гастрономический опыт.',
     ],
     mood: ['Inventive, warm, focused, generous', '富有创意、温暖、专注、慷慨', '독창적인, 따뜻한, 집중하는, 너그러운', '独創的、温かい、ひたむき、気前がいい', 'Ingenioso, cálido, concentrado, generoso', 'Inventif, chaleureux, concentré, généreux', 'Изобретательность, теплота, сосредоточенность, щедрость'],
+    activity0: ['recipe development', '研发菜谱', '레시피 개발', 'レシピ開発', 'desarrollo de recetas', 'mise au point des recettes', 'разработка рецептов'],
+    activity1: ['blind tasting', '盲品', '블라인드 테이스팅', 'ブラインドテイスティング', 'cata a ciegas', 'dégustation à l’aveugle', 'слепая дегустация'],
+    activity2: ['plating', '摆盘', '플레이팅', '盛り付け', 'emplatado', 'dressage des assiettes', 'подача блюд'],
+    hook0: ['A supplier delivers an unfamiliar seasonal ingredient', '供应商送来一种陌生的时令食材', '공급업체가 낯선 제철 식재료를 배달한다', '仕入れ先が見慣れない旬の食材を届けてくる', 'Un proveedor entrega un ingrediente de temporada desconocido', 'Un fournisseur livre un produit de saison inconnu', 'Поставщик привозит незнакомый сезонный продукт'],
+    hook1: ['One course must be redesigned for accessibility', '有一道菜必须为无障碍需求重新设计', '한 코스를 접근성에 맞게 다시 설계해야 한다', 'ひと皿をアクセシビリティに配慮して作り直す必要がある', 'Hay que rediseñar un plato para hacerlo accesible', 'Un plat doit être repensé pour être accessible', 'Одно блюдо нужно переработать с учётом доступности'],
   },
   jungle_retreat: {
     name: ['Rainforest Field Station', '雨林野外工作站', '열대우림 현장 연구소', '熱帯雨林フィールドステーション', 'Estación de campo en la selva', 'Station de terrain en forêt tropicale', 'Полевая станция в тропическом лесу'],
@@ -44,6 +55,11 @@ const scenarios = {
       'Присоединитесь к природоохранной команде, которая составляет карту биоразнообразия и разрабатывает щадящую программу для посетителей после того, как буря изменила лесные тропы.',
     ],
     mood: ['Exploratory, restorative, observant, purposeful', '探索、疗愈、敏锐、目标明确', '탐험적인, 회복되는, 관찰하는, 목적 있는', '探究的、癒やし、観察眼、目的意識', 'Explorador, reparador, observador, decidido', 'Exploratoire, ressourçant, attentif, résolu', 'Исследование, восстановление, наблюдательность, целеустремлённость'],
+    activity0: ['wildlife survey', '野生动物调查', '야생동물 조사', '野生動物の調査', 'censo de fauna', 'inventaire de la faune', 'учёт дикой природы'],
+    activity1: ['trail mapping', '绘制步道地图', '탐방로 지도 제작', '遊歩道のマッピング', 'cartografía de senderos', 'cartographie des sentiers', 'картирование троп'],
+    activity2: ['water sampling', '水样采集', '수질 시료 채취', '水のサンプリング', 'muestreo de agua', 'prélèvements d’eau', 'отбор проб воды'],
+    hook0: ['A rare call is picked up by an acoustic sensor', '声学传感器捕捉到一种罕见的叫声', '음향 센서에 희귀한 울음소리가 잡힌다', '音響センサーが珍しい鳴き声を捉える', 'Un sensor acústico capta un canto poco común', 'Un capteur acoustique enregistre un cri rare', 'Акустический датчик улавливает редкий крик'],
+    hook1: ['A bridge must be rerouted without disturbing nesting habitat', '必须为一座桥改道，同时不惊扰筑巢栖息地', '둥지 서식지를 해치지 않도록 다리 경로를 바꿔야 한다', '営巣地を乱さないよう橋のルートを変える必要がある', 'Hay que desviar un puente sin alterar las zonas de nidificación', 'Un pont doit être dévié sans déranger les zones de nidification', 'Мост нужно перенести, не потревожив места гнездования'],
   },
   university_study: {
     name: ['The Archive Puzzle', '档案之谜', '기록 보관소의 퍼즐', 'アーカイブの謎', 'El enigma del archivo', 'L’énigme des archives', 'Загадка архива'],
@@ -57,6 +73,11 @@ const scenarios = {
       'Вместе с партнёром по исследованию восстановите утраченную переписку по некаталогизированным бумагам до публичной лекции.',
     ],
     mood: ['Intellectual, patient, intriguing, collaborative', '理性、耐心、引人入胜、协作', '지적인, 끈기 있는, 흥미로운, 협력적인', '知的、辛抱強い、興味をそそる、協働', 'Intelectual, paciente, intrigante, colaborativo', 'Intellectuel, patient, intrigant, collaboratif', 'Интеллект, терпение, интрига, сотрудничество'],
+    activity0: ['document analysis', '文献分析', '문서 분석', '文書の分析', 'análisis documental', 'analyse de documents', 'анализ документов'],
+    activity1: ['timeline reconstruction', '重建时间线', '연대기 재구성', '年表の再構成', 'reconstrucción de la cronología', 'reconstitution de la chronologie', 'восстановление хронологии'],
+    activity2: ['metadata research', '元数据研究', '메타데이터 조사', 'メタデータの調査', 'investigación de metadatos', 'recherche de métadonnées', 'изучение метаданных'],
+    hook0: ['Two letters contradict the accepted history', '两封信与公认的历史相矛盾', '두 통의 편지가 정설로 통하는 역사와 어긋난다', '2通の手紙が定説の歴史と食い違う', 'Dos cartas contradicen la historia aceptada', 'Deux lettres contredisent l’histoire admise', 'Два письма противоречат общепринятой истории'],
+    hook1: ['A watermark links the archive to another city', '一个水印把档案和另一座城市联系起来', '워터마크 하나가 기록 보관소를 다른 도시와 잇는다', '透かしがアーカイブを別の都市と結びつける', 'Una filigrana vincula el archivo con otra ciudad', 'Un filigrane relie les archives à une autre ville', 'Водяной знак связывает архив с другим городом'],
   },
   neon_apartment: {
     name: ['Night Design Studio', '夜间设计工作室', '야간 디자인 스튜디오', '夜のデザインスタジオ', 'Estudio de diseño nocturno', 'Studio de design nocturne', 'Ночная дизайн-студия'],
@@ -70,6 +91,11 @@ const scenarios = {
       'Превратите компактную городскую квартиру во временную дизайн-студию для запуска продукта: прототипы, тесты проекций и быстрые обсуждения.',
     ],
     mood: ['Modern, energetic, precise, inventive', '现代、充满活力、精准、富有创意', '현대적인, 활기찬, 정밀한, 독창적인', 'モダン、エネルギッシュ、精密、独創的', 'Moderno, enérgico, preciso, ingenioso', 'Moderne, énergique, précis, inventif', 'Современность, энергия, точность, изобретательность'],
+    activity0: ['prototype critique', '原型评审', '프로토타입 비평', 'プロトタイプの講評', 'crítica del prototipo', 'critique du prototype', 'разбор прототипа'],
+    activity1: ['storyboarding', '绘制故事板', '스토리보드 작업', '絵コンテ作り', 'guion gráfico', 'storyboard', 'раскадровка'],
+    activity2: ['material selection', '选择材料', '소재 선정', '素材選び', 'selección de materiales', 'choix des matériaux', 'выбор материалов'],
+    hook0: ['The physical prototype behaves differently under real light', '实体原型在真实光线下表现不同', '실물 프로토타입이 실제 조명 아래에서 다르게 보인다', '実物のプロトタイプが本物の光の下では違って見える', 'El prototipo físico se comporta distinto con luz real', 'Le prototype physique se comporte autrement sous une vraie lumière', 'Физический прототип ведёт себя иначе при настоящем свете'],
+    hook1: ['The launch story lacks a clear first moment', '发布故事缺少一个清晰的开场时刻', '출시 스토리에 분명한 첫 장면이 없다', 'ローンチのストーリーに明確な最初の瞬間がない', 'A la historia del lanzamiento le falta un primer momento claro', 'Le récit du lancement manque d’un premier moment clair', 'В истории запуска нет ясного первого момента'],
   },
   tuscan_villa: {
     name: ['The Olive Harvest', '橄榄丰收', '올리브 수확', 'オリーブの収穫', 'La cosecha de aceitunas', 'La récolte des olives', 'Сбор оливок'],
@@ -83,6 +109,11 @@ const scenarios = {
       'Помогите семейному поместью подготовить первый урожай с прямыми продажами покупателям, соединив традиции, прослеживаемость и современный приём гостей.',
     ],
     mood: ['Grounded, convivial, strategic, timeless', '踏实、融洽、有策略、永恒', '차분한, 정겨운, 전략적인, 시대를 초월한', '地に足のついた、和やか、戦略的、時代を超えた', 'Arraigado, cordial, estratégico, atemporal', 'Ancré, convivial, stratégique, intemporel', 'Основательность, радушие, стратегия, вневременность'],
+    activity0: ['harvest planning', '规划采收', '수확 계획', '収穫の計画', 'planificación de la cosecha', 'planification de la récolte', 'планирование урожая'],
+    activity1: ['oil tasting', '品鉴橄榄油', '올리브유 시음', 'オイルのテイスティング', 'cata de aceite', 'dégustation d’huile', 'дегустация масла'],
+    activity2: ['label design', '设计标签', '라벨 디자인', 'ラベルのデザイン', 'diseño de etiquetas', 'création d’étiquettes', 'дизайн этикетки'],
+    hook0: ['Weather compresses the harvest window', '天气让采收窗口变短', '날씨 탓에 수확 기간이 짧아진다', '天候で収穫の期間が短くなる', 'El tiempo acorta el margen de la cosecha', 'La météo réduit la fenêtre de récolte', 'Погода сокращает сроки сбора урожая'],
+    hook1: ['An old ledger reveals a forgotten cultivar', '一本旧账簿揭示出一个被遗忘的品种', '오래된 장부에서 잊힌 품종이 드러난다', '古い帳簿から忘れられた品種がわかる', 'Un viejo libro de cuentas revela una variedad olvidada', 'Un vieux registre révèle une variété oubliée', 'Старая учётная книга раскрывает забытый сорт'],
   },
   recording_studio: {
     name: ['The Live Session', '现场录制', '라이브 세션', 'ライブセッション', 'La sesión en directo', 'La session live', 'Живая сессия'],
@@ -96,6 +127,11 @@ const scenarios = {
       'Спродюсируйте студийное выступление одним дублем, согласовав аранжировку, акустику помещения, движение камеры и замысел артиста.',
     ],
     mood: ['Soulful, disciplined, supportive, electric', '深情、自律、相互支持、激动人心', '감성적인, 절제된, 든든한, 짜릿한', '情感豊か、規律正しい、支え合う、エレクトリック', 'Emotivo, disciplinado, solidario, eléctrico', 'Habité, discipliné, bienveillant, électrique', 'Душевность, дисциплина, поддержка, драйв'],
+    activity0: ['arranging', '编曲', '편곡', '編曲', 'arreglos', 'arrangement', 'аранжировка'],
+    activity1: ['soundcheck', '试音', '사운드 체크', 'サウンドチェック', 'prueba de sonido', 'balance son', 'саундчек'],
+    activity2: ['camera blocking', '机位调度', '카메라 동선 잡기', 'カメラの段取り', 'planificación de cámaras', 'placement des caméras', 'расстановка камер'],
+    hook0: ['The strongest version uses an unexpected instrument', '最出彩的版本用了一件意想不到的乐器', '가장 좋은 버전에는 뜻밖의 악기가 쓰인다', '一番いいテイクには意外な楽器が使われている', 'La mejor versión usa un instrumento inesperado', 'La meilleure version utilise un instrument inattendu', 'Лучшая версия звучит с неожиданным инструментом'],
+    hook1: ['Room noise becomes part of the arrangement', '房间里的杂音成了编曲的一部分', '실내 소음이 편곡의 일부가 된다', '部屋の雑音がアレンジの一部になる', 'El ruido de la sala pasa a formar parte del arreglo', 'Le bruit de la pièce devient partie de l’arrangement', 'Шум помещения становится частью аранжировки'],
   },
   fashion_atelier: {
     name: ['The Circular Atelier', '循环工作室', '순환 아틀리에', 'サーキュラー・アトリエ', 'El taller circular', 'L’atelier circulaire', 'Ателье замкнутого цикла'],
@@ -109,6 +145,11 @@ const scenarios = {
       'Создайте небольшую капсульную коллекцию из переработанных материалов, сохранив качество ремесла и ясную историю происхождения.',
     ],
     mood: ['Tactile, elegant, exacting, optimistic', '可触可感、优雅、严谨、乐观', '촉감 있는, 우아한, 꼼꼼한, 낙관적인', '手触り、優雅、緻密、前向き', 'Táctil, elegante, exigente, optimista', 'Tactile, élégant, exigeant, optimiste', 'Осязаемость, элегантность, взыскательность, оптимизм'],
+    activity0: ['material curation', '甄选面料', '소재 큐레이션', '素材の選定', 'selección de materiales', 'sélection des matières', 'подбор материалов'],
+    activity1: ['pattern development', '打版', '패턴 개발', 'パターン開発', 'desarrollo de patrones', 'développement des patrons', 'разработка лекал'],
+    activity2: ['fitting', '试衣', '피팅', 'フィッティング', 'prueba de prendas', 'essayage', 'примерка'],
+    hook0: ['A damaged textile contains the collection’s best motif', '一块受损的面料上有整个系列最好的图案', '손상된 원단에 컬렉션 최고의 모티프가 담겨 있다', '傷んだ布地にコレクション最高のモチーフがある', 'Un tejido dañado contiene el mejor motivo de la colección', 'Un textile abîmé porte le plus beau motif de la collection', 'На повреждённой ткани — лучший мотив коллекции'],
+    hook1: ['The hero piece must work across several body types', '主打单品必须适合多种体型', '대표 작품이 여러 체형에 두루 어울려야 한다', '主役の一着がさまざまな体型に合う必要がある', 'La pieza estrella debe funcionar en varios tipos de cuerpo', 'La pièce phare doit convenir à plusieurs morphologies', 'Главная вещь должна подходить разным типам фигуры'],
   },
   shanghai_penthouse: {
     name: ['The City Strategy Salon', '城市战略沙龙', '도시 전략 살롱', '都市戦略サロン', 'El salón de estrategia urbana', 'Le salon de stratégie urbaine', 'Салон городской стратегии'],
@@ -122,6 +163,11 @@ const scenarios = {
       'Проведите небольшой междисциплинарный семинар о новом сервисе городской мобильности и сведите противоположные точки зрения в один пилотный проект.',
     ],
     mood: ['Cosmopolitan, analytical, ambitious, composed', '国际化、善于分析、雄心勃勃、沉着', '국제적인, 분석적인, 야심 찬, 침착한', '国際的、分析的、野心的、落ち着いた', 'Cosmopolita, analítico, ambicioso, sereno', 'Cosmopolite, analytique, ambitieux, posé', 'Космополитизм, аналитичность, амбиции, собранность'],
+    activity0: ['stakeholder mapping', '梳理利益相关方', '이해관계자 지도 그리기', 'ステークホルダーの整理', 'mapa de actores', 'cartographie des parties prenantes', 'карта заинтересованных сторон'],
+    activity1: ['service blueprinting', '绘制服务蓝图', '서비스 블루프린트 작성', 'サービスブループリントの作成', 'diseño del plano de servicio', 'blueprint de service', 'блюпринт сервиса'],
+    activity2: ['pilot design', '设计试点', '시범 사업 설계', 'パイロットの設計', 'diseño del piloto', 'conception du pilote', 'проектирование пилота'],
+    hook0: ['Accessibility data changes the preferred route', '无障碍数据改变了首选路线', '접근성 데이터 때문에 최적 경로가 바뀐다', 'アクセシビリティのデータで最適なルートが変わる', 'Los datos de accesibilidad cambian la ruta preferida', 'Les données d’accessibilité changent l’itinéraire privilégié', 'Данные о доступности меняют предпочтительный маршрут'],
+    hook1: ['Two stakeholders define success differently', '两位利益相关方对成功的定义不同', '두 이해관계자가 성공을 다르게 정의한다', 'ふたりの関係者が成功を違うふうに定義している', 'Dos partes interesadas definen el éxito de forma distinta', 'Deux parties prenantes définissent le succès différemment', 'Две заинтересованные стороны по-разному понимают успех'],
   },
   mumbai_monsoon: {
     name: ['Monsoon Story Lab', '季风故事实验室', '몬순 스토리 랩', 'モンスーン・ストーリーラボ', 'Laboratorio de historias del monzón', 'Laboratoire d’histoires de la mousson', 'Лаборатория историй муссона'],
@@ -135,6 +181,11 @@ const scenarios = {
       'Снимите короткий документальный фильм вместе с жителями района, подстраивая план съёмок под дожди, транспорт и общее авторство.',
     ],
     mood: ['Human, resourceful, vivid, respectful', '人文、机智、鲜活、尊重', '인간적인, 수완 있는, 생생한, 존중하는', '人間味、機転、鮮やか、敬意', 'Humano, resolutivo, vívido, respetuoso', 'Humain, débrouillard, vivant, respectueux', 'Человечность, находчивость, яркость, уважение'],
+    activity0: ['story research', '故事调研', '이야기 취재', '物語のリサーチ', 'investigación de la historia', 'recherche documentaire', 'исследование истории'],
+    activity1: ['interview planning', '规划采访', '인터뷰 기획', 'インタビューの計画', 'planificación de entrevistas', 'préparation des entretiens', 'подготовка интервью'],
+    activity2: ['location recording', '实地录音', '현장 녹음', 'ロケ録音', 'grabación en exteriores', 'prise de son sur place', 'запись на натуре'],
+    hook0: ['A contributor proposes a better narrator', '一位参与者提议了更好的讲述人', '한 참여자가 더 나은 내레이터를 제안한다', '協力者がもっとふさわしい語り手を提案する', 'Un colaborador propone un narrador mejor', 'Un contributeur propose un meilleur narrateur', 'Один из участников предлагает лучшего рассказчика'],
+    hook1: ['Rain reveals the strongest visual motif', '雨水呈现出最有力的视觉母题', '비가 가장 강렬한 시각적 모티프를 드러낸다', '雨が最も力強い視覚的モチーフを浮かび上がらせる', 'La lluvia revela el motivo visual más potente', 'La pluie révèle le motif visuel le plus fort', 'Дождь открывает самый сильный визуальный мотив'],
   },
   urban_studio: {
     name: ['The Product Sprint', '产品冲刺', '제품 스프린트', 'プロダクトスプリント', 'El sprint de producto', 'Le sprint produit', 'Продуктовый спринт'],
@@ -148,6 +199,11 @@ const scenarios = {
       'За два дня сосредоточенного спринта по автоматизации превратите неудобный рабочий процесс небольшой компании в работающий прототип.',
     ],
     mood: ['Pragmatic, fast-moving, candid, constructive', '务实、快节奏、坦率、建设性', '실용적인, 빠른, 솔직한, 건설적인', '実践的、スピーディ、率直、建設的', 'Pragmático, ágil, franco, constructivo', 'Pragmatique, rapide, franc, constructif', 'Прагматизм, скорость, откровенность, конструктивность'],
+    activity0: ['process mapping', '梳理流程', '프로세스 매핑', 'プロセスの可視化', 'mapeo de procesos', 'cartographie des processus', 'картирование процессов'],
+    activity1: ['automation design', '设计自动化', '자동화 설계', '自動化の設計', 'diseño de automatizaciones', 'conception de l’automatisation', 'проектирование автоматизации'],
+    activity2: ['prototype testing', '测试原型', '프로토타입 테스트', 'プロトタイプのテスト', 'pruebas del prototipo', 'tests du prototype', 'тестирование прототипа'],
+    hook0: ['The apparent bottleneck is not the costly one', '表面上的瓶颈并不是代价最高的那个', '눈에 보이는 병목이 비용이 큰 병목은 아니다', '目に見えるボトルネックはコストのかかるほうではない', 'El cuello de botella aparente no es el costoso', 'Le goulot apparent n’est pas celui qui coûte cher', 'Очевидное узкое место — не самое дорогое'],
+    hook1: ['A staff workaround reveals the best automation', '员工的变通办法揭示出最佳的自动化方案', '직원들의 임시방편에서 최선의 자동화가 보인다', 'スタッフの回避策から最良の自動化が見えてくる', 'Un apaño del personal revela la mejor automatización', 'Une astuce de l’équipe révèle la meilleure automatisation', 'Обходной путь сотрудников подсказывает лучшую автоматизацию'],
   },
   rio_beach_studio: {
     name: ['Coastal Research Studio', '海岸研究工作室', '해안 연구 스튜디오', '沿岸リサーチスタジオ', 'Estudio de investigación costera', 'Studio de recherche côtière', 'Прибрежная исследовательская студия'],
@@ -161,6 +217,11 @@ const scenarios = {
       'Разработайте общественную кампанию на основе данных о прибрежных водах вместе с учёными, местными спортсменами и активистами района.',
     ],
     mood: ['Open, energetic, evidence-led, community-minded', '开放、充满活力、以证据为本、心系社区', '열린, 활기찬, 근거 중심의, 공동체를 생각하는', 'オープン、エネルギッシュ、根拠重視、地域志向', 'Abierto, enérgico, basado en datos, comprometido con la comunidad', 'Ouvert, énergique, fondé sur les faits, tourné vers la communauté', 'Открытость, энергия, опора на данные, забота о сообществе'],
+    activity0: ['data interpretation', '解读数据', '데이터 해석', 'データの解釈', 'interpretación de datos', 'interprétation des données', 'интерпретация данных'],
+    activity1: ['campaign design', '策划宣传活动', '캠페인 기획', 'キャンペーンの設計', 'diseño de la campaña', 'conception de la campagne', 'разработка кампании'],
+    activity2: ['field photography', '野外摄影', '현장 사진 촬영', 'フィールド撮影', 'fotografía de campo', 'photographie de terrain', 'полевая фотосъёмка'],
+    hook0: ['The clearest data point is also the hardest to explain', '最清晰的数据点也最难解释', '가장 명확한 데이터가 가장 설명하기 어렵다', '最も明確なデータ点が最も説明しにくい', 'El dato más claro es también el más difícil de explicar', 'La donnée la plus claire est aussi la plus difficile à expliquer', 'Самый наглядный показатель труднее всего объяснить'],
+    hook1: ['Local athletes offer a powerful distribution channel', '当地运动员提供了一个强有力的传播渠道', '지역 운동선수들이 강력한 확산 경로가 되어 준다', '地元のアスリートが強力な発信経路になる', 'Los atletas locales ofrecen un potente canal de difusión', 'Des athlètes locaux offrent un puissant canal de diffusion', 'Местные спортсмены дают мощный канал распространения'],
   },
   bollywood_set: {
     name: ['The Production Day', '拍摄日', '촬영일', '撮影の一日', 'El día de rodaje', 'Le jour de tournage', 'Съёмочный день'],
@@ -174,6 +235,11 @@ const scenarios = {
       'Скоординируйте сложную музыкальную сцену: игру актёров, камеру, костюмы, практические эффекты и жёсткое окно съёмки.',
     ],
     mood: ['Collaborative, spectacular, disciplined, joyful', '协作、壮观、自律、欢快', '협력적인, 화려한, 절제된, 즐거운', '協働、壮観、規律正しい、喜びにあふれた', 'Colaborativo, espectacular, disciplinado, alegre', 'Collaboratif, spectaculaire, discipliné, joyeux', 'Сотрудничество, зрелищность, дисциплина, радость'],
+    activity0: ['shot planning', '规划镜头', '숏 계획', 'ショットの計画', 'planificación de planos', 'découpage des plans', 'планирование кадров'],
+    activity1: ['choreography rehearsal', '排练舞蹈', '안무 리허설', '振り付けのリハーサル', 'ensayo de coreografía', 'répétition de la chorégraphie', 'репетиция хореографии'],
+    activity2: ['wardrobe continuity', '服装连戏', '의상 연속성 관리', '衣装のつながり確認', 'continuidad de vestuario', 'raccords costumes', 'непрерывность костюмов'],
+    hook0: ['The best camera move requires a new rehearsal pattern', '最好的运镜需要一套新的排练方式', '최고의 카메라 무빙에는 새로운 리허설 방식이 필요하다', '最高のカメラワークには新しいリハーサルの段取りが必要だ', 'El mejor movimiento de cámara exige una nueva pauta de ensayo', 'Le meilleur mouvement de caméra demande une nouvelle façon de répéter', 'Лучшее движение камеры требует новой схемы репетиций'],
+    hook1: ['A practical effect must be redesigned safely', '一个实拍特效必须重新设计以确保安全', '실물 특수효과를 안전하게 다시 설계해야 한다', '実物の特殊効果を安全に作り直す必要がある', 'Un efecto práctico debe rediseñarse de forma segura', 'Un effet pratique doit être repensé en toute sécurité', 'Практический эффект нужно переделать безопасно'],
   },
 };
 

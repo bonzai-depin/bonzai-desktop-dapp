@@ -1,4 +1,5 @@
 /** Local story progression. Models propose stories/evidence; this reducer owns rewards. */
+import { roleplayPanelMessages } from '../i18n/roleplay-panels.js';
 export const HEART_THRESHOLDS = [20, 50, 90, 140, 200, 280];
 export const BOND_NAMES = ['New acquaintance', 'Getting to know you', 'Shared interests', 'Growing trust', 'Close companions', 'Deep understanding', 'Lasting bond'];
 export const ACTIVITIES = [
@@ -14,42 +15,37 @@ export const hearts = track => HEART_THRESHOLDS.filter(n => (track?.points || 0)
 export function newTrack(companionId, name = 'Our story', id = globalThis.crypto.randomUUID()) {
   return { id, companionId, name: name.trim().slice(0, 60) || 'Our story', points: 0, scenes: {}, journal: [], events: [], createdAt: Date.now() };
 }
-export function sceneChapter(scene, companion) {
+// A quest's words are the Roleplay catalog's rows (i18n/roleplay-panels.js): the English ones are the story's own, kept
+// with the track and given to the model; RelationshipJourney words the same quests in the owner's language by passing
+// its own `say`. Changing an English row changes the quests of new chapters, and saved ones keep the words they have.
+const ENGLISH = roleplayPanelMessages.en.roleplayJourney;
+const english = (key, params = {}) => ENGLISH[key].replace(/\{(\w+)\}/g, (hole, name) => params[name] ?? hole);
+const capitalized = (text) => text[0].toUpperCase() + text.slice(1);
+export function sceneChapter(scene, companion, say = english) {
   const a = scene.metadata?.activities || [];
   const h = scene.metadata?.narrativeHooks || [];
-  const place = scene.name || 'this scene';
-  const partner = companion.name || 'your companion';
-  const objective = scene.description || scene.setting || `Explore ${place} together`;
+  const place = scene.name || say('questThisScene');
+  const partner = companion.name || say('questYourCompanion');
+  const situation = scene.description || scene.setting || say('questExplorePlace', { place });
   return { id: scene.id, title: place, source: 'scene', turns: [], completed: [], quests: [
-    { id: 'arrival', title: `A shared purpose in ${place}`, objective: `With ${partner}, agree on a concrete first step. Your shared situation: ${objective}` },
-    { id: 'discovery', title: a[0] ? a[0][0].toUpperCase() + a[0].slice(1) : 'Follow a promising lead', objective: `Try ${a[0] || 'an exploration of the setting'} together. Discover a useful detail and discuss why it matters.` },
-    { id: 'challenge', title: 'An unexpected turn', objective: `Work together on this complication: ${h[0] || `an obstacle to your shared goal in ${place}`}. Choose a response and act on it.` },
-    { id: 'trust', title: 'See it through their eyes', objective: `Ask ${partner} what this challenge means to them. Share your own perspective and make a choice that respects both.` },
-    { id: 'breakthrough', title: a[1] ? a[1][0].toUpperCase() + a[1].slice(1) : 'Make something happen', objective: `Use what you learned to complete ${a[1] || 'your shared objective'}. Show a concrete outcome, not just an intention.` },
-    { id: 'memory', title: 'Something to remember', objective: 'Reflect together on the outcome, choose a shared memory to keep, and discuss what comes next.' },
-  ...continuationQuests(scene, companion)].map(q => ({ ...q, points: 15 })) };
+    { id: 'arrival', title: say('questArrival', { place }), objective: say('questArrivalGoal', { name: partner, situation }) },
+    { id: 'discovery', title: a[0] ? capitalized(a[0]) : say('questDiscovery'), objective: say('questDiscoveryGoal', { activity: a[0] || say('questExploreSetting') }) },
+    { id: 'challenge', title: say('questChallenge'), objective: say('questChallengeGoal', { hook: h[0] || say('questChallengeHook', { place }) }) },
+    { id: 'trust', title: say('questTrust'), objective: say('questTrustGoal', { name: partner }) },
+    { id: 'breakthrough', title: a[1] ? capitalized(a[1]) : say('questBreakthrough'), objective: say('questBreakthroughGoal', { activity: a[1] || say('questSharedObjective') }) },
+    { id: 'memory', title: say('questMemory'), objective: say('questMemoryGoal') },
+  ...continuationQuests(scene, companion, say)].map(q => ({ ...q, points: 15 })) };
 }
 /** Stable continuation IDs let existing six-quest journals expand without losing evidence. */
-function continuationQuests(scene, companion) {
+const CONTINUATIONS = [['second-look', 'questSecondLook'], ['trade-skills', 'questTradeSkills'], ['local-voices', 'questLocalVoices'], ['small-project', 'questSmallProject'], ['new-obstacle', 'questNewObstacle'], ['disagreement', 'questDisagreement'], ['quiet-moment', 'questQuietMoment'], ['unexpected-help', 'questUnexpectedHelp'], ['role-reversal', 'questRoleReversal'], ['final-challenge', 'questFinalChallenge'], ['keepsake', 'questKeepsake'], ['next-chapter', 'questNextChapter']];
+function continuationQuests(scene, companion, say = english) {
   const activities = scene.metadata?.activities || [];
   const hooks = scene.metadata?.narrativeHooks || [];
-  const name = companion.name || 'your companion';
-  const place = scene.name || 'this place';
-  const activity = activities[2] || activities[0] || `exploring ${place}`;
-  return [
-    ['second-look', 'A detail we missed', `Return to a detail from your first adventure in ${place}. Compare what each of you remembers and uncover a new possibility.`],
-    ['trade-skills', 'Your turn to teach', `Ask ${name} to demonstrate a technique for ${activity}. Try it yourself, then offer a technique of your own and help them try it.`],
-    ['local-voices', 'Another point of view', `Within the story, meet someone connected to ${place}. Hear their concern together and decide how it changes your shared plan.`],
-    ['small-project', 'Make it our own', `Build a small shared project around ${activity}. Each person contributes a concrete part and you test the result together.`],
-    ['new-obstacle', 'When plans change', `Respond together to this new complication: ${hooks[1] || 'your first solution no longer works under changed conditions'}. Try a different approach and show its outcome.`],
-    ['disagreement', 'Two ways forward', `Each propose a different response to the latest challenge in ${place}. Explain your reasons, listen, and put an agreed compromise into practice.`],
-    ['quiet-moment', 'Between adventures', `Take a break with ${name}. Share a memory connected to what happened here, listen to theirs, and acknowledge something you now understand better.`],
-    ['unexpected-help', 'An unexpected kindness', `Notice a small need in ${place}. Help together using what you have learned, without requiring a purchase or gift.`],
-    ['role-reversal', 'Let me take the lead', `Switch roles in ${activity}: take responsibility for a part ${name} previously handled. Ask for feedback and make a concrete improvement.`],
-    ['final-challenge', 'Put it all together', `Combine two skills or discoveries from this chapter to resolve an unfinished problem in ${place}. Both of you must contribute to the outcome.`],
-    ['keepsake', 'A record of our journey', `Create a fictional keepsake with ${name} that reflects two actual shared events from this chapter. Explain what each detail means to you both.`],
-    ['next-chapter', 'Until next time', `Revisit a choice you made together in ${place}. Discuss how your understanding changed and agree on a specific next adventure without assuming romance or commitment.`],
-  ].map(([id, title, objective]) => ({ id, title, objective }));
+  const name = companion.name || say('questYourCompanion');
+  const place = scene.name || say('questThisPlace');
+  const activity = activities[2] || activities[0] || say('questExploringPlace', { place });
+  const hook = hooks[1] || say('questChangedConditions');
+  return CONTINUATIONS.map(([id, key]) => ({ id, title: say(key), objective: say(`${key}Goal`, { name, place, activity, hook }) }));
 }
 export function expandSceneChapter(chapter, scene, companion) {
   if (chapter.quests.length !== 6) return chapter;
