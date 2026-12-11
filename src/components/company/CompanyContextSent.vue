@@ -13,7 +13,7 @@
     <!-- Review 37: a reference the task wrote that is another customer's than the one it names, said where the owner reads the answer. -->
     <p v-for="f in foreign" :key="`${f.ref}|${f.owner}`" class="context-sent__unmatched" data-foreign role="status">
       <span class="material-symbols-outlined" aria-hidden="true">swap_horiz</span>
-      <span>{{ t(f.asked ? "companyScreen.sentForeignAsked" : "companyScreen.sentForeign", foreignWords(f)) }}</span>
+      <span>{{ foreignSentence(f) }}</span>
     </p>
     <GmaoDialog v-if="open" :title="t('companyScreen.sentOpen')" @close="open = false">
       <div class="context-sent__body">
@@ -91,7 +91,11 @@ const listed = (values) => new Intl.ListFormat(i18n.state.locale, { type: "conju
 // Review 37, item 11: the references the task wrote that are another customer's than the one it names, each with whose
 // record it is and whom the task names ("Dupont or Garage May": it is neither's).
 const foreign = computed(() => props.sent.foreign || []);
-const foreignWords = (f) => ({ ref: f.ref, owner: f.owner, named: new Intl.ListFormat(i18n.state.locale, { type: "disjunction" }).format(f.named || []) });
+const foreignWords = (f) => ({ ref: f.ref, owner: f.owner, other: f.other, named: new Intl.ListFormat(i18n.state.locale, { type: "disjunction" }).format(f.named || []) });
+// Review 49: references of two customers in a task that names none are said with both references and both names.
+const foreignSentence = (f) => (f.other
+  ? t(f.asked ? "companyScreen.sentTwoAsked" : "companyScreen.sentTwo", foreignWords(f))
+  : t(f.asked ? "companyScreen.sentForeignAsked" : "companyScreen.sentForeign", foreignWords(f)));
 
 // "Sent: 2 facts, 1 note and 1 instruction · 2,380 characters": the owner's records the call carried, by kind.
 const line = computed(() => {
@@ -137,8 +141,8 @@ const groups = computed(() => {
   const app = part("app");
   if (app?.chars) out.push({ key: "app", label: t("companyScreen.partApp"), chars: app.chars, note: t("companyScreen.partAppNote"), items: [] });
   // What the call was told of a reference that is another customer's, and whether the owner has been asked about it.
-  if (foreign.value.length) out.push({ key: "foreign", label: t("companyScreen.foreignGroup"),
-    items: foreign.value.map((f) => ({ title: t("companyScreen.foreignItem", foreignWords(f)), why: t(f.asked ? "companyScreen.foreignAsked" : "companyScreen.foreignAsk") })) });
+  if (foreign.value.length) out.push({ key: "foreign", label: foreign.value.some((f) => f.other) ? t("companyScreen.twoGroup") : t("companyScreen.foreignGroup"),
+    items: foreign.value.map((f) => ({ title: f.other ? t("companyScreen.twoItem", foreignWords(f)) : t("companyScreen.foreignItem", foreignWords(f)), why: t(f.asked ? "companyScreen.foreignAsked" : "companyScreen.foreignAsk") })) });
   // What the call could not send: references and names no record holds, names more than one record holds, and those
   // left out for lack of room.
   const unsent = props.sent.unsent;
