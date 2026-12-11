@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createSurfaceLibrary } from '../src/components/gen3d/surfaceMaterials.js';
-import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, layBackdropSea, openSeas, settleBackdrop, settlePonds, soundSeas, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater, findBoxVehicles, upgradeVehicles } from '../src/components/gen3d/sceneUpgrade.js';
+import { GROUND_TILE, aboutOpenWater, wantsSea, holdsBroadWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, layBackdropSea, openSeas, settleBackdrop, settlePonds, soundSeas, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater, findBoxVehicles, upgradeVehicles } from '../src/components/gen3d/sceneUpgrade.js';
 import { rockMaker } from '../src/components/gen3d/rocks.js';
 import { treePlanter } from '../src/components/gen3d/vegetation.js';
 import { FALL_LAYERS, fallUniforms, waterSurface, waterUniforms } from '../src/components/gen3d/water.js';
@@ -1150,3 +1150,38 @@ test('the kind follows the name, then the shape; a street full of cars is built 
   assert.deepEqual([tier(few), tier(many)], ['near', 'far']);
 });
 
+
+test('a level about an island or a beach is given the sea, drawn or not; a kitchen island, a lake or a port is not', () => {
+  // The business reason: an island asked for and drawn as a lawn on nothing reads as a floating plate. The sea and its
+  // beach are what make it an island, so they are laid without the model having to remember them.
+  for (const brief of ['a tropical island with palm trees', 'Une île déserte au milieu du lagon', 'beach volleyball arena', 'an atoll for a racing game', 'a Caribbean hideout']) assert.equal(wantsSea({ brief }), true, brief);
+  for (const brief of ['a kitchen island with three stools', 'cuisine avec îlot central', 'a lake with a rowing boat', 'harbour town market', 'a forest clearing']) assert.equal(wantsSea({ brief }), false, brief);
+  // With no brief, the model's own title says it; and so does ground it named as one, but not furniture.
+  assert.equal(wantsSea({ title: 'Palm Island' }), true);
+  const level = new THREE.Group(); level.add(mesh(new THREE.BoxGeometry(40, 1, 40), matte(0x5f9a42), 'island_ground', [0, -.5, 0])); level.updateMatrixWorld(true);
+  assert.equal(wantsSea({ brief: '' }, level), true, 'ground named an island is one');
+  const kitchen = new THREE.Group(); kitchen.add(mesh(new THREE.BoxGeometry(40, 1, 40), matte(0x8a7a6a), 'floor', [0, -.5, 0]), mesh(new THREE.BoxGeometry(2, 1, 1), matte(0xa0825a), 'kitchen_island', [0, .5, 0])); kitchen.updateMatrixWorld(true);
+  assert.equal(wantsSea({ brief: '' }, kitchen), false, 'a kitchen island is furniture');
+});
+
+test('a level that drew a broad water of its own keeps it; a puddle or a fountain does not count', () => {
+  const level = () => { const root = new THREE.Group(); root.add(mesh(new THREE.BoxGeometry(40, 1, 40), matte(0x5f9a42), 'ground', [0, -.5, 0])); return root; };
+  const lagoon = level(), sheet = waterSurface(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2)); sheet.position.y = -.3; lagoon.add(sheet);
+  assert.equal(holdsBroadWater(lagoon), true);
+  const square = level(), fountain = waterSurface(new THREE.CircleGeometry(2, 24).rotateX(-Math.PI / 2)); fountain.position.y = .4; square.add(fountain);
+  assert.equal(holdsBroadWater(square), false);
+  assert.equal(holdsBroadWater(level()), false);
+});
+
+test('the sea laid round a level shelves away from its land, so it is pale over the shallows and deepens to its colour', () => {
+  // Water is shaded by how deep it is over what lies under it. Laid round a level with no bed drawn, it had nothing
+  // under it but the abyss and was one flat deep blue right up to the beach.
+  const { home, backdrop, where } = surrounded({ sea: null });
+  const water = layBackdropSea(home, backdrop, { ...where, wanted: true });
+  const bed = waterUniforms(water.material).uWaterBed.value;
+  assert.ok(bed.w > 0, `a shelf of sand is supposed off the level's shore: ${bed.w}`);
+  const shapes = waterUniforms(water.material).uWaterTurns.value.filter(turn => turn.z > .5);
+  assert.ok(shapes.length >= 1, 'falling away from the land that stands in it');
+  // The hut on the land is no shore of its own; the land is.
+  assert.equal(shapes.length, 1);
+});

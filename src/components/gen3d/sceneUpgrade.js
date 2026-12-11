@@ -42,6 +42,38 @@ const OPEN_WATER = /\bsea\b|seaside|\bocean|\bisland|\bislet|\batoll|\bbeach|\bc
  * the sea at dusk, where elsewhere it is the floor of a night scene.
  */
 export const aboutOpenWater = ({ brief, title, description } = {}) => OPEN_WATER.test((String(brief ?? '').trim() || `${title ?? ''} ${description ?? ''}`).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+/**
+ * Whether a level already holds a broad water of its own: a sheet at least a
+ * quarter the size of its ground (or of the level, with no ground). Such a
+ * level keeps the sea or the lake it drew; none is laid round it.
+ */
+export function holdsBroadWater(root) {
+  const { solids, waters } = sortWater(root), area = box => (box.max.x - box.min.x) * (box.max.z - box.min.z);
+  const grounds = findPlainGround(root, {}).map(({ node }) => area(boxOf(node.geometry, node.matrixWorld)));
+  const whole = new THREE.Box3();
+  for (const { box } of solids) whole.union(box);
+  const measure = grounds.length ? Math.max(...grounds) : whole.isEmpty() ? 0 : area(whole);
+  return waters.some(node => !node.userData?.flow && node.name !== 'water_horizon' && area(boxOf(node.geometry, node.matrixWorld)) >= measure * .25);
+}
+
+// What stands in the sea and comes down to it as sand: a level about one of these is surrounded by the sea, drawn or not.
+const SEA_LAND = /\bisland|\bislet|\bisle\b|\batoll|\barchipelago|\blagoon|\bbeach|\bcaribbean|\bile\b|\bilot|\barchipel|\blagon|\bplage|\bisla\b|\bplaya/i;
+// An island that is furniture or street, not land: a kitchen's, a road's.
+const NOT_SEA_LAND = /\b(?:kitchen|traffic|centre|center|counter|cooking|prep|ilot\s+(?:central|de\s+cuisine))\s+island|\bisland\s+(?:counter|bench|unit|cabinet|worktop|top|hood)|\bilot\s+(?:central|de\s+cuisine)/gi;
+const SEA_LAND_WORDS = new Set(['island', 'islet', 'isle', 'atoll', 'archipelago', 'lagoon', 'beach', 'ile', 'ilot', 'lagon', 'plage', 'isla', 'playa']);
+/**
+ * Whether a level wants the sea round it: what was asked for is an island, a
+ * beach or a lagoon (or, with no brief, what its model called it), or its own
+ * ground is named as one. A level that only mentions a lake, a port or a boat
+ * does not: its water is the one it drew. `root` is the level, read before its
+ * ground is upgraded.
+ */
+export function wantsSea({ brief, title, description } = {}, root = null) {
+  const said = (String(brief ?? '').trim() || `${title ?? ''} ${description ?? ''}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (SEA_LAND.test(said.replace(NOT_SEA_LAND, ' '))) return true;
+  // Only ground counts: a kitchen island or a beach towel is not land.
+  return !!root && findPlainGround(root, {}).some(({ node }) => any(named(node, root), SEA_LAND_WORDS));
+}
 
 const WATER_WORDS = new Set(['water', 'sea', 'ocean', 'lake', 'pond', 'river', 'lagoon', 'moat', 'waves', 'canal', 'creek', 'stream', 'brook', 'rapids', 'bay', 'cove', 'fjord', 'loch', 'tarn',
   'estuary', 'inlet', 'gulf', 'strait', 'shallows', 'surf', 'tide', 'swamp', 'marsh', 'bog', 'wetland', 'waterway', 'eau', 'mer', 'lac', 'riviere', 'etang', 'lagune', 'baie', 'marais', 'mare',
@@ -723,13 +755,19 @@ export function openSeas(root, { reach = 3000 } = {}) {
       if (!sand && color?.isColor && groundKind(color) === 'sand') sand = color.clone();
       retire(node, 'seabed');
     }
-    const least = Math.max(4 * unit, Math.min(size.x, size.z) * .04);
-    const shores = dry.filter(({ node, box: stood }) => stood.min.y <= level && Math.min(stood.max.x - stood.min.x, stood.max.z - stood.min.z) >= least && !any(named(node, root), NOT_SHORE))
-      .map(({ node, box: stood }) => ({ shape: footprint(node, stood, level), area: (stood.max.x - stood.min.x) * (stood.max.z - stood.min.z) }))
-      .filter(shore => shore.shape).sort((a, b) => b.area - a.area);
-    if (shores.length) supposeBed(sea, { shelf: waterClarity(sea) * 2.5, shapes: shores.slice(0, 4).map(shore => shore.shape), ...(sand ? { color: sand } : {}) });
+    shelve(sea, root, { dry, level, least: Math.max(4 * unit, Math.min(size.x, size.z) * .04), sand });
   }
   return opened;
+}
+
+// Sand falls away under the water from each shore of `sea`: the land that stands in it (`dry`, the solids standing out of
+// it at `level`), at least `least` across, and not a hull or a pier. The water then shades from the colour of sand over
+// the shallows to its own deep colour as it deepens. Returns whether a shelf was supposed.
+function shelve(sea, root, { dry, level, least, sand = null }) {
+  const shores = dry.filter(({ node, box: stood }) => stood.min.y <= level && Math.min(stood.max.x - stood.min.x, stood.max.z - stood.min.z) >= least && !any(named(node, root), NOT_SHORE))
+    .map(({ node, box: stood }) => ({ shape: footprint(node, stood, level), area: (stood.max.x - stood.min.x) * (stood.max.z - stood.min.z) }))
+    .filter(shore => shore.shape).sort((a, b) => b.area - a.area);
+  return shores.length > 0 && supposeBed(sea, { shelf: waterClarity(sea) * 2.5, shapes: shores.slice(0, 4).map(shore => shore.shape), ...(sand ? { color: sand } : {}) });
 }
 
 /**
@@ -830,6 +868,11 @@ export function layBackdropSea(home, backdrop, { centre = [0, 0], radius = 14, w
     home.add(water);
     retire(sheet, 'water');
     water.updateWorldMatrix(true, false);
+    // The level's own land stands in this sea: sand shelves away from its shores, so the water is pale over the shallows
+    // and deepens to its own colour, as it does round any island.
+    const level = boxOf(water.geometry, water.matrixWorld).max.y, unit = Math.max(1e-6, water.matrixWorld.getMaxScaleOnAxis());
+    const dry = sortWater(home).solids.filter(({ node, box }) => node !== water && !backdrop.getObjectById(node.id) && box.max.y > level).map(solid => ({ ...solid, out: standsOut(solid.node, solid.box, level) }));
+    shelve(water, home, { dry, level, least: Math.max(4 * unit, radius * .08) });
     return water;
   } finally { home.remove(backdrop); }
 }

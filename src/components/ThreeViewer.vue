@@ -72,7 +72,7 @@ import { STUDIO_LIGHTS, STUDIO_LOOK, STUDIO_PLACEMENT, STUDIO_ROOM, STUDIO_PANEL
 import { WaterPass, waterSwell, carryToHorizon } from './gen3d/water.js';
 import { treePlanter } from './gen3d/vegetation.js';
 import { shapeNatural, asksForSquare } from './gen3d/naturalOutline.js';
-import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, upgradeVehicles, openSeas, settlePonds, soundSeas, keepsAuthoredScene, aboutOpenWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
+import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, upgradeVehicles, openSeas, settlePonds, soundSeas, keepsAuthoredScene, aboutOpenWater, wantsSea, holdsBroadWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
 import { rockMaker } from './gen3d/rocks.js';
 import { layPaths, scatterCover, raiseDust, findPathStrips, varyGround, keepGrowthOnLand } from './gen3d/groundCover.js';
 import { bringWildlife } from './gen3d/wildlife.js';
@@ -6749,6 +6749,12 @@ export default {
               const { centre, radius } = levelFootprint(backdrop.home);
               backdrop.sea = layBackdropSea(backdrop.home, backdrop.node, { centre, radius, wanted: aboutOpenWater({ brief: backdrop.node.userData.title }) });
             }
+            // A level about an island or a beach stands in the sea, whether or not its model drew one; one that drew a sea
+            // of its own keeps it.
+            if (walked && !backdrops.some(backdrop => backdrop.sea) && !holdsBroadWater(result) && wantsSea({ brief: options.brief ?? this._sceneBrief, title: objectInfo?.title, description: objectInfo?.description }, result)) {
+              const { centre, radius } = levelFootprint(result), sea = layBackdropSea(result, new THREE.Group(), { centre, radius, wanted: true });
+              if (sea) carryToHorizon(sea);
+            }
           }
           // Nothing natural is a perfect square: ground and ponds drawn as rectangles get an outline of their own,
           // unless the brief asked for a square one. Before the seas are opened, so a shore is the land's to draw.
@@ -6788,7 +6794,9 @@ export default {
             // A grey block named a cliff, a mesa or a mountain is standing rock, and is made as the land is.
             upgradeLandforms(result, { make: mason, strict: !walked, scale: metre });
             const brief = options.brief ?? this._sceneBrief;
-            if (shapeTerrain(result, { scale: metre, make: mason, paths: walked ? findPathStrips(result, { scale: metre }) : [], calm: landCalm(`${brief ?? ''} ${objectInfo?.title ?? ''}`), round: !asksForSquare(brief), vary: stone => varyGround(stone, { span: 9, depth: .24 }), coarse: tier.land }).land && options.kind === 'game' && _engine.GAME?.active) {
+            // The sand a shore that meets the open sea is made of: the same photograph the ground's own sand wears.
+            const sand = await Promise.resolve(_engine.MAT.scanned('sand', {})).catch(() => null);
+            if (shapeTerrain(result, { scale: metre, sand, make: mason, paths: walked ? findPathStrips(result, { scale: metre }) : [], calm: landCalm(`${brief ?? ''} ${objectInfo?.title ?? ''}`), round: !asksForSquare(brief), vary: stone => varyGround(stone, { span: 9, depth: .24 }), coarse: tier.land }).land && options.kind === 'game' && _engine.GAME?.active) {
               for (const solid of _engine.GAME.active.solids.values()) { const land = terrainOf(solid.object); if (land) solid.surface = land.height; }
               _engine.GAME.active.terrain(terrainUnder(result));
             }
@@ -6834,7 +6842,7 @@ export default {
             await upgradeGround(node, { scanned: scan, landscape: true });
             upgradeRocks(node, { make: mason, scale: 1 });
             upgradeLandforms(node, { make: mason, scale: 1 });
-            shapeTerrain(node, { scale: 1, make: mason, paths: [], calm: landCalm(said), round: !asksForSquare(said), vary: stone => varyGround(stone, { span: 9, depth: .24 }), coarse: Math.max(1.25, tier.land) });
+            shapeTerrain(node, { scale: 1, make: mason, sand: await Promise.resolve(scan('sand', {})).catch(() => null), paths: [], calm: landCalm(said), round: !asksForSquare(said), vary: stone => varyGround(stone, { span: 9, depth: .24 }), coarse: Math.max(1.25, tier.land) });
             keepGrowthOnLand(node, { scale: 1 });
             dressOpenings(node, { build: joiner, scale: 1 });
             trimRoofs(node, { build: joiner, scale: 1 });

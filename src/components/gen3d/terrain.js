@@ -383,6 +383,102 @@ function embayed(slab, held, { metre, salt }) {
   return out.length >= 8 && area > 0 ? out : from;
 }
 
+// How far a beach runs for each metre it falls: about the slope of a sandy shore, walkable all the way down.
+const BEACH_RUN = 6;
+// Ground that is no beach when it meets the sea: it is sand already, or it is rock or snow.
+const NO_BEACH = new Set(['sand', 'rock', 'snow']);
+// The sea a level stands in, as opposed to a pond, a pool or a river: it runs on to the horizon.
+const openSea = node => !!(node.userData?.backdropSea || node.getObjectByName?.('water_horizon'));
+
+// The sand along every side of a slab that meets the open sea (`slab.open`), as attributes in the slab's frame: a strip
+// laid a finger over the land from its waterline inwards, as wide as the beach's fall needs and a little wider here and
+// there, thinning out where the shore turns away from the sea and fading into the ground above it. Null when no side
+// is wide enough to carry one.
+function beachGeometry(slab, height, { metre, tile, salt }) {
+  const polygon = slab.polygon, count = polygon.length, step = .6 * metre, rows = 6, lift = .04 * metre, samples = [];
+  for (let i = 0; i < count; i++) {
+    const a = polygon[i], b = polygon[(i + 1) % count], dx = b[0] - a[0], dy = b[1] - a[1], long = Math.hypot(dx, dy);
+    if (!(long > 1e-9)) continue;
+    const parts = Math.max(1, Math.ceil(long / step));
+    // Inwards is to the left of the way round.
+    for (let k = 0; k < parts; k++) samples.push({ x: a[0] + dx * k / parts, y: a[1] + dy * k / parts, nx: -dy / long, ny: dx / long, side: i, corner: k === 0, along: long / parts });
+  }
+  if (samples.length < 3) return null;
+  // At a corner the way in lies between the two sides that meet there.
+  samples.forEach((sample, i) => {
+    if (!sample.corner) return;
+    const before = samples[(i + samples.length - 1) % samples.length], nx = sample.nx + before.nx, ny = sample.ny + before.ny, long = Math.hypot(nx, ny);
+    if (long > 1e-6) { sample.nx = nx / long; sample.ny = ny / long; }
+  });
+  // How wide the sand is: what the fall to the water needs, at least a few strides, and never past the middle of the land.
+  const drop = side => slab.wet[side] === null ? 0 : Math.max(0, -((slab.wet[side] - slab.box.max.y) * slab.n.y - .12 * metre));
+  const across = Math.min(...['x', 'z'].map(axis => slab.box.max[axis] - slab.box.min[axis]));
+  const wide = side => Math.min(across * .3, Math.max(3.5 * metre, Math.min(slab.beachReach, drop(side) * BEACH_RUN) * 1.15));
+  // The runs of sand: the samples on sides that meet the sea, one after the other round the outline.
+  const on = samples.map(sample => !!slab.open[sample.side]);
+  if (!on.some(Boolean)) return null;
+  const all = on.every(Boolean), start = all ? 0 : on.findIndex((value, i) => value && !on[(i + on.length - 1) % on.length]), runs = [];
+  if (all) runs.push({ list: samples.map((_, i) => i), closed: true });
+  else for (let i = 0; i < samples.length; i++) {
+    const at = (start + i) % samples.length;
+    if (!on[at]) continue;
+    if (!runs.length || !on[(at + samples.length - 1) % samples.length]) runs.push({ list: [], closed: false });
+    runs[runs.length - 1].list.push(at);
+  }
+  const position = [], uv = [], color = [], index = [];
+  for (const { list, closed } of runs) {
+    // A run that is too short for a beach is left as the bank it is.
+    let length = 0;
+    for (const at of list) length += samples[at].along;
+    if (length < 4 * metre) continue;
+    const first = position.length / 3;
+    let gone = 0;
+    for (const at of list) {
+      const sample = samples[at], taper = closed ? 1 : ramp(0, 5 * metre, Math.min(gone, length - gone));
+      let width = wide(sample.side) * (.7 + .6 * noise(gone / (7 * metre), at * .013, salt + 91)) * taper;
+      // Never through the far side of the land.
+      for (let tries = 0; tries < 4 && width > 0 && !within(polygon, sample.x + sample.nx * width, sample.y + sample.ny * width); tries++) width *= .5;
+      for (let r = 0; r <= rows; r++) {
+        const t = r / rows, x = sample.x + sample.nx * width * t, y = sample.y + sample.ny * width * t;
+        position.push(x, y, height(x, y) + lift);
+        uv.push(x / tile, y / tile);
+        // It fades into the ground over its upper third, raggedly.
+        const fade = 1 - ramp(.62 + .18 * noise(gone / (2.2 * metre), r, salt + 92), 1, t);
+        color.push(1, 1, 1, width > 0 ? fade : 0);
+      }
+      gone += sample.along;
+    }
+    const columns = list.length, last = closed ? columns : columns - 1;
+    for (let c = 0; c < last; c++) {
+      const here = first + c * (rows + 1), next = first + ((c + 1) % columns) * (rows + 1);
+      for (let r = 0; r < rows; r++) index.push(here + r, next + r, next + r + 1, here + r, next + r + 1, here + r + 1);
+    }
+  }
+  return index.length ? { position, uv, color, index } : null;
+}
+
+// The sand of a beach, from the ground's own sand: it fades where it meets the land above it, with no order to sort.
+function beachMaterial(sand) {
+  const material = sand.clone();
+  material.vertexColors = true; material.alphaHash = true; material.transparent = false;
+  material.polygonOffset = true; material.polygonOffsetFactor = -2; material.polygonOffsetUnits = -2;
+  material.userData = { ...sand.userData, beach: true };
+  return material;
+}
+
+// A strip laid in a slab's frame faces the way the slab's top does; turned over by its frame, it is turned back.
+function faceUp(geometry, node) {
+  const at = geometry.attributes.position, index = geometry.index;
+  if (!index || index.count < 3) return;
+  node.updateWorldMatrix(true, false);
+  const [a, b, c] = [0, 1, 2].map(k => new THREE.Vector3().fromBufferAttribute(at, index.getX(k)).applyMatrix4(node.matrixWorld));
+  if (new THREE.Vector3().crossVectors(b.sub(a), c.sub(a)).y >= 0) return;
+  const list = index.array;
+  for (let i = 0; i < list.length; i += 3) [list[i + 1], list[i + 2]] = [list[i + 2], list[i + 1]];
+  index.needsUpdate = true;
+  geometry.computeVertexNormals();
+}
+
 // The land and its bank, as attributes in the slab's frame: metres across and along, and out of its level top.
 function landGeometry(slab, { height, metre, cell, tile, cliff, salt }) {
   const spread = slab.thick * .3 + .6 * metre;
@@ -430,7 +526,7 @@ function inMesh(slab, { position, uv, color, index }) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(out, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  if (color) geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  if (color) geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, color.length === position.length / 3 * 4 ? 4 : 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
@@ -490,7 +586,7 @@ export function terrainUnder(root) {
  * faces raised, the things carried with the land, the blocks laid at the feet
  * of cliffs.
  */
-export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 1, round = true, vary = null, coarse = 1 } = {}) {
+export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 1, round = true, vary = null, coarse = 1, sand = null } = {}) {
   root.updateWorldMatrix(true, true);
   const metre = scale, done = { land: 0, cliffs: 0, moved: 0, scree: 0 }, slabs = [], waters = [], solids = [], copies = [], strips = new Set(paths.map(path => path.node));
   root.traverse(node => {
@@ -569,17 +665,22 @@ export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 
     }
   }
   // Where land ends at water that lies a little below it, it goes down to the water: a shore, not a kerb.
+  // Land that stands in the open sea and is not a cliff comes down to it from higher up: a beach, which the sea's shallows
+  // run out from. A pond's bank stays a bank.
   for (const slab of slabs) {
     if (slab.cliff) continue;
-    const near = waters.filter(water => water.box.max.y < slab.box.max.y + .02 * metre && water.box.max.y > slab.box.max.y - 1.6 * metre && beside(slab, water.box));
+    const near = waters.filter(water => water.box.max.y < slab.box.max.y + .02 * metre && water.box.max.y > slab.box.max.y - (openSea(water.node) ? CLIFF_FROM : 1.6) * metre && beside(slab, water.box));
     if (!near.length) continue;
+    const open = [];
     const wet = slab.polygon.map((a, i) => {
       const b = slab.polygon[(i + 1) % slab.polygon.length], long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       // Outwards is to the right of the way round.
       const at = slab.origin.clone().addScaledVector(slab.x, (a[0] + b[0]) / 2 + (b[1] - a[1]) / long * metre).addScaledVector(slab.y, (a[1] + b[1]) / 2 - (b[0] - a[0]) / long * metre);
-      return near.find(water => at.x >= water.box.min.x && at.x <= water.box.max.x && at.z >= water.box.min.z && at.z <= water.box.max.z)?.box.max.y ?? null;
+      const water = near.find(water => at.x >= water.box.min.x && at.x <= water.box.max.x && at.z >= water.box.min.z && at.z <= water.box.max.z);
+      open.push(!!water && openSea(water.node));
+      return water?.box.max.y ?? null;
     });
-    if (wet.some(level => level !== null)) slab.wet = wet;
+    if (wet.some(level => level !== null)) { slab.wet = wet; if (open.some(Boolean)) { slab.open = open; slab.beachReach = Math.max(3.2 * metre, Math.min(slab.box.max.x - slab.box.min.x, slab.box.max.z - slab.box.min.z) * .22); } }
   }
   // Ground that is tended keeps its level, and so does the land for a few strides around it.
   const tended = slabs.filter(slab => TENDED.test(String(slab.node.name).toLowerCase())).map(slab => slab.box), kept = tended.length ? keepField(whole, tended, metre) : null;
@@ -691,7 +792,9 @@ export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 
       // At a shore it slopes down over a few strides and goes under by a hand.
       if (slab.wet) {
         const [edge, side] = edgeNear(slab.polygon, fx, fy), water = slab.wet[side];
-        if (water !== null && edge < 3.2 * metre) { const under = (water - onSlab(slab, wx, wz)[2]) * slab.n.y - .12 * metre; if (under < h) h += (under - h) * (1 - ramp(0, 3.2 * metre, edge)); }
+        // A beach is as long as its fall needs to be gentle; a bank, a few strides.
+        const under = water === null ? 0 : (water - onSlab(slab, wx, wz)[2]) * slab.n.y - .12 * metre, run = slab.open?.[side] ? Math.min(slab.beachReach, Math.max(3.2 * metre, -under * BEACH_RUN)) : 3.2 * metre;
+        if (water !== null && edge < run && under < h) h += (under - h) * (1 - ramp(0, run, edge));
       }
       return h;
     };
@@ -722,6 +825,19 @@ export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 
     geometry.userData = { ...from.userData, shaped: true, outline, landform: slab.kind, texelFit: true };
     node.geometry = geometry;
     node.userData.landform = slab.kind; node.castShadow = true; node.receiveShadow = true;
+    // Where it comes down to the open sea it is sand, from under the water to a few strides up the shore.
+    if (sand && slab.open && !cliff && !NO_BEACH.has(slab.kind)) {
+      const beach = beachGeometry(slab, height, { metre, tile, salt });
+      if (beach) {
+        const shore = new THREE.Mesh(inMesh(slab, beach), beachMaterial(sand));
+        faceUp(shore.geometry, node);
+        shore.geometry.userData = { landform: 'sand', texelFit: true };
+        shore.name = `${node.name || 'ground'}_beach`; shore.userData = { engineBuilt: true, landform: 'sand', groundFrom: 'sand', beach: true };
+        shore.receiveShadow = true;
+        node.add(shore); shore.updateWorldMatrix(true, false);
+        done.beaches = (done.beaches ?? 0) + 1;
+      }
+    }
     if (parts.wall) {
       const stone = slab.kind === 'rock' ? make?.material?.(node.userData.rockColor ?? 0x8b867a, { green: !!node.userData.rockGreen, shaded: true }) : make?.material?.(slab.kind === 'snow' ? 0x8d8f94 : 0x8b867a, { green: slab.kind === 'grass' || slab.kind === 'forest', shaded: true });
       const wall = new THREE.Mesh(inMesh(slab, parts.wall), stone ?? new THREE.MeshStandardMaterial({ color: 0x8b867a, roughness: .95, vertexColors: true }));

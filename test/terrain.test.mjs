@@ -232,3 +232,56 @@ test('under a roof the land is a floor, whether or not a floor was drawn', () =>
   const [dip, knoll] = spread(-35, 30, 22, 22);
   assert.ok(knoll - dip > .08, `a walled garden with no roof is open ground and keeps its relief (${(knoll - dip).toFixed(2)} m)`);
 });
+
+// An island of turf standing in a sea, a few hands or a metre and more out of it.
+function islandIn({ top = 1, open = true, kind = 'grass', name = 'island' } = {}) {
+  const root = new THREE.Group(), island = ground(new THREE.CylinderGeometry(50, 54, 4, 64), kind, name, [0, top - 2, 0]);
+  const sea = waterSurface(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2)); sea.position.y = .2;
+  if (open) sea.userData.backdropSea = true;
+  root.add(island, sea);
+  return { root, island, sea };
+}
+const sand = () => matte(0xd8c79c);
+
+test('land that meets the open sea comes down to it as a beach of sand, from under the water to a few strides up', () => {
+  // The business reason: an island in the sea read as a lawn with a kerb of turf at the water. Its shore is sand.
+  for (const top of [.6, 1.4, 2.8]) {
+    const { root, island } = islandIn({ top });
+    shapeTerrain(root, { sand: sand() });
+    const beach = island.children.find(child => child.userData.beach);
+    assert.ok(beach, `an island ${top} m out of the sea has a beach`);
+    assert.equal(beach.userData.groundFrom, 'sand');
+    assert.ok(beach.material.alphaHash && beach.material.vertexColors, 'it fades into the turf above it with nothing to sort');
+    const land = terrainOf(island), all = points(beach);
+    // It lies on the land, a finger over it, and faces the sky.
+    for (const { p, n } of all.filter((_, i) => i % 7 === 0)) {
+      const under = land.height(p.x, p.z);
+      if (under === null) continue;
+      assert.ok(p.y - under > -.02 && p.y - under < .15, `the sand lies on the land: ${(p.y - under).toFixed(3)} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
+      assert.ok(n.y > .3, 'and faces up');
+    }
+    // It reaches down to the water and up the shore, all the way round.
+    const lows = all.filter(({ p }) => p.y < .35), highs = all.filter(({ p }) => p.y > .45);
+    assert.ok(lows.length > 100 && highs.length > 100, `from the water's edge (${lows.length}) up the shore (${highs.length})`);
+    const turns = new Set(lows.map(({ p }) => Math.round((Math.atan2(p.z, p.x) + Math.PI) / (Math.PI / 6))));
+    assert.ok(turns.size >= 11, `round the whole island: ${turns.size} of 12 sectors`);
+    // The shore it covers is gentle: the land falls to the water over strides, not in a step.
+    const at = r => land.height(r, 0);
+    assert.ok(Math.abs(at(49.6) - .2) < .2 && at(46) < top + .3 && at(44) - at(49.6) > Math.min(top - .2, .4) * .5, `a slope down to the water: ${[at(44), at(46), at(49.6)].map(h => h.toFixed(2))}`);
+    // Its upper edge fades out.
+    const alpha = beach.geometry.attributes.color;
+    assert.equal(alpha.itemSize, 4);
+    let faded = 0, solid = 0;
+    for (let i = 0; i < alpha.count; i++) { if (alpha.getW(i) < .05) faded++; if (alpha.getW(i) > .95) solid++; }
+    assert.ok(faded > 50 && solid > 200, `sand that is solid at the water (${solid}) and fades above (${faded})`);
+  }
+});
+
+test('a pond\'s bank, a cliff, rock and ground that is sand already are no beach; and no sand given, none is laid', () => {
+  const beachOf = setup => { shapeTerrain(setup.root, setup.options); return setup.island.children.find(child => child.userData.beach) ?? null; };
+  assert.equal(beachOf({ ...islandIn({ open: false }), options: { sand: sand() } }), null, 'a lawn round a pond keeps its grass bank');
+  assert.equal(beachOf({ ...islandIn({ top: CLIFF_FROM + 1.5 }), options: { sand: sand() } }), null, 'land standing high over the sea is a cliff');
+  assert.equal(beachOf({ ...islandIn({ kind: 'rock' }), options: { sand: sand() } }), null, 'rock meets the sea as rock');
+  assert.equal(beachOf({ ...islandIn({ kind: 'sand' }), options: { sand: sand() } }), null, 'sand is its own beach');
+  assert.equal(beachOf({ ...islandIn(), options: {} }), null, 'with no sand to lay, the land is shaped as before');
+});
