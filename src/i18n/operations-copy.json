@@ -6677,7 +6677,12 @@
     "Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed.": "cmms_4091d5de3",
     "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail.": "cmms_4091d5de3",
     "Cliquez pour régler le fuseau horaire de l’équipe et, en minutes, à quelle fréquence le coordinateur et les membres reprennent leur travail.": "cmms_3b38507f6",
-    "Click to set the team’s time zone and, in minutes, how often the coordinator and the members resume their work.": "cmms_3b38507f6"
+    "Click to set the team’s time zone and, in minutes, how often the coordinator and the members resume their work.": "cmms_3b38507f6",
+    "Cette ligne n’a pas pu être lue.": "cmms_0821a1acc",
+    "date inconnue": "cmms_962324b82",
+    "Délai contractuel : {date}": "cmms_634d50981",
+    "À relire : ce texte n’a pas été vérifié contre le dossier.": "cmms_2d9eaaab0",
+    "Une ligne du point du jour n’a pas pu être lue.": "cmms_bd892b780"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10705,7 +10710,12 @@
     "cmms_cd612e87a": "{currency}, from the team’s ledger",
     "cmms_d8b21a674": "Prepared",
     "cmms_4091d5de3": "Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed.",
-    "cmms_3b38507f6": "Click to set the team’s time zone and, in minutes, how often the coordinator and the members resume their work."
+    "cmms_3b38507f6": "Click to set the team’s time zone and, in minutes, how often the coordinator and the members resume their work.",
+    "cmms_0821a1acc": "This line could not be read.",
+    "cmms_962324b82": "date unknown",
+    "cmms_634d50981": "Contractual deadline: {date}",
+    "cmms_2d9eaaab0": "Needs a read: this text was not checked against the records.",
+    "cmms_bd892b780": "One line of the daily brief could not be read."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14733,6 +14743,11 @@
     "cmms_cd612e87a": "{currency}, la devise du grand livre de l’équipe",
     "cmms_d8b21a674": "Préparé",
     "cmms_4091d5de3": "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail.",
-    "cmms_3b38507f6": "Cliquez pour régler le fuseau horaire de l’équipe et, en minutes, à quelle fréquence le coordinateur et les membres reprennent leur travail."
+    "cmms_3b38507f6": "Cliquez pour régler le fuseau horaire de l’équipe et, en minutes, à quelle fréquence le coordinateur et les membres reprennent leur travail.",
+    "cmms_0821a1acc": "Cette ligne n’a pas pu être lue.",
+    "cmms_962324b82": "date inconnue",
+    "cmms_634d50981": "Délai contractuel : {date}",
+    "cmms_2d9eaaab0": "À relire : ce texte n’a pas été vérifié contre le dossier.",
+    "cmms_bd892b780": "Une ligne du point du jour n’a pas pu être lue."
   }
 }

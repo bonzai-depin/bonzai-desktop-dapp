@@ -5,7 +5,7 @@ import { vTip } from "../../services/company/guide/tooltip.js";
 import { vCount } from "../../services/company/countUp.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
-import { readableBrief } from "../../shared/briefShape.js";
+import { readableBrief, unreadLine } from "../../shared/briefShape.js";
 import { clockAt, instantAt, slotWords, slotZone, zoneNote } from "../../shared/proposalDay.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import { estimateText } from "../../shared/fieldReport.js";
@@ -18,6 +18,7 @@ import { orderIn } from "../../shared/teamOrders.js";
 import { checkReading } from "../../shared/sentenceReading.js";
 import { useSentenceReader, isNoModel } from "../../services/company/sentenceReader.js";
 import CompanyReaderState from "./CompanyReaderState.vue";
+import BriefLineGuard from "./BriefLineGuard.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { proposalRewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
@@ -108,14 +109,23 @@ const SECTIONS = [
   ["arrived", "Arrivé", "inbox"],
   ["done", "Fait par l’équipe", "task_alt"],
 ];
-const sections = computed(() => SECTIONS.map(([id, title, icon]) => ({ id, title, icon, lines: brief.value?.sections[id] || [] })).filter((s) => s.lines.length));
+// A line this screen has no sentence for cannot be shown either (review 37): it says so where it stood, and its code
+// is never put on screen in place of words.
+const wordable = (l) => { try { return Boolean(worded(l)); } catch { return false; } };
+const sections = computed(() => SECTIONS.map(([id, title, icon]) => ({ id, title, icon, lines: (brief.value?.sections[id] || []).map((l, at) => (l.unreadable || wordable(l) ? l : unreadLine(at))) })).filter((s) => s.lines.length));
 // One part of the brief can be looked at alone; the same click brings the others back.
 const only = ref("");
 const shown = computed(() => (only.value && sections.value.some((s) => s.id === only.value) ? sections.value.filter((s) => s.id === only.value) : sections.value));
-const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (["autonomy_offered", "action_autonomy_offered", "week_proposed"].includes(l.code) ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
+const total = (id) => (sections.value.find((s) => s.id === id)?.lines || []).reduce((n, l) => n + (["autonomy_offered", "action_autonomy_offered", "week_proposed"].includes(l.code) ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
 const nature = (l) => (l.params.nature === "preventive" ? ui("préventif") : l.params.nature ? ui("correctif") : "");
 const kind = (l) => [intakeLabel(l.params.type, i18n.state.locale), nature(l)].filter(Boolean).join(" · ");
+// A line the screen cannot word says so, wherever its sentence is read: on its own line, and in the written brief.
+const UNREAD = "Cette ligne n’a pas pu être lue.";
 function sentence(l) {
+  if (l.unreadable) return ui(UNREAD);
+  try { return worded(l) || ui(UNREAD); } catch { return ui(UNREAD); }
+}
+function worded(l) {
   const p = { count: l.count, kind: kind(l) };
   return (
     {
@@ -165,7 +175,7 @@ function sentence(l) {
       actions_carried_out: ui("{count} action(s) menée(s) sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
       actions_declined: ui("{count} proposition(s) refusée(s), avec votre raison", { count: l.count }),
       action_autonomy_offered: ui("{count} approbations sans modification · peut se faire sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
-    }[l.code] || `${l.count} · ${l.code}`
+    }[l.code]
   );
 }
 // Where the rest of a line's records live, for the lines the owner settles outside the brief.
@@ -177,9 +187,10 @@ const DESTINATION = {
   policy_breach: ["interventions", "open"], report_closes_dossier: ["interventions", "open"], duplicates_suspected: ["interventions", "open"],
   contract_lapsing: ["clients"], client_without_contact: ["clients"], site_without_client: ["clients"], autonomy_offered: ["settings"], actions_carried_out: ["settings"],
 };
-const lineKey = (section, l) => `${section}:${l.code}:${l.group?.key || l.policy?.id || l.autonomy?.kind || l.params?.kind || ""}`;
+const lineKey = (section, l) => `${section}:${l.code}:${l.unreadable ? l.at : l.group?.key || l.policy?.id || l.autonomy?.kind || l.params?.kind || ""}`;
 // A day or a time of a work order is worded on its contract's clock (`zone`, sent with the line), not the device's.
-const day = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { day: "numeric", month: "long" });
+// A record that holds no date says so (review 37): wording nothing threw, and froze the line it was on.
+const day = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { day: "numeric", month: "long" }) ?? ui("date inconnue");
 const windowLabel = computed(() => (brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: day(brief.value.since) }) : ui("Sur les dernières 24 heures")));
 // The name the owner signs decisions with, typed once for this visit.
 const owner = ref(""), pending = ref(""), requestSite = ref({});
@@ -188,7 +199,11 @@ const owner = ref(""), pending = ref(""), requestSite = ref({});
 const armed = ref("");
 const arm = (key) => { armed.value = armed.value === key ? "" : key; };
 // The coming week: accepted as proposed or with the owner's changes, checked again by the fixed rules in the main process.
-const weekDay = (dayKey) => { const [y, m, d] = dayKey.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }); };
+const weekDay = (dayKey) => {
+  const [y, m, d] = /^\d{4}-\d{2}-\d{2}$/.test(dayKey) ? dayKey.split("-").map(Number) : [];
+  const date = new Date(y, m - 1, d);
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) : ui("date inconnue");
+};
 const weekProblems = ref([]);
 async function acceptWeek(picks) {
   if (busy.value) return;
@@ -295,7 +310,8 @@ const enableAutonomy = (l) => run(() => window.electronAPI.db.companyIntake.setA
 const historyNote = (r) =>
   ({
     repeat: () => (r.onSite ? ui("{count} pannes sur ce site en {days} jours, sans équipement désigné", r) : ui("{count} pannes en {days} jours", r)),
-    drift: () => [ui("Délai contractuel : {date} · {hours} h restantes", { date: when(r.deadline, r.timeZone), hours: r.hoursLeft }), r.planned ? ui("visite prévue après, le {date}", { date: when(r.planned, r.timeZone) }) : ui("aucune visite prévue"), !r.slot && ui("aucun jour ouvré avant l’échéance")].filter(Boolean).join(" · "),
+    // A deadline the record does not hold has no hours left to count: it is said unknown, alone.
+    drift: () => [Number.isFinite(r.deadline) && Number.isFinite(r.hoursLeft) ? ui("Délai contractuel : {date} · {hours} h restantes", { date: when(r.deadline, r.timeZone), hours: r.hoursLeft }) : ui("Délai contractuel : {date}", { date: when(r.deadline, r.timeZone) }), r.planned ? ui("visite prévue après, le {date}", { date: when(r.planned, r.timeZone) }) : ui("aucune visite prévue"), !r.slot && ui("aucun jour ouvré avant l’échéance")].filter(Boolean).join(" · "),
     late_ack: () => ui("{late} prise(s) en compte tardive(s) sur {total} demande(s) en {days} jours · votre consigne : {hours} h", r),
   })[r.type]?.() || "";
 // The analysis of a repeating failure is handed to the team like any instruction: read back first, in the owner's hands.
@@ -318,13 +334,16 @@ const decideRequest = (r, decision, reason) => mark(`request:${r.id}`) || run(()
 // What standing instructions prepared: the evidence is shown, the text or the slot can be changed, one decision settles it.
 const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives"), announce: ui("Annonces de visite"), followup_offer: ui("Propositions de suite au client") })[kind] || kind;
 // Named with its zone when the owner's device reads another (review 34): the hour said is the one kept on site.
-const when = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const when = (ms, zone) => slotWords(ms, i18n.state.locale, zone, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) ?? ui("date inconnue");
 // The slot field shows the contract's clock, and what is typed in it is read on that clock.
 const localInput = (r) => clockAt(r.scheduledAt, slotZone(r.timeZone));
 const typedSlot = (r) => instantAt(slots.value[r.id], slotZone(r.timeZone));
 const slotLabel = (r) => (zoneNote(r.timeZone) ? `${ui("Créneau proposé")} (${zoneNote(r.timeZone)})` : ui("Créneau proposé"));
 const drafts = ref({}), slots = ref({}), readOk = ref({});
 const typed = (r) => drafts.value[r.id] != null && drafts.value[r.id].trim() !== r.draft;
+// What a prepared text cites that its record does not hold. A text that comes with no such list was not checked at all,
+// and says so (review 37): reading a list that is not there threw, and froze the line.
+const cited = (r) => (Array.isArray(r.issues) ? r.issues.map((i) => i?.value).filter(Boolean).join(", ") : "");
 function actionEvidence(r) {
   if (r.kind === "followup_offer") return ui("Proposition de suite au constat de ce dossier. Elle ne part jamais seule.");
   if (r.kind === "announce") return ui("Visite prévue le {date}. À annoncer avant le {deadline}.", { date: when(r.slot, r.timeZone), deadline: day(r.deadline, r.timeZone) });
@@ -384,7 +403,12 @@ const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "set
 // The opening sentences. The fixed wording is shown at once; a local model may then compose them
 // from the same lines, and its text replaces the fixed wording only if every number is a line's
 // count. The lines stay on this device unless the team's switch for the selected providers is on.
-const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
+// A line that could not be read stays in the written brief, as one sentence that counts nothing: left out, a decision
+// nobody can read would let the brief open on "nothing waits for your decision".
+const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => {
+  const text = sentence(l);
+  return text === ui(UNREAD) ? { section: s.id, count: l.count, text: ui("Une ligne du point du jour n’a pas pu être lue."), bare: true } : { section: s.id, count: l.count, text };
+})));
 const parts = (l) => countParts(sentence({ ...l, count: markedCount(l.count) }), l.count); // the count is emphasised where the translation put it
 const { written, composing, keepPlain } = useWrittenBrief(summaryLines, { prompt: summaryPrompt, team: () => props.companyId });
 // Questions: the wording selects a query over a fixed schema, by word patterns first. When those
@@ -664,7 +688,9 @@ async function decide(l, decision, reason) {
     </nav>
     <section v-for="s in shown" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
       <h4><span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>{{ ui(s.title) }}</h4>
-      <article v-for="(l, i) in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }" :style="{ '--i': i }">
+      <article v-for="(l, i) in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) && !l.unreadable }" :style="{ '--i': i }">
+        <!-- Review 37: a line that cannot be drawn says so in its place, and the rest of the brief shows. -->
+        <BriefLineGuard :line="l" :unread="l.unreadable === true" :said="ui(UNREAD)">
         <button v-tip="opened === lineKey(s.id, l) ? ui('Replier cette ligne') : ui('Voir ce que compte cette ligne')" class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
           <template v-if="parts(l).lead"><b class="bz-metric">{{ l.count }}</b><span>{{ parts(l).after }}</span></template>
           <span v-else class="brief-line__text">{{ parts(l).before }}<b v-if="parts(l).found" class="bz-metric">{{ l.count }}</b>{{ parts(l).after }}</span>
@@ -797,7 +823,7 @@ async function decide(l, decision, reason) {
                     <p v-else-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
                     <p v-else-if="r.grounded" class="brief-sub brief-ready"><span class="material-symbols-outlined" aria-hidden="true">verified</span>{{ ui("Chaque date, référence et nom de ce texte figure dans le dossier.") }}</p>
                     <template v-else>
-                      <p class="brief-warn" role="note"><span class="material-symbols-outlined" aria-hidden="true">report</span>{{ ui("À relire : ce texte cite ce que le dossier ne contient pas : {items}.", { items: r.issues.map((i) => i.value).filter(Boolean).join(", ") }) }}</p>
+                      <p class="brief-warn" role="note"><span class="material-symbols-outlined" aria-hidden="true">report</span>{{ cited(r) ? ui("À relire : ce texte cite ce que le dossier ne contient pas : {items}.", { items: cited(r) }) : ui("À relire : ce texte n’a pas été vérifié contre le dossier.") }}</p>
                       <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai relu ce message.") }}</span></label>
                     </template>
                     <div class="brief-actions">
@@ -896,6 +922,7 @@ async function decide(l, decision, reason) {
             <button class="bz-btn" @click="emit('go', ...DESTINATION[l.code])">{{ ui("Ouvrir la liste complète") }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
           </div>
         </div>
+        </BriefLineGuard>
       </article>
     </section>
   </section>

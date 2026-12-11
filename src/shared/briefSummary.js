@@ -15,8 +15,11 @@ export const SUMMARY_ORDER = Object.freeze(["decide", "watch", "unplaced", "arri
 export const OPENING_OF = Object.freeze({ decide: "decide", watch: "watch", unplaced: "watch", arrived: "arrived", done: "done" });
 export const SUMMARY_LIMIT = 3;
 
-/** A line as it reads: its sentence, which places the count where its language puts it; a text given without its count gets it in front, once. */
-const said = (l) => (new RegExp(`(?<!\\d)${Number(l.count)}(?!\\d)`).test(String(l.text).normalize("NFKC")) ? String(l.text) : `${l.count} ${l.text}`);
+/**
+ * A line as it reads: its sentence, which places the count where its language puts it; a text given without its count
+ * gets it in front, once. A `bare` line counts nothing it can say (one that could not be read): it stands as its text.
+ */
+const said = (l) => (l.bare || new RegExp(`(?<!\\d)${Number(l.count)}(?!\\d)`).test(String(l.text).normalize("NFKC")) ? String(l.text) : `${l.count} ${l.text}`);
 const rank = (l) => { const i = SUMMARY_ORDER.indexOf(l.section); return i < 0 ? SUMMARY_ORDER.length : i; };
 /** The most pressing section that holds a line: the summary starts there. */
 const first = (lines) => Math.min(...lines.map(rank));

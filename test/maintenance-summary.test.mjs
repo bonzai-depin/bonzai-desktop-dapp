@@ -83,3 +83,16 @@ test("a summary is composed once per state of the brief", () => {
   assert.notEqual(summaryKey(lines, "fr"), summaryKey(lines, "en"));
   assert.notEqual(summaryKey(lines, "fr"), summaryKey([{ ...lines[0], count: 3 }, ...lines.slice(1)], "fr"));
 });
+
+test("a line that could not be read is said as it is, with no count in front, and still counts as a decision that waits", () => {
+  // Review 37: a line the screen cannot word is kept in the brief. Its sentence counts nothing, so the count its
+  // line carried is not put in front of it ("3 Une ligne…"); and it is not left out, or a decision nobody can read
+  // would let the brief open on "nothing waits for your decision".
+  const unread = { section: "decide", count: 3, text: "Une ligne du point du jour n’a pas pu être lue.", bare: true };
+  const calm = lines.filter((l) => l.section !== "decide");
+  assert.equal(plainSummary([unread, ...calm], openings), "Votre décision est attendue. Une ligne du point du jour n’a pas pu être lue. 3 réclamations ouvertes depuis plus de 7 jours. 1 offre sans réponse depuis plus de 14 jours.");
+  assert.match(summaryPrompt([unread, ...calm]), /^1\. \[decide\] Une ligne du point du jour n’a pas pu être lue\.$/m);
+  // The same sentence without the mark is a line like any other: its count goes in front, as before.
+  assert.ok(plainSummary([{ ...unread, bare: false }], openings).includes("3 Une ligne"));
+});
+

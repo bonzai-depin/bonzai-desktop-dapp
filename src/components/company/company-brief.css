@@ -45,6 +45,9 @@
 .brief-line__head > span:nth-child(2) { overflow-wrap: anywhere; }
 /* A language that does not open the sentence with the count keeps it in place, emphasised. */
 .brief-line__head--inline { grid-template-columns: 1fr auto; }
+/* A line that could not be read (review 37): said in the line's place, in the tone of a warning, never a button. */
+.brief-line__unread { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--bz-space-3); align-items: center; margin: 0; padding: var(--bz-space-3) var(--bz-space-4); color: var(--bz-warning); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.brief-line__unread > .material-symbols-outlined { font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); }
 .brief-line__text { overflow-wrap: anywhere; }
 .brief-line__text b { margin: 0 var(--bz-space-1, var(--bz-space-1)); }
 .brief-line__head:focus-visible, .brief-ref:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r); }

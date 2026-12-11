@@ -109,8 +109,13 @@ export function instantAt(clock, timeZone = "UTC") {
 export const slotZone = (timeZone) => validZone(timeZone) || deviceZone() || "UTC";
 /** A zone as it is said beside a time, or "" when the device reads the same zone and the time needs no name. */
 export const zoneNote = (timeZone) => { const zone = slotZone(timeZone); return zone === deviceZone() ? "" : zone.replace(/_/g, " "); };
-/** An instant in words on its zone's clock, named with the zone when the device reads another. */
+/**
+ * An instant in words on its zone's clock, named with the zone when the device reads another. null for what is no
+ * instant (nothing, text, a number no calendar holds): the screen says the date is unknown, where wording it threw
+ * "Invalid time value" and froze the line it was on, or read nothing as 1 January 1970 (review 37).
+ */
 export function slotWords(ms, locale, timeZone, options = { dateStyle: "medium", timeStyle: "short" }) {
+  if (!Number.isFinite(ms) || Math.abs(ms) > MAX_MS) return null;
   const words = new Intl.DateTimeFormat(locale, { ...options, timeZone: slotZone(timeZone) }).format(new Date(ms)), note = zoneNote(timeZone);
   return note && (options.timeStyle || options.hour) ? `${words} (${note})` : words;
 }

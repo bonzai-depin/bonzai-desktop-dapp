@@ -2711,7 +2711,12 @@
     "cmms_cd612e87a": "{currency}, la moneda del libro mayor del equipo",
     "cmms_d8b21a674": "Preparado",
     "cmms_4091d5de3": "Publica cada próximo informe mensual de {client} en su página sin consultarle antes. No se envía nada por correo.",
-    "cmms_3b38507f6": "Haga clic para ajustar la zona horaria del equipo y, en minutos, con qué frecuencia el coordinador y los miembros retoman su trabajo."
+    "cmms_3b38507f6": "Haga clic para ajustar la zona horaria del equipo y, en minutos, con qué frecuencia el coordinador y los miembros retoman su trabajo.",
+    "cmms_0821a1acc": "No se pudo leer esta línea.",
+    "cmms_962324b82": "fecha desconocida",
+    "cmms_634d50981": "Plazo contractual: {date}",
+    "cmms_2d9eaaab0": "Para releer: este texto no se ha comprobado con el expediente.",
+    "cmms_bd892b780": "No se pudo leer una línea del resumen del día."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5425,7 +5430,12 @@
     "cmms_cd612e87a": "{currency}（チームの元帳の通貨）",
     "cmms_d8b21a674": "準備済み",
     "cmms_4091d5de3": "{client} の今後の月次レポートを、事前に確認せずにそのページへ公開します。メールは送信されません。",
-    "cmms_3b38507f6": "クリックして、チームのタイムゾーンと、コーディネーターとメンバーが作業を再開する間隔（分）を設定します。"
+    "cmms_3b38507f6": "クリックして、チームのタイムゾーンと、コーディネーターとメンバーが作業を再開する間隔（分）を設定します。",
+    "cmms_0821a1acc": "この行を読み込めませんでした。",
+    "cmms_962324b82": "日付不明",
+    "cmms_634d50981": "契約期限：{date}",
+    "cmms_2d9eaaab0": "要確認：この文面は記録と照合されていません。",
+    "cmms_bd892b780": "本日のまとめの1行を読み込めませんでした。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8139,7 +8149,12 @@
     "cmms_cd612e87a": "{currency}, 팀 원장의 통화",
     "cmms_d8b21a674": "준비됨",
     "cmms_4091d5de3": "{client}의 다음 월간 보고서를 먼저 묻지 않고 해당 페이지에 게시합니다. 이메일은 보내지 않습니다.",
-    "cmms_3b38507f6": "클릭하여 팀의 시간대와, 코디네이터와 구성원이 작업을 다시 시작하는 주기(분)를 설정합니다."
+    "cmms_3b38507f6": "클릭하여 팀의 시간대와, 코디네이터와 구성원이 작업을 다시 시작하는 주기(분)를 설정합니다.",
+    "cmms_0821a1acc": "이 줄을 읽지 못했습니다.",
+    "cmms_962324b82": "날짜 알 수 없음",
+    "cmms_634d50981": "계약 기한: {date}",
+    "cmms_2d9eaaab0": "검토 필요: 이 문구는 기록과 대조되지 않았습니다.",
+    "cmms_bd892b780": "일일 브리핑의 한 줄을 읽지 못했습니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10853,7 +10868,12 @@
     "cmms_cd612e87a": "{currency}, валюта книги учёта команды",
     "cmms_d8b21a674": "Подготовлено",
     "cmms_4091d5de3": "Публикует каждый следующий ежемесячный отчёт {client} на его странице, не спрашивая вас. Ничего не отправляется по почте.",
-    "cmms_3b38507f6": "Нажмите, чтобы задать часовой пояс команды и то, как часто (в минутах) координатор и участники возвращаются к работе."
+    "cmms_3b38507f6": "Нажмите, чтобы задать часовой пояс команды и то, как часто (в минутах) координатор и участники возвращаются к работе.",
+    "cmms_0821a1acc": "Не удалось прочитать эту строку.",
+    "cmms_962324b82": "дата неизвестна",
+    "cmms_634d50981": "Договорный срок: {date}",
+    "cmms_2d9eaaab0": "Нужно перечитать: этот текст не сверен с делом.",
+    "cmms_bd892b780": "Не удалось прочитать одну строку сводки дня."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13567,6 +13587,11 @@
     "cmms_cd612e87a": "{currency}，团队账簿的币种",
     "cmms_d8b21a674": "已准备",
     "cmms_4091d5de3": "此后 {client} 的每份月度报告都将直接发布到其页面，不再先询问您。不会发送任何电子邮件。",
-    "cmms_3b38507f6": "点击可设置团队的时区，以及协调员和成员每隔多少分钟重新开始工作。"
+    "cmms_3b38507f6": "点击可设置团队的时区，以及协调员和成员每隔多少分钟重新开始工作。",
+    "cmms_0821a1acc": "无法读取此行。",
+    "cmms_962324b82": "日期未知",
+    "cmms_634d50981": "合同期限：{date}",
+    "cmms_2d9eaaab0": "需要复核：这段文字尚未与案卷核对。",
+    "cmms_bd892b780": "每日简报中有一行无法读取。"
   }
 }
