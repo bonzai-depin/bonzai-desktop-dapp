@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('model cards and tokenization steps remain readable across themes, widths and failure states',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try{
   const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(`${url}/src/assets/tokens.css`);
@@ -31,7 +32,7 @@ test('model cards and tokenization steps remain readable across themes, widths a
  }finally{await browser.close()}
 });
 test('tokenization modal previews the complete process before wallet connection',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try{
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(`${url}/src/assets/tokens.css`);
@@ -111,7 +112,7 @@ test('tokenization modal previews the complete process before wallet connection'
 });
 
 test('audio cover plays inline and stop resets playback',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try {
   const page=await browser.newPage(); await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<div id="test"></div>');

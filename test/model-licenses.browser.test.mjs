@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // Review 36: in the licenses view the search, the four filters, each row's View and Close, and Clear filters said
 // nothing of what they do, and the sections sat 16 to 24 px apart, closer than the filters' own parts read. Every
@@ -36,7 +37,7 @@ const untipped = (view) => view.evaluate(() => [...document.querySelectorAll('.b
   .map((element) => (element.getAttribute('aria-label') || element.textContent || element.tagName).trim().slice(0, 40)));
 
 test('every control of the licenses view says what it does, Clear filters and a row\'s terms included', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await open(browser), errors = [];
     view.on('pageerror', (e) => errors.push(e.message));
@@ -64,7 +65,7 @@ test('every control of the licenses view says what it does, Clear filters and a 
 });
 
 test('the header, the filters and the list sit further apart than the filters\' parts', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await open(browser);
     const measure = () => view.evaluate(() => {

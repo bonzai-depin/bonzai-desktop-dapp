@@ -1,4 +1,5 @@
 import "./helpers/local-host.mjs";
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -11,11 +12,11 @@ test(
   "onchain recovery is explicit, wallet-scoped and readable at desktop and mobile widths",
   { skip: !url, timeout: 60000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
       args: ["--disable-gpu"],
-    });
+    }));
     try {
       const page = await browser.newPage(),
         errors = [];
@@ -129,7 +130,7 @@ test(
 // A receipt's status is said in the owner's language, never as the journal's own word ("pending", "reverted"): what it
 // means for the payment, from waiting to failed on the network or replaced and cancelled in the wallet.
 test("each transaction receipt says its status in the owner's language", { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage(), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -177,7 +178,7 @@ test("each transaction receipt says its status in the owner's language", { skip:
 // language too. In the settlement panel, the one filled button is the step the owner can take: accepting the other
 // party's split, when there is one.
 test("the view reads in the owner's language, and a failed step says its own sentence with the network's words in its tooltip", { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     const page = await browser.newPage(), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));

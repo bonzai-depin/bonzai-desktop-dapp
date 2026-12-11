@@ -3,6 +3,7 @@ import test from 'node:test';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // Every view that asks for a download says what it takes before it starts, and a download the server refuses for
 // lack of space (507) leaves the card saying so, with Download off, instead of a raw "Prefetch failed (507)".
@@ -89,7 +90,7 @@ async function mount(browser, name, width, theme, skill = null, props = {}) {
 }
 
 test('Image and Audio show the plan total and keep a download that cannot fit from starting', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   const shots = process.env.BONZAI_UI_SCREENSHOTS;
   if (shots) mkdirSync(shots, { recursive: true });
   try {
@@ -116,7 +117,7 @@ test('Image and Audio show the plan total and keep a download that cannot fit fr
 });
 
 test('3D and Chat add the published size of each language model they need', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const name of ['Generative3D', 'GenerativeText']) {
       const page = await mount(browser, name, 1440, 'default');
@@ -139,7 +140,7 @@ test('3D and Chat add the published size of each language model they need', { sk
 });
 
 test('the workflow runner and roleplay media cards show the plan total and a download that cannot fit', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const [name, skill] of [['skills/SkillRunner', { from: '/src/skills/mediaProduction.js', name: 'podcastStudio' }], ['skills/RoleplayChat', { from: '/src/skills/flagship.js', name: 'roleplayCompanion' }]]) {
       const page = await mount(browser, name, 1440, 'light', skill);
@@ -190,7 +191,7 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
 // One Download fetches every part in turn. The card counts the whole download in one figure that never starts again at
 // 0% when the next part begins, and names the part it fetches now. Its panels are a section apart.
 test('the workflow runner counts its whole download in one figure and names the part it fetches', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await mount(browser, 'skills/SkillRunner', 1440, 'default', { from: '/src/skills/mediaProduction.js', name: 'podcastStudio' });
     let media = 0;
@@ -237,7 +238,7 @@ test('the workflow runner counts its whole download in one figure and names the 
 
 // A total that is a lower bound says so, and the space sentence below it reads the same figure the same way.
 test('a card whose total is a lower bound says the space it needs is a lower bound too', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await mount(browser, 'DownloadRequirement', 1440, 'default', null, { items: [{ name: 'Qwen/Qwen-Image-2.1-Turbo', category: 'image', bytes: 30e9 }, { name: 'org/extra', category: 'image' }], needBytes: 30e9, needKnown: false, freeBytes: 12e9 });
     const card = page.locator('.bz-download-requirement');
@@ -248,7 +249,7 @@ test('a card whose total is a lower bound says the space it needs is a lower bou
 });
 
 test('a field photo read on this device shows what the vision model takes, and a download that cannot fit', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await mount(browser, 'company/CompanyFieldCapture', 1440, 'default', null, { companyId: 'c1', sites: [{ id: 's1', name: 'Plant' }] });
     await page.locator('.capture-actions button').first().click();

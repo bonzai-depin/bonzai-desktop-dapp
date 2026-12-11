@@ -2,9 +2,13 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {servedDepsVersion} from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/socket.io/'] };
 const url=process.env.BONZAI_UI_URL;
 test('theme gallery and workflow discovery work at desktop and narrow widths',{skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try {
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  await page.goto(url+'/src/assets/tokens.css');

@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 const styles = ['fonts/fonts', 'tokens', 'themes', 'buttons', 'fields', 'notices'].map(file => `<link rel="stylesheet" href="/src/assets/${file}.css">`).join('');
 
 test('each production wizard creates its dedicated specialist team without business connectors', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({channel:'chrome',headless:true});
+  const browser = await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
   try {
     const page = await browser.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -45,7 +46,7 @@ test('each production wizard creates its dedicated specialist team without busin
 });
 
 test('production forms preserve handoff inputs, order manga panels, and queue the exact workflow', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -108,7 +109,7 @@ test('production forms preserve handoff inputs, order manga panels, and queue th
 });
 
 test('failed production resumes via owner recovery while uncertain outcomes require review', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage();
     await page.goto(`${url}/src/assets/tokens.css`);
@@ -135,7 +136,7 @@ test('failed production resumes via owner recovery while uncertain outcomes requ
 });
 
 test('a stage stopped for a file missing on this device says where to get it, unless the task needs review first', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -186,7 +187,7 @@ test('a stage stopped for a file missing on this device says where to get it, un
 });
 
 test('actual chat and music history expose working production handoffs', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({channel:'chrome',headless:true});
+  const browser = await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
   try {
     const page = await browser.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -229,7 +230,7 @@ test('actual chat and music history expose working production handoffs', { skip:
 });
 
 test('chat answers have labeled actions and agent handoff saves the full answer to the selected team', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel:'chrome', headless:true });
+  const browser = await guardLocalServers(await chromium.launch({ channel:'chrome', headless:true }));
   try {
     const page = await browser.newPage();
     const errors=[]; page.on('pageerror',error=>errors.push(error.message));
@@ -280,7 +281,7 @@ test('chat answers have labeled actions and agent handoff saves the full answer 
 });
 
 test('welcome offers every workflow demo and sends the selected template straight to configuration', {skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try {
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/src/services/agentWorkflows.js*',route=>route.fulfill({contentType:'application/javascript',body:'import { flagshipSkills } from "/src/skills/flagship.js"; export async function getAvailableAgentWorkflows(){return flagshipSkills;}'}));

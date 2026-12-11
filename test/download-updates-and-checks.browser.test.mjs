@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // A file the owner holds with other bytes than its pin is damaged: its row says it is downloaded again. A file from
 // another revision works as it is: the update is offered on a row of its own, never counted in what a download needs,
@@ -47,7 +48,7 @@ async function open(browser, mount) {
 }
 
 test('a damaged file says so, and an update is offered without being needed', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await open(browser, async servedDeps => {
       const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
@@ -110,7 +111,7 @@ test('a damaged file says so, and an update is offered without being needed', { 
 });
 
 test('Check files ends in one line, with the download or the update in place', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await open(browser, async servedDeps => {
       // The local server, answered here: every pipeline is installed, its check runs once and then ends in what the
@@ -206,7 +207,7 @@ test('Check files ends in one line, with the download or the update in place', {
 });
 
 test('a row of several pipelines follows every download it starts, and names only the models whose update must wait', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await open(browser, async servedDeps => {
       // The local server, answered here: the check ends in another revision; an update of the OCR pipeline meets a
@@ -257,7 +258,7 @@ test('a row of several pipelines follows every download it starts, and names onl
 });
 
 test('an update of the painting model told to wait again says why in the neutral tone, keeps Update, and logs no error', { skip: !url, timeout: 180000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = [];
@@ -314,7 +315,7 @@ test('an update of the painting model told to wait again says why in the neutral
 // start the server refuses has its own, with the server's words only in its tip; a download that fails without words
 // is said in the app's own sentence. What did start is followed to its end whatever the others met.
 test('a row says what each pipeline met, follows every download that started, and words a failure that gave no reason', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await open(browser, async servedDeps => {
       window.requests = [];
@@ -386,7 +387,7 @@ test('a row says what each pipeline met, follows every download that started, an
 // in its tip, and only the third failure in a row calls it stopped. Each download keeps its own count, so one the
 // server stopped answering for does not end another's follow.
 test('a download whose status cannot be read is read again, says so in its tip, and stops only after three failures in a row', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const view = await open(browser, async servedDeps => {
       window.requests = [];

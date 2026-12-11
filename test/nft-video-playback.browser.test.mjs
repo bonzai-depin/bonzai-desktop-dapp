@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {buildVideoPlayer} from '../src/services/nftMediaPlayer.js';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('video advances and stops in the NFT preview and exported player, with cover cropping',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try {
   const page=await browser.newPage();await page.goto(`${url}/src/assets/tokens.css`);
   const clip=await page.evaluate(async()=>{

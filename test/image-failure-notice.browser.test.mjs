@@ -2,13 +2,14 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {servedDepsVersion} from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 
 // When an image is not made, the notice says what to do in the person's language: a missing file is a download,
 // anything else a retry. The service's own words, which can name paths and libraries, are never shown or put in a
 // tooltip; they wait in the inspector for whoever asks for them.
 test('a failed image is worded by its cause, and the service text reaches only the inspector',{skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const answers=[

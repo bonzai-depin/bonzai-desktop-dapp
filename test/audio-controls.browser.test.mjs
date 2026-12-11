@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // Audio is drawn by the app's own rules, the same with or without Bulma (which loads from a CDN, so not offline):
 // the reference voice is one picker row, the sound palette says which chips are pressed, and the lyrics writer's
@@ -44,7 +45,7 @@ async function mount(browser, theme, mode) {
 }
 
 test('the reference voice is one picker row whose input covers it', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const theme of ['default', 'light']) {
       const page = await mount(browser, theme, 'clone');
@@ -60,7 +61,7 @@ test('the reference voice is one picker row whose input covers it', { skip: !url
 });
 
 test('the sound palette says which chips are pressed, and the lyrics writer shows its published size', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await mount(browser, 'default', 'music');
     await page.getByRole('button', { name: 'Advanced', exact: true }).click();

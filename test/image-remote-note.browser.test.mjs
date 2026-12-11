@@ -2,12 +2,13 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {servedDepsVersion} from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 
 // Over OpenRouter, Image says what leaves this device. Editing sends the reference image as well as the prompt
 // (openrouterMedia.js puts it in input_references), so the note says so in Edit mode.
 test('the remote note names the reference image when editing',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.fulfill({json:{}}));

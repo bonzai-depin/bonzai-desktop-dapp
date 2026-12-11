@@ -2,11 +2,15 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {servedDepsVersion} from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/socket.io/'] };
 const url=process.env.BONZAI_UI_URL;
 // A fine-tune reads its base model from this device. A missing one is listed under Download Required in the
 // training view, holds the run, and is fetched only when the person presses Download there.
 test('a base model that is not on this device is listed under Download Required and fetched only from there',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  let ready=false;const posts=[];
@@ -42,7 +46,7 @@ test('a base model that is not on this device is listed under Download Required 
 // A base model takes minutes to hours to download: the person can stop it from the same card, and a stopped
 // download is not reported as a failure. The card offers Download again.
 test('a base model download can be stopped from its card, and stopping is not a failure',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  let cancelled=false;const posts=[];
@@ -78,7 +82,7 @@ test('a base model download can be stopped from its card, and stopping is not a 
 // A base model is gigabytes: its card says how many, from the repository's pinned listing, and one that does not fit
 // in the free space is not started. Before the listing was pinned it said nothing, and the space check counted nothing.
 test('the base model card says what its download takes, and holds one that does not fit',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  let free=1_000_000_000;const posts=[];

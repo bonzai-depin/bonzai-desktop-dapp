@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // A prompt made from the reference image can fail in the vision service. The view says so in the reader's language;
 // the service's own words stay in a tip the keyboard reaches, not in the sentence.
 const url = process.env.BONZAI_UI_URL;
 
 test('a failed prompt from the image is said in the catalog sentence, with the service words in its tip', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const locale of ['en', 'fr']) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

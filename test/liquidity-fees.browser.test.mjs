@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('fee controls keep currencies separate, require explicit actions, and fit narrow layouts',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try {
   const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/src/services/liquidityVault.service.js*',r=>r.fulfill({contentType:'application/javascript',body:`export async function getLiquidityVault(){if(window.failFees)throw new Error('RPC unavailable');return {address:'vault',positionId:1n,currencies:[{address:'0x0000000000000000000000000000000000000000',symbol:'ETH',amount:'0.003',rewardAmount:'0.001',claimable:3n,rewards:1n},{address:'0x0000000000000000000000000000000000000002',symbol:'LONG_MODEL_SYMBOL',amount:'30',rewardAmount:'0',claimable:30n,rewards:0n}]}};export async function transactLiquidityFees(args){window.feeActions.push(args);return '0xconfirmed';}`}));

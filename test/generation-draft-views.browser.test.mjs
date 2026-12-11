@@ -2,9 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/socket.io/'] };
 const url=process.env.BONZAI_UI_URL;
 test('every generation view exposes a working draft controller', {skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try{
   for(const name of ['GenerativeImage','GenerativeAudio','GenerativeVideo','GenerativeText','Generative3D','GenerativeTraining']){
    const page=await browser.newPage({viewport:{width:1280,height:900}});

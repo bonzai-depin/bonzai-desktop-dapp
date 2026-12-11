@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // Music needs two downloads: the lyrics writer (one model file) and the music pipeline's files. The owner saw two
 // cards with two filled Download buttons. One Download Required card lists both with their total; its Download
@@ -10,7 +11,7 @@ const url = process.env.BONZAI_UI_URL;
 const MUSIC_BYTES = 7_000_000_000;
 
 test('Music asks for all it needs on one card with one Download and one Cancel', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(15000);
@@ -92,7 +93,7 @@ test('Music asks for all it needs on one card with one Download and one Cancel',
 // The Music tour once lit the whole music workspace, taller than the window, so its ring cut through the track
 // buttons. Each Music step lights one part that fits whole beside its card in a 900-pixel window.
 test('each Music tour step is lit whole beside its card', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const width of [1440, 720]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });

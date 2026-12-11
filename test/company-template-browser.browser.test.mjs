@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 test('template browser has useful categories, scrolls independently and keeps setup actions reachable', {skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}), errors=[];
   page.setDefaultTimeout(10000); page.on('pageerror',e=>errors.push(e.message));

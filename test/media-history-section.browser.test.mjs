@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // The owner found the media views too cluttered: Audio and Video kept their history inside the composer's card,
 // as frames inside a frame. History is its own section in every media view, --bz-space-7 under the composer,
@@ -18,7 +19,7 @@ const VIEWS = [
 ];
 
 for (const view of VIEWS) test(`${view.name} keeps its history as its own section under the composer`, { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const width of [1440, 720]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });

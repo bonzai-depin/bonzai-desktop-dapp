@@ -2,9 +2,13 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {servedDepsVersion} from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/downloads/list', '/pipelines/plan', '/socket.io/'] };
 const url = process.env.BONZAI_UI_URL;
 test('music studio keeps real faders functional and fits desktop and narrow views', {skip:!url,timeout:60000}, async()=>{
-const browser=await chromium.launch({channel:'chrome',headless:true});
+const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
 try {
 const page=await browser.newPage({viewport:{width:1440,height:1100}});
 page.on('pageerror',e=>console.log('PAGE',e.message));

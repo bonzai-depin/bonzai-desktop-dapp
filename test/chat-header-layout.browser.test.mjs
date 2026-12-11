@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import {compileStyle} from '@vue/compiler-sfc';
 import {chromium} from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 const LOCAL='Qwen3.5 27B MTP', REMOTE='openai/gpt-remote-test';
 
 test('chat shell preserves gutters; training icons retain their accent', {skip:!url},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try {
  const page=await browser.newPage();
  await page.goto(url+'/src/assets/tokens.css');
@@ -31,7 +32,7 @@ test('chat shell preserves gutters; training icons retain their accent', {skip:!
 
 // A generation screen never names the model it runs: the sidebar does, once, for the whole app.
 test('the chat title stands alone and no model name appears in the header, the empty state or an answer', {skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try {
   for(const remote of [false,true]){
    const page=await browser.newPage({viewport:{width:1280,height:900}});

@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
@@ -59,7 +60,7 @@ const history = page => page.evaluate(() => window.vm.inferences.map(item => ite
 const idle = page => page.waitForFunction(() => !window.vm.isLoading && !document.querySelector('[data-task][data-status="running"]'), null, { timeout: 30000 });
 
 test('an image request that fails, is held back or is refreshed away stays in the history to be tried again', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const { page, service, ready, settle } = await open(browser);
 
@@ -120,7 +121,7 @@ test('an image request that fails, is held back or is refreshed away stays in th
 });
 
 test('a sound or a video that fails is kept in its own history the same way', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     for (const [view, kind, prompt] of [['GenerativeAudio', 'audio', 'A calm voice reading the shipping forecast'], ['GenerativeVideo', 'video', 'Waves breaking on a breakwater']]) {
       const { page, service } = await open(browser, view, kind);
@@ -141,7 +142,7 @@ test('a sound or a video that fails is kept in its own history the same way', { 
 });
 
 test('a question the window was refreshed in the middle of answering is still in the conversation history', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), saved = {}, problems = [];
     page.on('pageerror', error => problems.push(error.message));

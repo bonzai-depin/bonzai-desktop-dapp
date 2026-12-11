@@ -3,10 +3,11 @@ import test from 'node:test';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 test('download requirements stay consistent across themes, widths and operational states', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage();
     const screenshotDirectory = process.env.BONZAI_UI_SCREENSHOTS;

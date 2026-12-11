@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('wallet connection UI and send/receive modules load before a connection is requested',{skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try{
   const page=await browser.newPage();const failures=[];
   page.on('response',response=>{if(response.url().includes('/node_modules/.vite/')&&response.status()>=400)failures.push(response.url());});
@@ -23,7 +24,7 @@ test('wallet connection UI and send/receive modules load before a connection is 
 });
 
 test('wallet SDK layer receives clicks above tokenization and restores dialog focus', {skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try{
   const page=await browser.newPage();
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());

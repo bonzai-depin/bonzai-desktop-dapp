@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // A workflow's image field is one picker drawn by the app's own rules, the same with or without Bulma: the whole row
 // opens the chooser, the keyboard reaches it and shows focus on the row, and a chosen image is named and previewed.
@@ -9,7 +10,7 @@ const url = process.env.BONZAI_UI_URL;
 const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 test('a workflow image field is one picker that names and previews the chosen image', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const theme of ['default', 'light']) {
       const page = await browser.newPage({ viewport: { width: 720, height: 900 } });

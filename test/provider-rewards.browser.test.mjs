@@ -1,4 +1,5 @@
 import "./helpers/local-host.mjs";
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -7,10 +8,10 @@ test(
   "provider claims require chain eligibility, explicit review and confirmation recovery",
   { skip: !url, timeout: 60000 },
   async () => {
-    const browser = await chromium.launch({
+    const browser = await guardLocalServers(await chromium.launch({
       channel: "chrome",
       headless: true,
-    });
+    }));
     try {
       const page = await browser.newPage({
           viewport: { width: 390, height: 900 },

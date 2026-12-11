@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { waitForFonts } from './helpers/fonts-loaded.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -10,7 +11,7 @@ const url = process.env.BONZAI_UI_URL;
 // does, one button is filled (the highlighted row's Load, the one Enter starts), a failure is said in the owner's
 // words with what the system said in its tip, and the whole library reads in their language and number format.
 test('the model library explains each control, says failures in its own words and reads in French', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(10000);

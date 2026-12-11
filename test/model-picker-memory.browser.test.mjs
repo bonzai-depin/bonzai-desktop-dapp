@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 // The model picker says what each model takes in memory from the fit service's estimate, the figure it ranks by: never
 // less than the model's own download. A MoE says its whole size there, and its active part beside it.
 test('every model in the picker shows memory from the fit estimate, at least its download', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(10000);

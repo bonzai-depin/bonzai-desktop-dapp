@@ -3,12 +3,13 @@ import test from 'node:test';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // The card shows what a download takes before it starts, and when it cannot fit, it says so instead
 // of starting: LTX-2 alone is 68 GB, and a disk that fills half way leaves a broken model behind.
 const url = process.env.BONZAI_UI_URL;
 test('download requirements show the total and refuse a download that cannot fit', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage();
     const shots = process.env.BONZAI_UI_SCREENSHOTS;
@@ -103,7 +104,7 @@ test('download requirements show the total and refuse a download that cannot fit
 // An update alone is read as any card is: its heading and its space line quote one figure. 99.96 GB beside
 // 99.95 GB free once read "100 GB" above "Needs 99.96 GB".
 test('an update that cannot fit quotes one figure in its heading and its space line', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage();
     await page.goto(new URL('/src/assets/tokens.css', url).href);

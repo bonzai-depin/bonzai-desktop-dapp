@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -6,7 +7,7 @@ const url = process.env.BONZAI_UI_URL;
 // Card analysis never fetches a model itself: its files are listed under Download Required with the
 // rest of the workflow's, and the screen unlocks once they are on this device.
 test('card analysis offers no download of its own, asks for none, waits only for a missing file, and unlocks when the listed files are ready', {skip: !url, timeout: 60000}, async () => {
- const browser = await chromium.launch({channel:'chrome',headless:true});
+ const browser = await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try {
   const page = await browser.newPage();
   const asked = [];

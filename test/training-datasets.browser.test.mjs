@@ -2,9 +2,13 @@ import {chromium} from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {servedDepsVersion} from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: these calls of the view are refused, and any other
+// fails the test (test/helpers/local-servers.mjs).
+const STOPPED = { stopped: ['/socket.io/'] };
 const url=process.env.BONZAI_UI_URL;
 test('personal content becomes a persistent local dataset and enters training without starting a job',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}), STOPPED);
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const posts=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/training/'))posts.push(r.url())});

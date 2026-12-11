@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // Small things the owner saw in the pictures: groups that ran together, a divider stranded at the start of a
 // wrapped row, and hover fills that did not use the raised token.
@@ -44,7 +45,7 @@ async function mount(browser, width, file, state = {}) {
 const token = (page, name) => page.evaluate(name => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)), name);
 
 test('each Music palette label sits with its own chips, a group apart from the one before', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const width of [1440, 720]) {
       const page = await mount(browser, width, 'GenerativeAudio', { mode: 'music', musicAdvanced: true });
@@ -72,7 +73,7 @@ test('each Music palette label sits with its own chips, a group apart from the o
 });
 
 test('Image keeps Resolution on its own row, with no divider at its start', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const width of [1440, 720]) {
       const page = await mount(browser, width, 'GenerativeImage');
@@ -95,7 +96,7 @@ test('Image keeps Resolution on its own row, with no divider at its start', { sk
 });
 
 test('the Smart Agents menu lights a hovered and the current mode with the raised token', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await mount(browser, 1440, 'SmartAgent', { isAgentRailCollapsed: false });
     const items = page.locator('.agent-rail-item');
@@ -115,7 +116,7 @@ test('the Smart Agents menu lights a hovered and the current mode with the raise
 // kept a width reserved by hand for the pill and covered it whenever they needed more; they now share one row,
 // and the pill moves above the actions when there is no room beside them, in any language.
 test('an image card shows its origin pill and its actions without one covering the other', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     for (const width of [1440, 720]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });

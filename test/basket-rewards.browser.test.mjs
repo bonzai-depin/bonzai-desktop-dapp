@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { parse } from '@vue/compiler-sfc';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 test('currency basket keeps exact balances, isolated failures and usable layouts without financial actions', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 1000 } });
     page.setDefaultTimeout(10000);

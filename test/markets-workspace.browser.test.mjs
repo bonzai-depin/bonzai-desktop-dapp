@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { parse } from '@vue/compiler-sfc'
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL
 
 test('markets discover all issued asset types, isolate feed failures and route trades without wallet actions', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' })
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }))
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } })
     page.setDefaultTimeout(8000)

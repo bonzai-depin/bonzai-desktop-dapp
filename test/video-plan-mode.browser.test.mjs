@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // LTX-2 applies its 4.9 GB image-to-video adapter only to an image. Text-to-video never reads it, so it is
 // not asked for there: From Prompt lists and downloads only the model, From Image adds the adapter. A
@@ -17,7 +18,7 @@ const PLANS = {
 
 test('Video asks for the image adapter only when it starts from an image', { skip: !url, timeout: 90000 }, async () => {
   const version = await servedDepsVersion(url);
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(15000);

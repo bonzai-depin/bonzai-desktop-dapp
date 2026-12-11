@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -35,7 +36,7 @@ async function mount(page) {
 // AGENTS.md: no workspace license is required. The paid checkout was retired, so Smart Workflows opens on its
 // discovery screen with no price or payment control, and My workflows opens the records at once.
 test('a workspace opens without payment: discovery first, then the records, with nothing asking to pay', { skip: !url, timeout: 90000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }); const errors = await mount(page);
     assert.equal(await page.getByText('Workspace records').count(), 0);
@@ -73,7 +74,7 @@ test('a workspace opens without payment: discovery first, then the records, with
 });
 
 test('choosing a template is explicit and opens it without payment', { skip: !url, timeout: 45000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage(); const errors = await mount(page);
     await page.locator('.discovery-item').filter({ hasText: 'Meditation Forge' }).click();
