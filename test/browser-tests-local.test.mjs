@@ -74,6 +74,45 @@ test('every browser test loads a shared helper at its top, where the address is 
   assert.deepEqual(without, [], "import './helpers/local-host.mjs' with the file's first imports");
 });
 
+// The app's own servers. A test that mounts the whole app or the Roleplay view makes the calls the app makes, to the
+// media server (65000) and the local model server (3002), and the owner may be running BonzAI while tests run: a call
+// that went through would read or change their models, history and running work. Such a test loads
+// helpers/local-servers.mjs and guards its browser with it, so every call is answered by the test or refused by name.
+// "Mounts" is what the test does, not what it reads: opening the server's root loads the main entry; importing
+// /src/App.vue or /src/renderer.ts in the page does; importing the Roleplay view does. Reading App.vue's source or
+// its style sheet, or mounting the small video player, calls nothing.
+const mountsApp = (text) => /\.goto\(\s*(?:url|`\$\{url\}\/?(?:[#?][^`]*)?`|url\s*\+\s*["'`]\/?(?:[#?][^"'`]*)?["'`])\s*[,)]/.test(text)
+  || /import\(\s*["'`]\/src\/(?:App\.vue|renderer\.ts)["'`]\s*\)/.test(text);
+const mountsRoleplay = (text) => /import\(\s*["'`]\/src\/components\/skills\/RoleplayChat\.vue["'`]\s*\)/.test(text);
+const guardsServers = (text) => /^import [^;\n]*\bguardLocalServers\b[^;\n]*["']\.\/helpers\/local-servers\.mjs["']/m.test(text) && /\bguardLocalServers\(/.test(text.replace(/^import [^\n]*\n/gm, ''));
+
+test('a browser test that mounts the whole app or Roleplay answers or refuses every call to the app\'s own servers', () => {
+  // What counts as mounting, and what does not.
+  for (const mounting of ["await page.goto(url);", "await page.goto(url, { waitUntil: 'load' });", "await page.goto(`${url}/`);", "await page.goto(`${url}/#/company`);", "await page.goto(url + '/');",
+    "const { default: App } = await import('/src/App.vue');", 'await import("/src/renderer.ts");']) assert.equal(mountsApp(mounting), true, mounting);
+  for (const reading of ["await page.goto(`${url}/src/assets/tokens.css`);", "await page.goto(url + '/src/assets/tokens.css');", "await page.goto(new URL('/src/assets/tokens.css', url).href);",
+    "await import('/src/App.vue?vue&type=style&index=0&lang.css');", "readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8');", "await page.goto(`${url}/company-runtime.html`);", "await page.goto(dev.url);"])
+    assert.equal(mountsApp(reading), false, reading);
+  assert.equal(mountsRoleplay("const { default: Chat } = await import('/src/components/skills/RoleplayChat.vue');"), true);
+  for (const beside of ["await import('/src/components/skills/RoleplayVideoPlayer.vue');", "readFileSync(new URL('../src/components/skills/RoleplayChat.vue', import.meta.url), 'utf8');"]) assert.equal(mountsRoleplay(beside), false, beside);
+  // Loading the helper is not guarding: the browser, or its context, is handed to it.
+  const guarded = "import { guardLocalServers } from './helpers/local-servers.mjs';\nconst browser = await guardLocalServers(await chromium.launch());\n";
+  assert.equal(guardsServers(guarded), true);
+  assert.equal(guardsServers("import { guardLocalServers } from './helpers/local-servers.mjs';\nconst browser = await chromium.launch();\n"), false, 'imported and never called');
+  assert.equal(guardsServers("const browser = await guardLocalServers(await chromium.launch());\n"), false, 'called and never imported');
+  assert.equal(guardsServers("test('x', async () => { const { guardLocalServers } = await import('./helpers/local-servers.mjs'); await guardLocalServers(browser); });\n"), false, 'loaded inside a test, after its hooks could count');
+
+  const unguarded = [], covered = [];
+  for (const name of readdirSync(dir).filter((file) => file.endsWith('.browser.test.mjs'))) {
+    const text = readFileSync(join(dir, name), 'utf8');
+    if (!mountsApp(text) && !mountsRoleplay(text)) continue;
+    covered.push(name);
+    if (!guardsServers(text)) unguarded.push(name);
+  }
+  assert.ok(covered.length >= 20, `the rule reads the tests that mount the app (${covered.length})`);
+  assert.deepEqual(unguarded, [], "import { guardLocalServers } from './helpers/local-servers.mjs' and guard the browser with it");
+});
+
 // Review 45, harness item 2, and review 48. On a server that had just started, the first two to four browser tests of
 // every run timed out at their first page and passed when run again: the server had transformed nothing, and a large
 // view asks for more than a thousand modules. And on a server that had reloaded src/i18n/index.js under a test, the
