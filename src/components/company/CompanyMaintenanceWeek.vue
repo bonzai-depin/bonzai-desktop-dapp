@@ -4,12 +4,18 @@ import { i18n } from "../../i18n/index.js";
 import { operationText } from "../../i18n/operations.js";
 import ApprovalCard from "./ApprovalCard.vue";
 import { weekCard } from "../../services/company/approvalCard.js";
+import { dateIn, shortTime, slotZone, zoneNote } from "../../shared/proposalDay.js";
 
 /**
  * The coming week as the main process laid it out by fixed rules. The owner keeps it, moves a visit
  * to another day or technician, takes one out, or declines the week. Times are set by the same
  * rules when the week is accepted: a visit moved here shows no time until then. Accepting or declining is done on the
  * approval card: `blocked` says why it waits (the owner's name), `error` what a refused decision said.
+ *
+ * Every hour and day is read on the clock main laid the week out on and sends with it (`timeZone`: the sites'), never
+ * on the device's. Read on that one, a week of Fort-de-France visits opened in Paris showed 13:00 for 08:00 on site,
+ * and Friday evening's visit under no day at all. A week is on one zone: it is named once, above the days, when the
+ * device reads another, and each hour stands alone (review 66).
  */
 const props = defineProps({ proposal: { type: Object, required: true }, busy: { type: Boolean, default: false }, problems: { type: Array, default: () => [] },
   blocked: { type: String, default: "" }, error: { type: String, default: "" } });
@@ -20,14 +26,16 @@ const reset = () => { picks.value = Object.fromEntries(props.proposal.placed.map
 // A new week closes the refusal step: a confirm only ever refuses the week the owner was shown when they opened it.
 watch(() => props.proposal, () => { reset(); }, { immediate: true });
 const dayName = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long" }); };
-const time = (ms) => new Date(ms).toLocaleTimeString(i18n.state.locale, { hour: "2-digit", minute: "2-digit" });
+const zone = computed(() => slotZone(props.proposal.timeZone));
+const time = (ms) => new Date(ms).toLocaleTimeString(i18n.state.locale, { ...shortTime(i18n.state.locale), timeZone: zone.value });
+const hoursOn = computed(() => { const named = zoneNote(zone.value, i18n.state.locale); return named ? i18n.t("companyScreen.hoursOn", { zone: named }) : ""; });
 const moved = (p) => picks.value[p.orderId]?.day !== p.day || picks.value[p.orderId]?.technician !== p.technician;
 const days = computed(() =>
   props.proposal.week.days.map((day) => ({
     day,
     // One list per day in time order: what is already planned is fixed, a visit the owner moved comes last until its time is set.
     rows: [
-      ...props.proposal.planned.filter((v) => { const d = new Date(v.at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` === day; }).map((v) => ({ ...v, fixed: true })),
+      ...props.proposal.planned.filter((v) => dateIn(v.at, zone.value) === day).map((v) => ({ ...v, fixed: true })),
       ...props.proposal.placed.filter((p) => picks.value[p.orderId]?.kept && picks.value[p.orderId].day === day),
     ].sort((a, b) => (!a.fixed && moved(a)) - (!b.fixed && moved(b)) || a.at - b.at),
   })),
@@ -46,6 +54,7 @@ const accept = () => emit("accept", kept.value.map((p) => ({ orderId: p.orderId,
   <div class="week">
     <p class="week-sub">{{ ui("Du lundi au vendredi, de 8 h à 17 h, pause de 12 h à 13 h, trajet estimé entre deux sites. Les règles sont fixes ; les absences et jours non travaillés enregistrés sont laissés libres.") }}</p>
     <p v-if="proposal.travel?.unlocated" class="week-sub">{{ ui("{count} site(s) de cette semaine sans code postal ni position : 30 minutes de trajet sont comptées pour eux. Renseignez-les dans la fiche du site.", { count: proposal.travel.unlocated }) }}</p>
+    <p v-if="hoursOn" class="week-sub" data-hours-zone="week">{{ hoursOn }}</p>
     <section v-for="d in days" :key="d.day" class="week-day">
       <h5>{{ dayName(d.day) }}</h5>
       <p v-if="awayOn(d.day).length" class="week-sub">{{ ui("Absent(s) : {names}", { names: awayOn(d.day).join(", ") }) }}</p>

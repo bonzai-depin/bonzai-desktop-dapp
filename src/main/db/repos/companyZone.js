@@ -40,3 +40,13 @@ export function recordZones(companyId) {
   const zones = new Map(db().prepare("SELECT id, timezone AS zone FROM gmao_contracts WHERE company_id = ?").all(companyId).map((c) => [c.id, c.zone]));
   return { company: zoneOf(company), of: (contractId) => zoneOf(zones.get(contractId), company) };
 }
+
+/**
+ * Review 64. The clock of a team's sites, for what is laid out for all of them at once (the proposed week). A team
+ * holds one contract (gmao_contracts keeps one a team), and every site and work order is held under it: its zone is
+ * theirs, else the team's own.
+ */
+export function sitesZone(companyId) {
+  const row = db().prepare("SELECT timezone AS zone FROM gmao_contracts WHERE company_id = ?").get(companyId);
+  return zoneOf(row?.zone, charterZone(companyId));
+}

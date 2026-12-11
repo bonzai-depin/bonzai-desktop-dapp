@@ -173,4 +173,48 @@ assert.deepEqual([r.accepted, row(neighbour).scheduled_at], [true, at(w2.days[1]
   assert.ok(!(line(b, "corrective_unplanned")?.refs || []).some((r) => r.id === finished.id), "it is not counted as work with no slot");
   assert.ok(line(b, "ready_to_invoice").refs.some((r) => r.id === finished.id), "it is where it belongs: ready to invoice");
 }
+// ── The week and its visits are read on the sites' clock, never on the device's (review 64) ──
+// Main laid the week out on the clock of the device it runs on. An owner in Paris with sites in Fort-de-France was
+// proposed visits at 08:00 Paris time, 03:00 on site; on a Sunday evening on site, already Monday in Paris, the week
+// about to start was skipped for the one after. The clock is the one of the team's contract, which every site and
+// work order of a team is held under, else the team's own.
+{
+  const zoned = "week-zone", AKL = "Pacific/Auckland", FDF = "America/Martinique";
+  // A team formed in Auckland: that is its own zone. Its contract names Fort-de-France, where its sites are.
+  companies.save({ ...makeCharter({ name: "Atelier du Sud", mission: "Maintain client sites" }), id: zoned, name: "Atelier du Sud", status: "active", roles: { CEO: { companion: "a" } }, humanRoster: [{ name: "Ana" }], experience: { timezone: AKL } });
+  const client = ops.saveClient(zoned, { name: "ACME" });
+  const north2 = gmao.saveSite(zoned, { name: "SITE LAMENTIN", trigram: "LAM", clientId: client.id }), south2 = gmao.saveSite(zoned, { name: "SITE DUCOS", trigram: "DUC", clientId: client.id });
+  assert.equal(db.prepare("SELECT timezone FROM gmao_contracts WHERE company_id=?").get(zoned).timezone, AKL, "a contract takes the team's zone until it names its own");
+  db.prepare("UPDATE gmao_contracts SET timezone=? WHERE company_id=?").run(FDF, zoned);
+  // Sunday 3 January 2027, 23:30 in Fort-de-France: Monday 04:30 in Paris, Monday 16:30 in Auckland.
+  const sunday = Date.UTC(2027, 0, 4, 3, 30);
+  const first = gmao.createWorkOrder(zoned, { siteId: north2.id, title: "Fuite groupe froid", priority: "P1" }), second = gmao.createWorkOrder(zoned, { siteId: south2.id, title: "Vanne grippée", priority: "P2" });
+  // Two visits already planned. Friday 20:00 on site is Saturday in Paris and in Auckland. Sunday 22:00 on site, an
+  // hour and a half ago, is Monday there.
+  const plannedAt = (title, at) => { const o = gmao.createWorkOrder(zoned, { siteId: south2.id, title }); db.prepare("UPDATE gmao_work_orders SET scheduled_at=?, assignee_human='Ana', status='assigned' WHERE id=?").run(at, o.id); return o; };
+  const fridayEvening = plannedAt("Contrôle du soir", Date.UTC(2027, 0, 9, 0));
+  plannedAt("Ronde du dimanche", Date.UTC(2027, 0, 4, 2));
+  const p = week.propose(zoned, { now: sunday }), of = (o) => p.placed.find((x) => x.orderId === o.id);
+  // The coming week is the sites': it starts in half an hour, at midnight in Fort-de-France.
+  assert.deepEqual([p.timeZone, p.week.key, p.week.start, p.week.end], [FDF, "2027-01-04", Date.UTC(2027, 0, 4, 4), Date.UTC(2027, 0, 9, 4)]);
+  // 08:00 on site is 12:00 UTC: the urgent visit opens the sites' Monday.
+  assert.deepEqual([of(first).day, of(first).at], ["2027-01-04", Date.UTC(2027, 0, 4, 12)]);
+  // The other joins the day that already takes Ana to its site. That day is Friday, the evening visit's day on site:
+  // read on the device's clock, or on UTC, the evening visit was on Saturday and no day of the week took her there.
+  assert.deepEqual([of(second).day, of(second).at, of(second).reasons.includes("same_site")], ["2027-01-08", Date.UTC(2027, 0, 8, 12), true]);
+  // What is already planned in the week is what is planned between those two instants: Friday evening on site is,
+  // Sunday evening on site is not, though it is Monday in Paris and in Auckland.
+  assert.deepEqual(p.planned.map((v) => [v.orderId, v.at]), [[fridayEvening.id, Date.UTC(2027, 0, 9, 0)]]);
+  // Accepted, the slots written are those instants.
+  const done = week.accept(zoned, { picks: p.placed.map((x) => ({ orderId: x.orderId, day: x.day, technician: x.technician })), confirmed: true, decidedBy: "C. Durand", now: sunday });
+  assert.deepEqual([done.accepted, done.count, done.unchanged], [true, 2, true]);
+  assert.deepEqual([first, second].map((o) => row(o).scheduled_at), [Date.UTC(2027, 0, 4, 12), Date.UTC(2027, 0, 8, 12)]);
+  // A day the owner picks is that day on site.
+  const again = gmao.createWorkOrder(zoned, { siteId: north2.id, title: "Filtre à remplacer" });
+  assert.equal(week.accept(zoned, { picks: [{ orderId: again.id, day: "2027-01-06", technician: "Ana" }], confirmed: true, decidedBy: "C. Durand", now: sunday }).accepted, true);
+  assert.equal(row(again).scheduled_at, Date.UTC(2027, 0, 6, 12), "Wednesday 08:00 in Fort-de-France");
+  // A contract that keeps no zone leaves the team's own.
+  db.prepare("UPDATE gmao_contracts SET timezone='' WHERE company_id=?").run(zoned);
+  assert.equal(week.propose(zoned, { now: sunday }).timeZone, AKL);
+}
 console.log("Maintenance week passed");

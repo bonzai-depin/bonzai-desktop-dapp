@@ -6,12 +6,17 @@ import { denialReason } from "../../../shared/denialReason.js";
 import * as availabilityRepo from "./gmaoAvailability.js";
 import { comingWeek, proposeWeek, layOutWeek, CARRIED_OUT_SQL } from "../../../shared/maintenanceWeek.js";
 import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js";
+import { sitesZone } from "./companyZone.js";
 
 /**
  * The coming week, proposed to the owner: open work with no slot, laid out by the fixed rules of
  * `maintenanceWeek.js`. The owner accepts it whole, changes days or technicians, or declines it.
  * Accepting only sets slots and technicians on the team's own planning. It sends nothing: telling
  * a client a visit date stays with the standing instructions and their approvals.
+ *
+ * The week, its days and its hours are read on the sites' clock (companyZone.js), never on the clock of the device
+ * main runs on. Laid out on that one, a week proposed from Paris put a Fort-de-France visit at 08:00 Paris time,
+ * 03:00 on site, and on a Sunday evening on site skipped the week about to start for the one after.
  */
 const db = () => get().db;
 const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
@@ -20,7 +25,7 @@ const label = (o) => `${o.client_oi_number || o.work_order_number} · ${o.title}
 
 function context(companyId, now) {
   if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found.");
-  const week = comingWeek(now);
+  const zone = sitesZone(companyId), week = comingWeek(now, zone);
   // Corrective work with no slot, and preventive visits due by the end of that week.
   const rows = db().prepare(`SELECT o.*, s.name AS site_name, s.client_id FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN (${CARRIED_OUT_SQL}) AND o.scheduled_at IS NULL AND (o.type!='preventive' OR (o.preventive_due_at IS NOT NULL AND o.preventive_due_at<?))`).all(companyId, week.end);
   const planned = db().prepare(`SELECT o.id, o.site_id, o.scheduled_at, o.duration_minutes, o.assignee_human, o.title, o.work_order_number, o.client_oi_number, s.name AS site_name FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.scheduled_at>=? AND o.scheduled_at<?`).all(companyId, week.start, week.end);
@@ -30,7 +35,7 @@ function context(companyId, now) {
   // Travel is estimated here, from what the owner entered for each site. No address is sent anywhere.
   const locations = new Map(db().prepare("SELECT id, metadata FROM gmao_sites WHERE company_id=?").all(companyId).map((s) => [s.id, normalizeLocation(parse(s.metadata, {})?.location)]));
   const concerned = [...new Set([...rows, ...planned].map((o) => o.site_id))];
-  return { week, rows, planned, technicians, orders, existing, off, travel: travelBetween(locations), unlocated: concerned.filter((id) => !locations.get(id)).length, sites: concerned.length };
+  return { week, zone, rows, planned, technicians, orders, existing, off, travel: travelBetween(locations), unlocated: concerned.filter((id) => !locations.get(id)).length, sites: concerned.length };
 }
 const decisionOf = (companyId, week) => db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND request_key=?").get(companyId, `week:${week.key}`) || null;
 const describe = (c) => (p) => {
@@ -41,10 +46,12 @@ const describe = (c) => (p) => {
 /** The proposal for the coming week, with what is already planned that week and what does not fit. */
 export function propose(companyId, { now = Date.now() } = {}) {
   const c = context(companyId, now), decided = decisionOf(companyId, c.week);
-  const plan = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel, off: c.off });
+  const plan = proposeWeek({ now, zone: c.zone, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel, off: c.off });
   const applied = decided?.status === "done" ? parse(decided.result, {}).applied || [] : [];
   return {
     week: c.week,
+    // The clock the week was laid out on: the view reads every hour and day of it on this one.
+    timeZone: c.zone,
     technicians: c.technicians,
     // Who is away that week, so the owner sees why a day stays empty.
     away: c.technicians.flatMap((technician) => c.week.days.flatMap((day) => { const part = c.off(technician, day); return part ? [{ technician, day, part }] : []; })),
@@ -65,8 +72,8 @@ export function propose(companyId, { now = Date.now() } = {}) {
  */
 export function accept(companyId, { picks, confirmed, decidedBy, now = Date.now() } = {}) {
   if (!confirmed) throw new Error("Confirmation is required.");
-  const c = context(companyId, now), proposal = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel, off: c.off });
-  const plan = layOutWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, picks, travel: c.travel, off: c.off });
+  const c = context(companyId, now), proposal = proposeWeek({ now, zone: c.zone, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel, off: c.off });
+  const plan = layOutWeek({ now, zone: c.zone, orders: c.orders, existing: c.existing, technicians: c.technicians, picks, travel: c.travel, off: c.off });
   if (!plan.ok) return { accepted: false, problems: plan.problems.map((p) => ({ ...p, label: c.rows.find((r) => r.id === p.orderId) ? label(c.rows.find((r) => r.id === p.orderId)) : "" })) };
   const same = plan.placed.length === proposal.placed.length && plan.placed.every((p) => proposal.placed.some((q) => q.orderId === p.orderId && q.at === p.at && q.technician === p.technician));
   const actor = String(decidedBy || "").trim().slice(0, 120) || null;

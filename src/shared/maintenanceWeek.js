@@ -12,14 +12,23 @@
  * Travel between two sites is whatever the caller can estimate on this device (see siteTravel.js);
  * with nothing known it is the flat half hour. A day that keeps a technician close to where they
  * already are is preferred, after a day that takes them to the very same site.
+ *
+ * Every day and hour here is read on one named clock, the sites' (`zone`, which gmaoWeek.js gives), never on the
+ * device's: the week's Monday starts at 00:00 on site, a visit at 08:00 is at 08:00 on site whoever lays it out, and
+ * a visit already planned stands on the day it is on site. With no zone given, the clock is the device's, as before.
  */
+import { clockAt, dateIn, instantAt, slotZone } from "./proposalDay.js";
+
 export const WEEK_RULES = Object.freeze({ dayStart: 8 * 60, dayEnd: 17 * 60, breakStart: 12 * 60, breakEnd: 13 * 60, travel: 30 });
 const pad = (n) => String(n).padStart(2, "0");
-const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const minutesOf = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
+// On a clock: the calendar day an instant falls on, its minutes into that day, and the instant of a day and a time
+// of day. And the day `n` days after one, by the calendar alone.
+const dayOf = (ms, zone) => dateIn(ms, slotZone(zone));
+const minutesOf = (ms, zone) => { const [h, m] = clockAt(ms, slotZone(zone)).slice(11).split(":").map(Number); return h * 60 + m; };
+const dayMs = (day, minutes, zone) => instantAt(`${day}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`, slotZone(zone));
+const plusDays = (day, n) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const rank = (p) => ({ P1: 1, P2: 2, P3: 3, P4: 4 })[p] || 5;
 
-/** The coming week: its Monday at 00:00 local time, its five working days, and the end of its Friday. */
 /**
  * Work that is no longer to be carried out: the technician finished it ("restored": the equipment
  * is back in service and the dossier waits for acceptance or its invoice), or it is closed or
@@ -29,25 +38,23 @@ export const CARRIED_OUT = Object.freeze(["restored", "completed", "cancelled"])
 export const stillToDo = (status) => !CARRIED_OUT.includes(status);
 export const CARRIED_OUT_SQL = CARRIED_OUT.map((s) => `'${s}'`).join(",");
 
-export function comingWeek(now = Date.now()) {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
-  const days = [0, 1, 2, 3, 4].map((i) => iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + i)));
-  return { start: d.getTime(), end: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 5).getTime(), days, key: days[0] };
+/** The coming week on a clock: its Monday at 00:00 there, its five working days, and the end of its Friday. */
+export function comingWeek(now = Date.now(), zone) {
+  const today = dayOf(now, zone), [y, m, d] = today.split("-").map(Number), weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const monday = plusDays(today, ((8 - weekday) % 7) || 7), days = [0, 1, 2, 3, 4].map((i) => plusDays(monday, i));
+  return { start: dayMs(monday, 0, zone), end: dayMs(plusDays(monday, 5), 0, zone), days, key: days[0] };
 }
-const dayMs = (day, minutes) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d, Math.floor(minutes / 60), minutes % 60).getTime(); };
 
 // The board of one week: what each technician already has each day, and where a visit still fits.
-function board(week, existing, travel, off = () => null) {
+function board(week, existing, travel, off = () => null, zone) {
   const busy = new Map(), slotsOf = (technician, day) => busy.get(`${technician}|${day}`) || [];
   const put = (technician, day, start, end, siteId) => {
     const key = `${technician}|${day}`;
     busy.set(key, [...slotsOf(technician, day), { start, end, siteId }].sort((a, b) => a.start - b.start));
   };
   for (const v of existing) {
-    const day = iso(new Date(v.at));
-    if (week.days.includes(day)) put(v.technician || "", day, minutesOf(v.at), minutesOf(v.at) + (v.durationMinutes || 60), v.siteId);
+    const day = dayOf(v.at, zone);
+    if (week.days.includes(day)) put(v.technician || "", day, minutesOf(v.at, zone), minutesOf(v.at, zone) + (v.durationMinutes || 60), v.siteId);
   }
   // The earliest start that leaves the break free, keeps travel time around other sites and ends by the close of day.
   const fit = (technician, day, duration, siteId) => {
@@ -96,10 +103,11 @@ const why = (o, week, at, same, near) => [
  * @param existing    visits already planned that week: `[{ id, at, durationMinutes, technician, siteId }]`
  * @param technicians names the team plans with; with none, one unnamed crew is planned
  * @param off         `(technician, day) → null | "morning" | "afternoon" | "day"`: when someone is away
+ * @param zone        the sites' clock, which the week, its days and its hours are read on
  * @returns `{ week, placed: [{ orderId, day, at, technician, reasons }], left: [{ orderId, code }] }`
  */
-export function proposeWeek({ now = Date.now(), orders = [], existing = [], technicians = [], travel = flat, off = () => null } = {}) {
-  const week = comingWeek(now), b = board(week, existing, travel, off), crew = technicians.length ? technicians : [""];
+export function proposeWeek({ now = Date.now(), orders = [], existing = [], technicians = [], travel = flat, off = () => null, zone } = {}) {
+  const week = comingWeek(now, zone), b = board(week, existing, travel, off, zone), crew = technicians.length ? technicians : [""];
   const placed = [], left = [];
   for (const o of ordered(orders)) {
     const duration = o.durationMinutes || 60, people = o.technician ? [o.technician] : crew;
@@ -110,7 +118,7 @@ export function proposeWeek({ now = Date.now(), orders = [], existing = [], tech
     // Work that waits for one person who is away all week is said to wait for them, not for room.
     if (!best) { left.push({ orderId: o.id, code: duration > WEEK_RULES.dayEnd - WEEK_RULES.dayStart - 60 ? "too_long" : people.every((t) => t && week.days.every((day) => b.away(t, day))) ? "technician_away" : "no_capacity" }); continue; }
     b.put(best.technician, best.day, best.slot.start, best.slot.end, o.siteId);
-    const at = dayMs(best.day, best.slot.start);
+    const at = dayMs(best.day, best.slot.start, zone);
     placed.push({ orderId: o.id, day: best.day, at, technician: best.technician, travelMinutes: best.near, reasons: why(o, week, at, best.same, best.near) });
   }
   return { week, placed, left };
@@ -122,8 +130,8 @@ export function proposeWeek({ now = Date.now(), orders = [], existing = [], tech
  * @param picks `[{ orderId, day, technician }]`
  * @returns `{ ok, placed: [{ orderId, day, at, technician, reasons }], problems: [{ orderId, code }] }`
  */
-export function layOutWeek({ now = Date.now(), orders = [], existing = [], technicians = [], picks = [], travel = flat, off = () => null } = {}) {
-  const week = comingWeek(now), b = board(week, existing, travel, off), byId = new Map(orders.map((o) => [o.id, o])), seen = new Set();
+export function layOutWeek({ now = Date.now(), orders = [], existing = [], technicians = [], picks = [], travel = flat, off = () => null, zone } = {}) {
+  const week = comingWeek(now, zone), b = board(week, existing, travel, off, zone), byId = new Map(orders.map((o) => [o.id, o])), seen = new Set();
   const placed = [], problems = [], choice = new Map();
   for (const p of Array.isArray(picks) ? picks : []) {
     const id = p?.orderId, o = byId.get(id), technician = String(p?.technician ?? "");
@@ -138,7 +146,7 @@ export function layOutWeek({ now = Date.now(), orders = [], existing = [], techn
     const { day, technician } = choice.get(o.id), same = b.sameSite(technician, day, o.siteId), near = b.nearest(technician, day, o.siteId), slot = b.fit(technician, day, o.durationMinutes || 60, o.siteId);
     if (!slot) { problems.push({ orderId: o.id, code: off(technician, day) ? "away" : "no_capacity" }); continue; }
     b.put(technician, day, slot.start, slot.end, o.siteId);
-    const at = dayMs(day, slot.start);
+    const at = dayMs(day, slot.start, zone);
     placed.push({ orderId: o.id, day, at, technician, travelMinutes: near, reasons: why(o, week, at, same, near) });
   }
   return { ok: !problems.length && placed.length > 0, placed, problems };

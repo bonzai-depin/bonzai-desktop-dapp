@@ -194,3 +194,54 @@ test("a planning rule is not broken by work the technician already finished", as
   assert.equal(breaks({ rule: "preventive_within_month", params: {} }, { type: "preventive", status: "restored", preventiveDueAt: old }, now), false);
   assert.deepEqual(["reported", "assigned", "waiting_parts", "restored", "completed", "cancelled"].map(stillToDo), [true, true, true, false, false, false]);
 });
+
+// ── Every day and hour is read on the sites' clock, never the device's (review 64) ──
+// The week was laid out on the clock of the device main runs on. An owner in Paris with sites in Fort-de-France was
+// proposed visits at 08:00 Paris time, 03:00 on site, and on a Sunday evening on site the week about to start was
+// skipped for the one after.
+const FDF = "America/Martinique", PARIS = "Europe/Paris", AKL = "Pacific/Auckland";
+// A Friday: the coming week starts on Monday 4 January 2027.
+const friday = Date.UTC(2027, 0, 1, 12);
+
+test("the coming week is read on the clock it is given", () => {
+  // Sunday 23:30 in Fort-de-France is already Monday in Paris, and Monday afternoon in Auckland.
+  const instant = Date.UTC(2027, 0, 4, 3, 30), there = comingWeek(instant, FDF);
+  assert.deepEqual([there.key, there.days.at(-1), there.start, there.end], ["2027-01-04", "2027-01-08", Date.UTC(2027, 0, 4, 4), Date.UTC(2027, 0, 9, 4)]);
+  assert.deepEqual([comingWeek(instant, PARIS).key, comingWeek(instant, AKL).key], ["2027-01-11", "2027-01-11"]);
+  // The rules lay their week on the same clock: the Monday about to start on site is a day of the week they lay out.
+  assert.equal(proposeWeek({ now: instant, zone: FDF }).week.key, "2027-01-04");
+  assert.equal(layOutWeek({ now: instant, zone: FDF, technicians: ["Ana"], orders: [order("a")], picks: [{ orderId: "a", day: "2027-01-04", technician: "Ana" }] }).ok, true);
+});
+
+test("a visit is laid out at 08:00 on the sites' clock, whoever lays it out", () => {
+  const orders = [order("a", { priority: "P1" }), order("b", { siteId: "s2", priority: "P2" })];
+  const plan = proposeWeek({ now: friday, zone: FDF, technicians: ["Ana"], orders });
+  // 08:00 in Fort-de-France is 12:00 UTC; the next visit follows an hour of work and half an hour of travel.
+  assert.deepEqual(plan.placed.map((p) => [p.orderId, p.day, p.at]), [["a", "2027-01-04", Date.UTC(2027, 0, 4, 12)], ["b", "2027-01-04", Date.UTC(2027, 0, 4, 13, 30)]]);
+  // A day the owner picks is that day on site, laid out by the same rules.
+  const moved = layOutWeek({ now: friday, zone: FDF, technicians: ["Ana"], orders, picks: [{ orderId: "a", day: "2027-01-06", technician: "Ana" }, { orderId: "b", day: "2027-01-08", technician: "Ana" }] });
+  assert.deepEqual(moved.placed.map((p) => [p.orderId, p.day, p.at]), [["a", "2027-01-06", Date.UTC(2027, 0, 6, 12)], ["b", "2027-01-08", Date.UTC(2027, 0, 8, 12)]]);
+});
+
+test("a visit already planned takes the day and the hours it has on site", () => {
+  // Ana is on another site on Monday from 08:00 to 10:00 in Fort-de-France: 13:00 to 15:00 in Paris.
+  const morning = [{ id: "x", at: Date.UTC(2027, 0, 4, 12), durationMinutes: 120, technician: "Ana", siteId: "s7" }];
+  const busy = proposeWeek({ now: friday, zone: FDF, technicians: ["Ana"], existing: morning, orders: [order("a", { priority: "P1" })] });
+  // Read on a clock in Paris her morning looked free. It is taken until 10:00 on site, and half an hour of travel follows.
+  assert.deepEqual([busy.placed[0].day, busy.placed[0].at], ["2027-01-04", Date.UTC(2027, 0, 4, 14, 30)]);
+  // Tuesday 22:30 in Fort-de-France is Wednesday in UTC, in Paris and in Auckland: on site it is Tuesday.
+  const evening = [{ id: "y", at: Date.UTC(2027, 0, 6, 2, 30), durationMinutes: 30, technician: "Ana", siteId: "s1" }];
+  const joined = proposeWeek({ now: friday, zone: FDF, technicians: ["Ana"], existing: evening, orders: [order("a", { priority: "P4" })] });
+  // Ana is already on that site on its Tuesday: the visit joins that day, at 08:00 there.
+  assert.deepEqual([joined.placed[0].day, joined.placed[0].at, joined.placed[0].reasons], ["2027-01-05", Date.UTC(2027, 0, 5, 12), ["same_site"]]);
+});
+
+test("the same holds on a device in Auckland and in St. John's, and the rules with no zone still read the device", { skip: !!process.env.BONZAI_WEEK_CHILD }, async () => {
+  const { spawnSync } = await import("node:child_process"), { fileURLToPath } = await import("node:url");
+  const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+  for (const TZ of ["Pacific/Auckland", "America/St_Johns"]) {
+    // The whole file: the three tests above name their clock, and every other test here lays its week on the device's.
+    const run = spawnSync(process.execPath, ["--test", "--test-reporter=tap", fileURLToPath(import.meta.url)], { env: { ...env, TZ, BONZAI_WEEK_CHILD: "1" }, encoding: "utf8" });
+    assert.match(run.stdout, /\n# pass 16\n# fail 0\n/, `${TZ}:\n${run.stdout.slice(-1500)}`);
+  }
+});
