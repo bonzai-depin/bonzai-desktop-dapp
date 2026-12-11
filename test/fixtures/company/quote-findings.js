@@ -12,6 +12,8 @@ import { makeCharter } from "../../../src/services/company/charter.js";
 import * as sales from "../../../src/main/db/repos/companySales.js";
 import { brief as teamBrief } from "../../../src/main/db/repos/teamBrief.js";
 import { breaksRule } from "../../../src/shared/salesDesk.js";
+import * as soldWork from "../../../src/main/db/repos/soldWork.js";
+import * as blobs from "../../../src/main/db/blobs.js";
 
 const { db } = get();
 const id = "quotes", now = Date.parse("2026-11-18T09:00:00Z");
@@ -140,6 +142,10 @@ assert.throws(() => gmao.createQuote(id, third.id, { partsCents: 1000, laborCent
 // The maintenance team reads the case back: not priced yet.
 const atSales = () => brief(id, { now: Date.now() }).sections.watch.find((l) => l.code === "findings_at_sales")?.refs.map((r) => [r.workOrderId, r.team, r.stage, r.amountCents]);
 assert.deepEqual(atSales(), [[third.id, "Ventes Froid", "enquiry", null]]);
+// Missing 3. The dossier's own view is told the same, with the rest of its records: who sets its price, and that nothing is agreed yet.
+const held = () => { const s = gmao.snapshot(id).soldWork; return [s.pricing.map((p) => [p.workOrderId, p.team, p.stage, p.amountCents]), s.agreed.map((a) => [a.workOrderId, a.team, a.amountCents, a.amountBasis, a.evidenceReference, a.fromFinding])]; };
+assert.deepEqual(held(), [[[third.id, "Ventes Froid", "enquiry", null]], []]);
+assert.equal(soldWork.invoiceBase(id, third.id), null, "an enquiry is no price");
 // A report for an earlier visit, filed after the proposal, is newer on file: it is offered, to add to the same case.
 confirm(file(third, [{ ...fault, label: "Vanne V3V-1", nextAction: "Vanne grippée : à remplacer avec le compresseur" }], "2026-11-19"));
 const [more] = quotes.waiting(id);
@@ -157,6 +163,9 @@ stage("ventes", handed.caseId, { stage: "proposal", amountCents: 480000 });
 assert.deepEqual(atSales(), [[third.id, "Ventes Froid", "proposal", 480000]]);
 const won = stage("ventes", handed.caseId, { stage: "accepted", amountCents: 480000, evidenceReference: "Bon pour accord du 02/12" });
 assert.deepEqual(atSales(), [[third.id, "Ventes Froid", "accepted", 480000]]);
+// Accepted there is not yet work to carry out here: until it is taken back, the dossier has a price in view and nothing to invoice.
+assert.deepEqual(held(), [[[third.id, "Ventes Froid", "accepted", 480000]], []]);
+assert.equal(soldWork.invoiceBase(id, third.id), null);
 // Accepted work goes back to the dossier the finding was made on: the team that made it, and its work order.
 companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } }, workspace: { channels: [{ key: "maintenance", view: "gmao" }] } });
 companies.save({ ...makeCharter({ name: "Autre atelier", mission: "Maintain" }), id: "autre", name: "Autre atelier", status: "active", roles: { CEO: { companion: "a" } }, workspace: { channels: [{ key: "maintenance", view: "gmao" }] } });
@@ -174,6 +183,15 @@ assert.equal(atSales(), undefined);
 assert.deepEqual(brief(id, { now: Date.now() }).sections.done.find((l) => l.code === "findings_sold").refs.map((r) => [r.workOrderId, r.amountCents]), [[third.id, 480000]]);
 assert.throws(() => gmao.createQuote(id, third.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 }), /Ventes Froid/, "one fault, one price");
 assert.deepEqual(quotes.waiting(id), [], "the sold work is answered");
+// ── Missing 3: the price the customer agreed to is on the work order the work came back to ──
+// The owner who invoices this work order must not retype a price that is on record in another team: a figure typed
+// twice is how an invoice comes to differ from what the customer signed. The amount, what it is (before tax) and the
+// proof the salesperson recorded are read from the case, and the invoice starts from them.
+assert.deepEqual(held(), [[], [[third.id, "Ventes Froid", 480000, "ht", "Bon pour accord du 02/12", true]]]);
+assert.deepEqual([soldWork.invoiceBase(id, third.id).cents, soldWork.invoiceBase(id, third.id).sales.map((x) => x.caseId)], [480000, [handed.caseId]]);
+assert.equal(soldWork.invoiceBase(id, order.id), null, "a dossier nothing was sold on starts from its own quote, as before");
+// An invoice comes after the client's acceptance of the work, as for any work order.
+assert.throws(() => gmao.saveInvoice(id, { workOrderId: third.id }), /service fait/);
 // Review 5, 3. A finding filed once the sold work came back is not that sale's: the case was handed over and takes nothing
 // more. It is offered again, alone, for a new case; the sold case keeps its scope and its price.
 confirm(file(third, [{ ...fault, label: "Détendeur D-1", nextAction: "Détendeur à remplacer" }], "2026-12-03"));
@@ -217,4 +235,49 @@ assert.deepEqual(quotes.waiting(id).map((x) => [x.workOrderId, x.sales.state, x.
 assert.throws(() => sales.addFinding("ventes", closing.caseId, "Clapet"), /no longer followed/);
 gmao.createQuote(id, fifth.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 });
 assert.deepEqual(quotes.waiting(id), []);
+// ── The sold work, carried out: closing it leads to its invoice, which starts from the agreed price ──
+// The work is carried out and accepted on site. A work order with no purchase order of its own is covered by its
+// contract and closes as not billable; this one was sold, so closing it leads to its invoice instead of ending there.
+const carryOut = (o) => {
+  for (const status of ["triaged", "assigned", "acknowledged", "on_site"]) gmao.transitionWorkOrder(id, o.id, status, { assigneeHuman: "A. Martin" });
+  const photo = blobs.write(Buffer.from("photo fixture"), "png", { source: "gmao", sourceId: id });
+  const shown = gmao.addDocument(id, { workOrderId: o.id, category: "field_photo", mimeType: "image/png", blobId: photo.id, blobExt: "png", originalName: "photo.png" });
+  gmao.recordAttachmentSheet(id, o.id, { technicianName: "A. Martin", workPerformed: "Travaux réalisés et contrôlés", photoRefs: [shown.id], resolved: true });
+  return gmao.transitionWorkOrder(id, o.id, "completed", { serviceAcceptance: true, customerSignatory: "M. Durand, ACME" });
+};
+assert.deepEqual([carryOut(calm).billingStatus, carryOut(third).billingStatus], ["not_billable", "ready_to_invoice"]);
+// The invoice then starts from the agreed price, and the work order moves on from "to invoice".
+const bill = gmao.saveInvoice(id, { workOrderId: third.id });
+assert.equal(gmao.getWorkOrder(id, third.id).billingStatus, "invoice_draft");
+assert.deepEqual([bill.subtotalCents, bill.quoteId, bill.status], [480000, null, "draft"]);
+// The owner's own figure stays the owner's: one typed on the invoice is kept as typed.
+assert.equal(gmao.saveInvoice(id, { id: bill.id, subtotalCents: 500000 }).subtotalCents, 500000);
+assert.equal(gmao.saveInvoice(id, { id: bill.id, notes: "Relu" }).subtotalCents, 500000, "and a later save does not put the agreed price back");
+// ── Work sold with no finding behind it is read the same way, and a price said with tax is not turned into one before tax ──
+// Accepted work handed over by the sales team becomes a work order here; what the customer agreed to is read from the
+// case for that order too. An amount the case says includes tax, or says nothing about, is shown as it is: the
+// invoice's before-tax amount is then the owner's to enter, not a division nobody asked for.
+const plain = sales.saveRecord("ventes", { type: "opportunity", stage: "enquiry", title: "Remplacement de la CTA", customer: "ACME", scope: "Remplacer la centrale de traitement d’air du hall" });
+const agreedTtc = stage("ventes", plain.id, { stage: "accepted", amountCents: 120000, amountBasis: "ttc", evidenceReference: "Devis signé le 05/12" });
+const sent = sales.handoff("ventes", { id: agreedTtc.id, revision: agreedTtc.revision, targetTeamId: id, targetRole: "CEO", confirmed: true });
+const made = sales.takeOnHandoff(id, { conversationId: sent.handoff.conversationId, siteId: north.id, confirmed: true });
+assert.equal(made.sameOrder, undefined, "a new work order: no finding was made on one");
+assert.deepEqual(held()[1].filter((a) => a[0] === made.workOrderId), [[made.workOrderId, "Ventes Froid", 120000, "ttc", "Devis signé le 05/12", false]]);
+assert.deepEqual([soldWork.invoiceBase(id, made.workOrderId).cents, soldWork.invoiceBase(id, made.workOrderId).sales.length], [null, 1]);
+db.prepare("UPDATE gmao_work_orders SET service_acceptance=1, service_acceptance_received_at=? WHERE id=?").run(Date.now(), made.workOrderId);
+assert.equal(gmao.saveInvoice(id, { workOrderId: made.workOrderId }).subtotalCents, 0, "no before-tax figure is invented from a price said with tax");
+// A record that lost its amount is no price: nothing is read from it, and no invoice starts from "not a number".
+const kept = db.prepare("SELECT data FROM company_sales_records WHERE id=?").get(plain.id).data;
+db.prepare("UPDATE company_sales_records SET data=json_remove(data,'$.amountCents') WHERE id=?").run(plain.id);
+assert.deepEqual([held()[1].filter((a) => a[0] === made.workOrderId), soldWork.invoiceBase(id, made.workOrderId)], [[], null]);
+db.prepare("UPDATE company_sales_records SET data=? WHERE id=?").run(kept, plain.id);
+assert.equal(held()[1].filter((a) => a[0] === made.workOrderId).length, 1);
+// A work order cancelled since carries nothing to invoice, and a case deleted leaves no record to cite.
+db.prepare("UPDATE gmao_work_orders SET status='cancelled' WHERE id=?").run(made.workOrderId);
+assert.deepEqual(held()[1].filter((a) => a[0] === made.workOrderId), []);
+db.prepare("DELETE FROM company_sales_records WHERE id=?").run(handed.caseId);
+assert.equal(soldWork.invoiceBase(id, third.id), null);
+// The dossiers priced now, at the end of this story: the third (a new case for its later finding) and the fifth, whose
+// closed case answered all it saw until a newer finding was priced here. The fourth's case is gone: it prices nothing.
+assert.deepEqual(held()[0].map(([workOrderId, , stage]) => [workOrderId, stage]), [[third.id, "enquiry"]]);
 console.log("Quote findings passed");

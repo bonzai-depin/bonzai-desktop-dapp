@@ -2,6 +2,7 @@
 
 
 import * as findingCases from "./findingCases.js";
+import * as soldWork from "./soldWork.js";
 import { orderName } from "../../../services/company/notificationPresentation.js";
 import * as casework from './gmaoCasework.js';
 import { normalizeLocation, parseCoordinates } from '../../../shared/siteTravel.js';
@@ -352,6 +353,9 @@ export function snapshot(companyId, now = Date.now()) {
     rates,
     quotes,
     invoices,
+    // What the owner's sales team holds on these work orders: the dossiers it prices now, and the accepted work that
+    // came back with the amount agreed and its proof. Read from its cases each time (see soldWork.js).
+    soldWork: { pricing: soldWork.pricing(companyId), agreed: soldWork.agreed(companyId) },
     penalties,
     onCall,
     attachmentSheets,
@@ -1092,7 +1096,9 @@ export function transitionWorkOrder(companyId, id, toStatus, input = {}) {
     fields.service_acceptance_reference = serviceAcceptanceReference ? String(serviceAcceptanceReference).trim() : null;
     fields.service_acceptance_received_at =
       current.serviceAcceptanceReceivedAt || input.serviceAcceptanceReceivedAt || now;
-    fields.billing_status = current.purchaseOrder ? current.billingStatus : "not_billable";
+    // Work with no purchase order of its own is covered by its contract and is not billed. Work the sales team sold
+    // on this order is not that: the customer agreed to a price there, so completing it leads to its invoice.
+    fields.billing_status = current.purchaseOrder ? current.billingStatus : soldWork.invoiceBase(companyId, id) ? "ready_to_invoice" : "not_billable";
     fields.closure_status = "closed";
     fields.result = JSON.stringify({
       ...(current.result || {}),
@@ -2414,8 +2420,10 @@ export function saveInvoice(companyId, input = {}) {
     throw new Error(
       "Une facture envoyée est immuable. Créez un document correctif distinct.",
     );
+  // Work the sales team sold on this order has no maintenance quote: its invoice starts from what the customer agreed
+  // to there, added to this team's own quote when the dossier has both.
   const subtotalCents =
-    input.subtotalCents ?? existing?.subtotalCents ?? quote?.subtotalCents ?? 0;
+    input.subtotalCents ?? existing?.subtotalCents ?? ((quote?.subtotalCents ?? 0) + (soldWork.invoiceBase(companyId, workOrderId)?.cents ?? 0));
   const vatRate = input.vatRate ?? existing?.vatRate ?? quote?.vatRate ?? 0;
   if (
     !Number.isSafeInteger(subtotalCents) ||

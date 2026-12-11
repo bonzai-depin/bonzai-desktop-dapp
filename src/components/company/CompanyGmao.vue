@@ -932,6 +932,8 @@
             >{{ ui("Demande achats") }}</button
           ><button
             class="bz-btn bz-btn--ghost"
+            v-tip="quoteHeldTip(selected.id)"
+            :disabled="!!pricedAtSales(selected.id)"
             @click="edit('quote', { workOrderId: selected.id })"
           >{{ ui("Préparer un devis") }}</button>
         </div>
@@ -948,6 +950,7 @@
                   @change="attachDocument($event, selected.id)"
               /></label>
             </div>
+            <SoldWorkLine :pricing="pricedAtSales(selected.id)" :agreed="soldOn(selected.id)" />
             <button
               v-for="q in related('quotes')"
               :key="q.id"
@@ -1489,7 +1492,7 @@
               <option value="outside_bpu">{{ ui("Franchise contractuelle + coefficient") }}</option>
               <option value="improvement">{{ ui("Amélioration + coefficient") }}</option>
             </select></label
-          ><label
+          ><SoldWorkLine v-if="editor.type === 'invoice'" invoice :agreed="soldOn(editor.workOrderId)" /><label
             >{{ editor.type === "quote" ? ui("Pièces HT (€)") : ui("Montant HT (€)")
             }}<input
               v-model.number="form.parts"
@@ -1928,6 +1931,8 @@ import CompanyTechnicianLinks from "./CompanyTechnicianLinks.vue";
 import CompanyTechnicianAvailability from "./CompanyTechnicianAvailability.vue";
 import CompanyDutyHours from "./CompanyDutyHours.vue";
 import DeadlineReading from "./DeadlineReading.vue";
+import SoldWorkLine from "./SoldWorkLine.vue";
+import { vTip } from "../../services/company/guide/tooltip.js";
 import { orderDeadlines } from "../../shared/dutyHours.js";
 import CompanyEquipmentManuals from "./CompanyEquipmentManuals.vue";
 import CompanyFluidForms from "./CompanyFluidForms.vue";
@@ -2088,6 +2093,12 @@ const clientFor = (w) =>
     (c) => c.id === data.value.sites.find((s) => s.id === w?.siteId)?.clientId,
   );
 const woFor = (r) => data.value.workOrders.find((w) => w.id === r?.workOrderId);
+// What the owner's sales team holds on a work order, as main reads it from its cases (soldWork.js): the case that
+// prices the dossier now, and the accepted work that came back on it with the amount the customer agreed to.
+const pricedAtSales = (workOrderId) => (data.value.soldWork?.pricing || []).find((p) => p.workOrderId === workOrderId) || null;
+const soldOn = (workOrderId) => (data.value.soldWork?.agreed || []).filter((a) => a.workOrderId === workOrderId);
+// Why no quote is prepared on a dossier the sales team prices: said on the button that would start one.
+const quoteHeldTip = (workOrderId) => { const held = pricedAtSales(workOrderId); return held ? { name: i18n.t("companyScreen.soldPricingBy", { team: held.team }), text: i18n.t("companyScreen.soldNoQuoteHere") } : null; };
 // Review 48. The clock the open form's times are typed on: its work order's (the contract's zone, else the company's,
 // as main sends it with each record), and for a work order being created its site's. Never the device's: 09:00
 // typed in Auckland for a site in Fort-de-France is 09:00 there.
@@ -2610,7 +2621,10 @@ function edit(type, row = {}) {
   if (type === "quote" && row.finding?.estimate?.hours) form.laborHours = row.finding.estimate.hours;
   if (type === "invoice") {
     const q = data.value.quotes.find((q) => q.workOrderId === wo?.id);
-    form.parts = Number(q?.subtotalCents || 0) / 100;
+    // Work sold by the sales team has no quote here: the amount starts from what the customer agreed to there, when
+    // every such price is before tax. One that is not is shown above the field and left for the owner to enter.
+    const sold = soldOn(wo?.id), agreed = sold.every((a) => a.amountBasis === "ht") ? sold.reduce((sum, a) => sum + a.amountCents, 0) : 0;
+    form.parts = (Number(q?.subtotalCents || 0) + agreed) / 100;
     form.vatRate = q?.vatRate ?? contract?.vatRate ?? 0;
   }
   if (type === "quoteReview")

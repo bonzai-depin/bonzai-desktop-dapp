@@ -36,7 +36,7 @@ function stand(row) {
   // What the case already holds: the filed records its words were taken from.
   const payload = parse(row.payload), seen = new Set(payload.seen || (payload.findings || []).map((f) => f.recordId));
   return { actionId: row.id, seen, key: row.request_key, workOrderId: row.work_order_id, teamId: result.teamId || null, team: team?.name || result.team || "", caseId: result.caseId || null, at: row.created_at, state,
-    stage: sale?.stage || null, amountCents: sale?.amountCents ?? null, revision: found?.revision ?? null, handed: !!sale?.handoff, takenOn: !!sale?.handoff?.workOrderId, takenAt: sale?.handoff?.takenAt || null };
+    stage: sale?.stage || null, amountCents: sale?.amountCents ?? null, amountBasis: sale?.amountBasis || null, revision: found?.revision ?? null, handed: !!sale?.handoff, takenOn: !!sale?.handoff?.workOrderId, takenAt: sale?.handoff?.takenAt || null };
 }
 /**
  * The latest case each dossier of this team was proposed as, by work order. `answered` holds the findings an earlier
