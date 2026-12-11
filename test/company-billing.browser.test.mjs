@@ -1,4 +1,7 @@
 import test from "node:test";
+// Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
+import { keepLocal } from "./helpers/local-host.mjs";
+import { servedDepsVersion } from "./helpers/served-deps.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 const url = process.env.BONZAI_UI_URL;
@@ -320,8 +323,6 @@ test(
   "the owner reads what a new SIREN does to the company register before their own save is carried out",
   { skip: !url, timeout: 90000 },
   async () => {
-    const { servedDepsVersion } = await import("./helpers/served-deps.mjs");
-    const { keepLocal } = await import("./helpers/local-host.mjs");
     const shots = process.env.BONZAI_SHOTS_DIR;
     const browser = await chromium.launch({ channel: "chrome", headless: true });
     try {

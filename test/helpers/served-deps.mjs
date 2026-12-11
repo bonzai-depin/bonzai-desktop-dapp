@@ -5,6 +5,8 @@
 // reactivity the component never sees. node_modules/.vite/deps/_metadata.json is no source for that
 // version: every Vite server started from this folder rewrites it, so while two are up it can name the
 // other server's version. The served module is the source.
+// A test that loads this helper reads BONZAI_UI_URL without a trailing slash (local-host.mjs).
+import "./local-host.mjs";
 export async function servedDepsVersion(url, from = '/src/i18n/index.js') {
   const text = await (await fetch(new URL(from, url))).text();
   const hit = text.match(/\/node_modules\/\.vite\/deps\/[^"'?]+\?v=([0-9a-f]+)/);

@@ -1,4 +1,6 @@
 import test from 'node:test';
+// Loaded at the top: BONZAI_UI_URL is then read without a trailing slash.
+import './helpers/local-host.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
