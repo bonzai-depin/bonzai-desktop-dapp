@@ -381,3 +381,67 @@ test('a row says what each pipeline met, follows every download that started, an
     await browser.close();
   }
 });
+
+// A status read that fails once is not a stopped download (review 35): each download is read again, its line says so
+// in its tip, and only the third failure in a row calls it stopped. Each download keeps its own count, so one the
+// server stopped answering for does not end another's follow.
+test('a download whose status cannot be read is read again, says so in its tip, and stops only after three failures in a row', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const view = await open(browser, async servedDeps => {
+      window.requests = [];
+      window.answers = {};
+      const polls = {};
+      const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      window.fetch = async (input, options = {}) => {
+        const path = new URL(String(input)).pathname;
+        const body = options.body ? JSON.parse(options.body) : null;
+        window.requests.push({ path, body });
+        if (path === '/pipelines/plan') return json({ ok: true, plan: { repos_to_fetch: ['test/repo'], single_files: [] } });
+        if (path === '/pipelines/verify') return json({ pipeline: body.pipeline, status: 'running', files: [], bytes_done: 0, bytes_total: 100 }, 202);
+        if (path.startsWith('/pipelines/verify/')) return json({ status: 'done', files: [{ name: 'a', status: 'other_revision' }], bytes_done: 100, bytes_total: 100 });
+        if (path === '/pipelines/prefetch') return json({ ok: true, pipeline_id: `download-${body.pipeline}` }, 202);
+        if (path.startsWith('/downloads/status/')) {
+          const id = decodeURIComponent(path.split('/').pop());
+          polls[id] = (polls[id] || 0) + 1;
+          // OCR's server never answers; Vision's fails twice and recovers; the caption's answers throughout.
+          if (id === 'download-ocr') throw new TypeError('Failed to fetch');
+          if (id === 'download-vision' && polls[id] <= 2) throw new TypeError('Failed to fetch');
+          const done = polls[id] >= (id === 'download-vision' ? 4 : 3);
+          return json(done ? { status: 'completed', total_progress: 100 } : { status: 'downloading', total_progress: 50 });
+        }
+        return json({}, 404);
+      };
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { default: ModelLicenses } = await import('/src/components/ModelLicenses.vue');
+      const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      i18n.setLocale('en');
+      createApp(ModelLicenses).use(createI18nPlugin()).directive('tip', vTip).mount('#mount');
+    });
+    const row = view.locator('.bz-license__row').filter({ hasText: 'Qwen 3.5 0.8B Vision' }).filter({ has: view.getByRole('button', { name: 'Check files', exact: true }) }).first();
+    await row.getByRole('button', { name: 'Check files', exact: true }).click();
+    const strip = view.locator('.bz-license__check').first();
+    const text = strip.locator('.bz-license__check-text');
+    const tip = locator => locator.evaluate(element => (element.getAttribute('aria-describedby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ').trim());
+    const followed = async id => (await view.evaluate(() => window.requests)).filter(request => request.path === `/downloads/status/${id}`).length;
+    await text.filter({ hasText: 'Files usable; an update is available' }).waitFor();
+
+    await strip.getByRole('button', { name: 'Update', exact: true }).click();
+    // A failed read: the download is still downloading, and its tip says the status is read again.
+    await view.waitForFunction(() => [...document.querySelectorAll('.bz-license__check-text')].some(element =>
+      (element.getAttribute('aria-describedby') || '').split(/\s+/).some(id => document.getElementById(id)?.textContent.includes('retrying'))));
+    assert.match(await text.first().textContent(), /Downloading/);
+    assert.equal(await tip(text.first()), 'The download’s status could not be read; retrying');
+    assert.equal(await text.first().getAttribute('tabindex'), '0', 'the tip is reached by keyboard');
+    // OCR's third failure stops it, with why in its tip; Vision's two did not: it was followed to its end.
+    await text.filter({ hasText: 'The download stopped; try again' }).waitFor({ timeout: 20000 });
+    assert.deepEqual(await text.allTextContents(), ['The download stopped; try again']);
+    assert.equal(await tip(text.first()), 'The download’s status could not be read three times in a row');
+    assert.equal(await followed('download-ocr'), 3, 'read three times, then stopped');
+    assert.equal(await followed('download-vision'), 4, 'two failures, then followed to its end');
+    assert.equal(await followed('download-vision_caption'), 3);
+  } finally {
+    await browser.close();
+  }
+});

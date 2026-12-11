@@ -367,6 +367,9 @@ async function startDownload(pipeline, options) {
   } catch (error) { return { state: 'notStarted', reason: String(error?.message || '').trim() }; }
 }
 const ENDED = ['completed', 'failed', 'cancelled'];
+// A status that cannot be read is read again: the third failure in a row ends that download's follow as stopped, the
+// server gone. Each download keeps its own count, and while one is read again the line says so in its tip.
+const STATUS_MISSES = 3;
 const joined = reasons => [...new Set(reasons.filter(Boolean))].join(' ');
 async function downloadRow(row, options = {}) {
   if (busy(row)) return;
@@ -378,13 +381,17 @@ async function downloadRow(row, options = {}) {
   for (const pipeline of pipelines) starts.set(pipeline, await startDownload(pipeline, options));
   const ids = [...starts.values()].flatMap(start => start.ids || []);
   const last = Object.fromEntries(ids.map(id => [id, { status: 'pending', total_progress: 0 }]));
+  const misses = Object.fromEntries(ids.map(id => [id, 0]));
+  const read = id => fetchJson(serverBase() + '/downloads/status/' + encodeURIComponent(id)).then(
+    state => { misses[id] = 0; return state; },
+    () => (++misses[id] >= STATUS_MISSES ? { status: 'failed', tasks: {}, unread: true } : last[id]));
   for (let open = ids; open.length; open = ids.filter(id => !ENDED.includes(last[id].status))) {
-    // A status that cannot be read ends that download's follow as stopped: the server is gone.
-    const states = await Promise.all(open.map(id => fetchJson(serverBase() + '/downloads/status/' + encodeURIComponent(id)).catch(() => ({ status: 'failed', tasks: {} }))));
+    const states = await Promise.all(open.map(read));
     if (disposed) return;
     open.forEach((id, index) => { last[id] = states[index]; });
     if (ids.every(id => ENDED.includes(last[id].status))) break;
-    setCheck(row, { state: 'downloading', percent: ids.reduce((sum, id) => sum + (last[id].status === 'completed' ? 100 : Number(last[id].total_progress) || 0), 0) / ids.length });
+    const retrying = ids.some(id => misses[id] > 0 && !ENDED.includes(last[id].status));
+    setCheck(row, { state: 'downloading', percent: ids.reduce((sum, id) => sum + (last[id].status === 'completed' ? 100 : Number(last[id].total_progress) || 0), 0) / ids.length, reason: retrying ? t('rcLicenses.statusRetrying') : '' });
     await pause(1000);
   }
   const met = state => [...starts].filter(([, start]) => start.state === state).map(([pipeline]) => pipeline);
@@ -392,7 +399,7 @@ async function downloadRow(row, options = {}) {
   const refused = [...starts.values()].filter(start => start.state === 'notStarted');
   if (refused.length) lines.push({ state: 'notStarted', reason: joined(refused.map(start => start.reason)) });
   const stopped = ids.map(id => last[id]).filter(state => state.status !== 'completed');
-  if (stopped.length) lines.push({ state: 'stopped', reason: joined(stopped.map(state => taskFailureText(Object.values(state.tasks || {}).find(task => task?.status === 'failed'), t))) });
+  if (stopped.length) lines.push({ state: 'stopped', reason: joined(stopped.map(state => state.unread ? t('rcLicenses.statusLost') : taskFailureText(Object.values(state.tasks || {}).find(task => task?.status === 'failed'), t))) });
   if (met('noSpace').length) lines.push({ state: 'noSpace' });
   // Only the models whose update must wait are named, when the row's others went ahead.
   const waiting = met('running');
