@@ -51,9 +51,16 @@ assert.equal(line(brief(id, { now, clientId: acme.id }), "week_proposed"), undef
 // ── What the owner changes is checked before anything is written ─────────────
 const picks = (change = {}) => p.placed.map((x) => ({ orderId: x.orderId, day: x.day, technician: x.technician, ...(change[x.orderId] || {}) }));
 assert.throws(() => week.accept(id, { picks: picks(), now }), /Confirmation/);
-let r = week.accept(id, { picks: picks({ [noise.id]: { day: "2026-11-29" } }), confirmed: true, now });
+// Review 67: a week is accepted or refused under a name, checked in main and not only on its card. With none (or
+// blanks), nothing is laid out, nothing is written, and the week is still proposed.
+for (const decidedBy of [undefined, "", "   "]) {
+  assert.throws(() => week.accept(id, { picks: picks(), confirmed: true, decidedBy, now }), /Name who approves/);
+  assert.throws(() => week.decline(id, { decidedBy, reason: "Semaine de congés de l’équipe.", now }), /Name who approves/);
+}
+assert.deepEqual([db.prepare("SELECT COUNT(*) AS n FROM gmao_actions WHERE company_id=? AND kind='week'").get(id).n, row(leak).scheduled_at, week.propose(id, { now }).declined], [0, null, false]);
+let r = week.accept(id, { picks: picks({ [noise.id]: { day: "2026-11-29" } }), confirmed: true, decidedBy: "Owner", now });
 assert.deepEqual([r.accepted, r.problems.map((x) => [x.orderId, x.code])], [false, [[noise.id, "not_a_working_day"]]]);
-r = week.accept(id, { picks: [...picks(), { orderId: closed.id, day: w.days[0], technician: "Ana" }, { orderId: later.id, day: w.days[0], technician: "Ana" }], confirmed: true, now });
+r = week.accept(id, { picks: [...picks(), { orderId: closed.id, day: w.days[0], technician: "Ana" }, { orderId: later.id, day: w.days[0], technician: "Ana" }], confirmed: true, decidedBy: "Owner", now });
 assert.deepEqual([r.accepted, r.problems.map((x) => x.code)], [false, ["not_plannable", "not_plannable"]]);
 // A refused week leaves every order as it was.
 assert.deepEqual([row(leak).scheduled_at, row(noise).scheduled_at, row(visit).scheduled_at], [null, null, null]);

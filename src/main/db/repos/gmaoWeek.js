@@ -69,14 +69,17 @@ export function propose(companyId, { now = Date.now() } = {}) {
 /**
  * Accepts the week: `picks` are the days and technicians the owner kept or changed. They are laid
  * out again by the fixed rules; if any does not fit, nothing is written and the reasons come back.
+ *
+ * A person's act, under their name, checked here and not only on the card (review 67): accepted with none, every
+ * visit's history and the log said nobody had planned the week.
  */
 export function accept(companyId, { picks, confirmed, decidedBy, now = Date.now() } = {}) {
   if (!confirmed) throw new Error("Confirmation is required.");
+  const actor = who(decidedBy);
   const c = context(companyId, now), proposal = proposeWeek({ now, zone: c.zone, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel, off: c.off });
   const plan = layOutWeek({ now, zone: c.zone, orders: c.orders, existing: c.existing, technicians: c.technicians, picks, travel: c.travel, off: c.off });
   if (!plan.ok) return { accepted: false, problems: plan.problems.map((p) => ({ ...p, label: c.rows.find((r) => r.id === p.orderId) ? label(c.rows.find((r) => r.id === p.orderId)) : "" })) };
   const same = plan.placed.length === proposal.placed.length && plan.placed.every((p) => proposal.placed.some((q) => q.orderId === p.orderId && q.at === p.at && q.technician === p.technician));
-  const actor = String(decidedBy || "").trim().slice(0, 120) || null;
   return db().transaction(() => {
     const applied = plan.placed.map((p) => {
       const o = c.rows.find((r) => r.id === p.orderId);
@@ -92,9 +95,12 @@ export function accept(companyId, { picks, confirmed, decidedBy, now = Date.now(
   })();
 }
 
-/** Declines the week: it is not proposed again. Single requests keep being handled by the standing instructions. */
+/**
+ * Declines the week: it is not proposed again. Single requests keep being handled by the standing instructions.
+ * Under the name of who refuses it, like its acceptance.
+ */
 export function decline(companyId, { decidedBy, reason: said, now = Date.now() } = {}) {
-  const c = context(companyId, now), old = decisionOf(companyId, c.week), actor = String(decidedBy || "").trim().slice(0, 120) || null;
+  const actor = who(decidedBy), c = context(companyId, now), old = decisionOf(companyId, c.week);
   if (old?.status === "done") throw new Error("This week was already accepted.");
   const reason = denialReason(said);
   if (!old) db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,payload,status,decision,decided_by,decided_at,result,created_at,updated_at) VALUES(?,?,'week',?,?,'dismissed','owner_dismissed',?,?,?,?,?)").run(randomUUID(), companyId, `week:${c.week.key}`, JSON.stringify({ week: c.week.key }), actor, now, JSON.stringify({ reason }), now, now);
