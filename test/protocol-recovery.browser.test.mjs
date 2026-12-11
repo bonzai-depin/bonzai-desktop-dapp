@@ -140,7 +140,7 @@ test("each transaction receipt says its status in the owner's language", { skip:
       const { CONFIG } = await import("/src/config/web3.config.js");
       const chainId = String(CONFIG.contributionEconomy.chainId);
       const statuses = ["pending", "confirmed", "reverted", "replaced", "cancelled"];
-      // Rows this device cannot read, among them (review 36): a null, a number, an address that is not text, a hash
+      // Rows this device cannot read, among them: a null, a number, an address that is not text, a hash
       // that is none. They are skipped, and the owner's receipts around them still show.
       const unreadable = [null, 4, { chainId, from: 7, status: "pending", originalHash: "0x" + "8".repeat(64), hash: "0x" + "8".repeat(64), createdAt: 20 },
         { chainId, from: wallet, status: "pending", originalHash: "0x" + "9".repeat(64), hash: null, createdAt: 20 }];
@@ -165,6 +165,86 @@ test("each transaction receipt says its status in the owner's language", { skip:
     assert.deepEqual(await said(), ["En attente de confirmation", "Confirmée", "Échouée sur le réseau", "Remplacée dans le portefeuille", "Annulée dans le portefeuille"]);
     // Only a pending one is checked again.
     assert.equal(await page.locator(".recovery-row button").count(), 1);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// The view is read in the owner's language, with a tooltip on every control. A step that fails says the view's own
+// sentence: what the network or the wallet answered (a revert, a provider's error) is only in its tooltip, a request
+// declined in the wallet says so, and a refusal the recovery service wrote for the owner is said in the owner's
+// language too. In the settlement panel, the one filled button is the step the owner can take: accepting the other
+// party's split, when there is one.
+test("the view reads in the owner's language, and a failed step says its own sentence with the network's words in its tooltip", { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage(), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const wallet = "0x0000000000000000000000000000000000000001", other = "0x0000000000000000000000000000000000000005";
+    await routeModuleStub(page, WEB3, `export const web3Service={state:{walletAddress:'${wallet}'},getProvider:async()=>({})};`);
+    await routeModuleStub(page, RECOVERY, `
+export const discoverPayments = async () => [{ kind: 'payment', currency: '0x0000000000000000000000000000000000000002', amount: '25.0', symbol: 'AGENT' }];
+export const discoverRoyalties = async () => ({ rows: [], next: 1, hasMore: false });
+export const claimRecovered = async () => { throw Object.assign(new Error('user rejected action (action="sendTransaction")'), { code: 'ACTION_REJECTED' }); };
+export const discoverWalletJobs = async () => { throw new Error('execution reverted: 0x7a1b (could not coalesce error)'); };
+export const finalizeExpiredJob = async () => {};
+export const setNativeRewardRecipient = async () => {};
+export const rollEmptyRewards = async () => {};
+export const inspectRecoveryJob = async (id) => {
+  if (!id.endsWith('b')) throw Object.assign(new Error('Job not found on this network.'), { recoveryKey: 'protocolRecovery.errJobNotFound' });
+  return { id, amount: '1.0', symbol: 'AGENT', status: 1, isParty: true, isArbitrator: false, canArbitrate: false, workerBps: 2500, proposer: '${other}',
+    hasPendingRoyalties: true, pendingRoyalties: '0.1', fallbackAt: 1, canFallback: false, hasPendingHolderRewards: false };
+};
+export const routeRecoveryFees = async () => {};
+export const settleRecoveryJob = async () => {};`);
+    await page.goto(url + "/src/assets/tokens.css");
+    await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="app"></div>');
+    await page.evaluate(async () => {
+      const { CONFIG } = await import("/src/config/web3.config.js");
+      CONFIG.contributionEconomy.jobEscrowAddress = "0x0000000000000000000000000000000000000002";
+      CONFIG.stakingEconomy.revenueRouterAddress = "0x0000000000000000000000000000000000000003";
+      const source = await fetch("/src/components/ProtocolRecovery.vue").then((r) => r.text());
+      const { createApp } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+      const catalog = (await import(source.match(/from ["']([^"']*\/i18n\/index\.js[^"']*)["']/)[1])).i18n;
+      catalog.setLocale("fr");
+      const { vTip } = await import("/src/services/guide/tooltip.js");
+      const { default: View } = await import("/src/components/ProtocolRecovery.vue");
+      createApp(View).directive("tip", vTip).mount("#app");
+    });
+    const described = (locator) => locator.evaluate((element) => (element.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || "").join(" ").trim());
+    const alert = page.getByRole("alert");
+
+    await page.getByRole("heading", { name: "Paiements et redevances" }).waitFor();
+    for (const summary of await page.locator("summary").all()) await summary.click();
+    for (const english of ["Check Onchain Balances", "Recover Workflow Deadlines", "Resolve a Workflow Payment", "Transaction Receipts", "Payments & Royalties"])
+      assert.equal(await page.getByText(english).count(), 0, `${english} is said in French`);
+    for (const control of await page.locator("button").all()) assert.ok(await described(control), `${await control.innerText()} has a tooltip`);
+
+    // A read that reverted: the view's sentence, the network's words in the tooltip only.
+    await page.getByRole("button", { name: "Trouver mes missions" }).click();
+    await alert.filter({ hasText: "Vos missions n’ont pas pu être listées." }).waitFor();
+    assert.doesNotMatch(await alert.innerText(), /reverted|0x7a1b/);
+    assert.match(await described(alert), /execution reverted: 0x7a1b/);
+
+    // The service's refusal, written for the owner, in the owner's language, with nothing behind it.
+    await page.getByLabel("ID de la mission", { exact: true }).fill("0x" + "a".repeat(64));
+    await page.getByRole("button", { name: "Examiner la mission", exact: true }).click();
+    await alert.filter({ hasText: "Mission introuvable sur ce réseau." }).waitFor();
+    assert.equal(await described(alert), "");
+
+    // The other party's split can be accepted: that is the panel's one filled button.
+    await page.getByLabel("ID de la mission", { exact: true }).fill("0x" + "b".repeat(64));
+    await page.getByRole("button", { name: "Examiner la mission", exact: true }).click();
+    const accept = page.getByRole("button", { name: "Accepter ce partage et régler" });
+    await accept.waitFor();
+    assert.deepEqual(await page.locator(".recovery-review .bz-btn--primary").allInnerTexts(), ["Accepter ce partage et régler"]);
+    assert.match(await page.locator(".recovery-review").innerText(), /25 % au prestataire avant frais, 75 % remboursés/);
+
+    // Declined in the wallet: said so, and nothing was sent.
+    await page.getByRole("button", { name: "Vérifier les soldes en chaîne" }).click();
+    await page.getByRole("button", { name: "Examiner la réclamation" }).click();
+    await page.getByRole("button", { name: "Confirmer la réclamation" }).click();
+    await alert.filter({ hasText: "Vous l’avez refusé dans le portefeuille ; rien n’a été envoyé." }).waitFor();
+    assert.equal(await described(alert), "");
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

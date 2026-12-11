@@ -10,6 +10,9 @@ const tokenAbi = [
   "function symbol() view returns(string)",
 ];
 const config = () => CONFIG.contributionEconomy;
+// A refusal written for the owner: its words here, and the key of the same sentence in the owner's language
+// (src/i18n/protocol-recovery.js), which the recovery view shows. Other errors are the network's or the wallet's own.
+const said = (key, text) => Object.assign(new Error(text), { recoveryKey: `protocolRecovery.${key}` });
 async function client(kind, write = false, expected) {
   const address =
     kind === "pool"
@@ -18,7 +21,7 @@ async function client(kind, write = false, expected) {
         ? CONFIG.stakingEconomy.revenueRouterAddress
         : config().jobEscrowAddress;
   if (!ethers.isAddress(address || "") || address === ethers.ZeroAddress)
-    throw new Error("This contract is not configured.");
+    throw said("errContract", "This contract is not configured.");
   let runner;
   if (write) {
     await web3Service.switchNetwork(ECONOMY_NETWORK_KEY);
@@ -28,12 +31,12 @@ async function client(kind, write = false, expected) {
       (await runner.getAddress()).toLowerCase() !== expected.toLowerCase() ||
       web3Service.state.walletAddress?.toLowerCase() !== expected.toLowerCase()
     )
-      throw new Error("Wallet changed. Refresh balances.");
+      throw said("errWalletChanged", "Wallet changed. Refresh balances.");
     if (
       Number(BigInt(await runner.provider.send("eth_chainId", []))) !==
       Number(config().chainId)
     )
-      throw new Error("Network changed.");
+      throw said("errNetworkChanged", "Network changed.");
   } else runner = await web3Service.getProvider(ECONOMY_NETWORK_KEY);
   return new ethers.Contract(
     address,
@@ -170,7 +173,7 @@ export async function discoverPayments(wallet) {
 }
 export async function claimRecovered(row, wallet, recipient = wallet) {
   if (!ethers.isAddress(recipient) || recipient === ethers.ZeroAddress)
-    throw new Error("Enter a valid receiving wallet.");
+    throw said("errReceiver", "Enter a valid receiving wallet.");
   const c = await client(
     row.kind === "payment" ? "escrow" : "router",
     true,
@@ -204,7 +207,8 @@ export async function discoverWalletJobs(wallet, offset = 0, limit = 20) {
     rows = [];
   const block = await c.runner.getBlock("latest");
   if (!block)
-    throw new Error(
+    throw said(
+      "errChainTime",
       "Could not verify the current chain time. Retry before finalizing a job.",
     );
   for (const id of ids) {
@@ -246,7 +250,7 @@ export async function finalizeExpiredJob(id, wallet) {
 /** An arbitrator or a party can recover a job by its public ID without its private brief. */
 export async function inspectRecoveryJob(id, wallet) {
   if (!ethers.isHexString(id, 32) || id === ethers.ZeroHash)
-    throw new Error("Enter the full job ID.");
+    throw said("errJobId", "Enter the full job ID.");
   const c = await client("escrow");
   const [job, terms, currency, proposal, block, pending, fallbackAt] =
     await Promise.all([
@@ -258,8 +262,8 @@ export async function inspectRecoveryJob(id, wallet) {
       c.pendingContributions(id),
       c.contributionFallbackAt(id),
     ]);
-  if (!Number(job.status)) throw new Error("Job not found on this network.");
-  if (!block) throw new Error("Could not verify chain time.");
+  if (!Number(job.status)) throw said("errJobNotFound", "Job not found on this network.");
+  if (!block) throw said("errChainTime", "Could not verify chain time.");
   const isParty = [job.employer, job.worker].some(
     (a) => a.toLowerCase() === wallet.toLowerCase(),
   );
@@ -316,7 +320,7 @@ export async function settleRecoveryJob(id, action, workerBps, wallet) {
   )
     throw new Error("Invalid settlement action.");
   if (!Number.isInteger(workerBps) || workerBps < 0 || workerBps > 10000)
-    throw new Error("Worker share must be between 0% and 100%.");
+    throw said("workerShareRange", "Worker share must be between 0% and 100%.");
   const c = await client("escrow", true, wallet);
   // acceptSettlement checks this exact proposal share onchain to prevent accepting changed terms.
   return confirmedReceipt(await c[action](id, workerBps));
@@ -324,7 +328,7 @@ export async function settleRecoveryJob(id, action, workerBps, wallet) {
 
 export async function setNativeRewardRecipient(wallet, recipient) {
   if (!ethers.isAddress(recipient) || recipient === ethers.ZeroAddress)
-    throw new Error("Enter a valid receiving wallet.");
+    throw said("errReceiver", "Enter a valid receiving wallet.");
   const c = await client("pool", true, wallet);
   return confirmedReceipt(await c.setRewardRecipient(recipient));
 }
@@ -336,7 +340,7 @@ export async function rollEmptyRewards(wallet, epoch, pool, providerSide) {
     pool < 0 ||
     pool > 5
   )
-    throw new Error("Select a valid epoch and pool.");
+    throw said("errEpochPool", "Select a valid epoch and pool.");
   const c = await client("pool", true, wallet);
   return confirmedReceipt(
     await c.rollEmptyAllocation(epoch, pool, providerSide),
