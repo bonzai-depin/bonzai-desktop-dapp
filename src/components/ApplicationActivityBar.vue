@@ -8,7 +8,7 @@
           <span v-if="op.status === 'running'" class="app-activity__running-dot" aria-hidden="true" />
           <span class="app-activity__chip-title">{{ title(op) }}</span>
           <span v-if="elapsed(op)" class="app-activity__chip-elapsed">{{ elapsed(op) }}</span>
-          <span class="app-activity__chip-stage">{{ say(stage(op)) }}</span>
+          <span class="app-activity__chip-stage">{{ stageText(op) }}</span>
           <span v-if="op.progress != null && op.status === 'running'" class="app-activity__pct bz-metric">{{ Math.round(op.progress) }}%</span>
         </button>
         <span v-if="!visible.length" class="app-activity__quiet">{{ i18n.t(attention.length ? 'shellScreen.needsAttention' : queued.length ? 'shellScreen.queued' : 'shellScreen.ready') }}<span v-if="monitoring.length"> · {{ monitoring.length }} {{ i18n.t('shellScreen.monitoring') }}</span></span>
@@ -22,7 +22,7 @@
         <GuideControl :view="view" />
       </div>
     </div>
-    <div v-if="serverLoading" class="app-activity__startup" role="progressbar" :aria-label="i18n.t('shellScreen.startingApp')" :aria-valuetext="say(stage(serverLoading))" aria-busy="true"><span /></div>
+    <div v-if="serverLoading" class="app-activity__startup" role="progressbar" :aria-label="i18n.t('shellScreen.startingApp')" :aria-valuetext="stageText(serverLoading)" aria-busy="true"><span /></div>
     <section v-if="open" id="application-activity-panel" class="app-activity__panel" :aria-label="i18n.t('shellScreen.activity')">
       <header><h2>{{ i18n.t('shellScreen.activity') }}</h2><button class="bz-iconbtn" :aria-label="i18n.t('common.close')" v-tip="i18n.t('common.close')" @click="closePanel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header>
       <nav class="activity-filters" :aria-label="i18n.t('shellScreen.activity')"><button v-for="filter in filters" :key="filter.id" :aria-pressed="activeFilter === filter.id" @click="activeFilter = filter.id">{{ filter.label }}<span>{{ filter.count }}</span></button></nav>
@@ -33,10 +33,10 @@
         <h3>{{ group.label }} <span>{{ group.items.length }}</span></h3>
         <article v-for="op in group.items" :key="op.id" :data-operation-id="op.id" class="app-activity__item" :class="{'is-selected':selected === op.id}">
           <div class="app-activity__item-heading"><span class="material-symbols-outlined" :class="{'is-warning':needsAttention(op)}" aria-hidden="true">{{ icon(op) }}</span><div><strong>{{ title(op) }}</strong><p>{{ say(op.location) }}<span v-if="op.subtitle"> · {{ op.subtitle }}</span></p></div><span class="app-activity__elapsed">{{ elapsed(op) }}</span></div>
-          <div class="app-activity__stage"><span>{{ say(stage(op)) }}</span><span v-if="op.step != null && op.total">{{ op.step }} / {{ op.total }}</span></div>
+          <div class="app-activity__stage"><span>{{ stageText(op) }}</span><span v-if="op.step != null && op.total">{{ op.step }} / {{ op.total }}</span></div>
           <progress v-if="op.status==='running' && op.progress != null" :value="op.progress" max="100" :aria-label="title(op)" />
           <p v-if="op.approvals" class="app-activity__error">{{ op.approvals }} · {{ i18n.t('shellScreen.awaitingReview') }}</p>
-          <p v-if="op.error" class="app-activity__error">{{ say(userFacingError(op.error)) }}</p>
+          <p v-if="op.error || op.errorKey" class="app-activity__error">{{ errorText(op) }}</p>
           <div v-if="op.id === 'roleplay:away'" class="heartbeat-settings">
             <label v-for="field in heartbeatFields" :key="field.key">{{ i18n.t(field.label) }}<select :value="skills.autonomousConfig[field.key]" :disabled="skills.autonomousMode || skills.isGeneratingAutonomous" @change="changeHeartbeat(field.key, $event)"><option v-for="value in field.values" :key="value" :value="value">{{ i18n.t(field.key === 'maxMessages' ? 'shellScreen.updates' : 'shellScreen.minutes', { n: value }) }}</option></select></label>
             <p>{{ i18n.t('shellScreen.awayHelp') }}</p>
@@ -92,7 +92,12 @@ const OWN_WORDS = {
   'Play mode · waiting for work': 'shellScreen.teamWaiting',
 };
 const say = text => !text ? '' : OWN_WORDS[text] ? i18n.t(OWN_WORDS[text]) : operationText(text, i18n.state.locale);
-const title = op => op.teamId || ['roleplay:away','workflow:active'].includes(op.id) ? op.title : say(op.title);
+// An operation may name its title, stage and error by the catalog's keys, with their values: those are said in the
+// reader's language. One that gives text only reads as before.
+const keyed = (key, params) => i18n.t(key, params || {});
+const title = op => op.titleKey ? keyed(op.titleKey, op.titleParams) : op.teamId || ['roleplay:away','workflow:active'].includes(op.id) ? op.title : say(op.title);
+const stageText = op => op.stageKey ? keyed(op.stageKey, op.stageParams) : say(stage(op));
+const errorText = op => op.errorKey ? keyed(op.errorKey, op.errorParams) : say(userFacingError(op.error));
 const open=ref(false), selected=ref(null), bar=ref(null), lane=ref(null), toggle=ref(null), capacity=ref(1), now=ref(Date.now());
 const detailsDialog = ref(null), detail = ref(null), logs = ref(false);
 const detailText = computed(() => String(detail.value?.debugError || detail.value?.error || ''));

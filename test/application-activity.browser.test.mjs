@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { agentScreenMessages } from '../src/i18n/screen-agents.js';
+import { shellScreenMessages } from '../src/i18n/screen-shell.js';
 const url=process.env.BONZAI_UI_URL;
 test('global activity survives navigation, reconnects truthfully and controls away mode', {skip:!url,timeout:60000},async()=>{
  const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
@@ -95,4 +97,89 @@ test('global activity survives navigation, reconnects truthfully and controls aw
  await page.screenshot({path:'/tmp/bonzai-activity-mobile.png'});
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
+});
+
+// An agent being made, in the reader's language. Its record names the title, the step and how it ended by the catalog's
+// keys, so the bar says them in French while it runs, as it saves, once it is saved and when it fails, and again in
+// English when the reader switches. An operation that gives text only, as most do, reads as given.
+test('the activity bar says an agent being made in the reader’s language, and a text-only operation as given', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/*', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/src/stores/generationStore.js') return route.fulfill({ contentType: 'application/javascript', body: 'const socket={connected:true,on:()=>{},off:()=>{},emit:()=>{}};export const ensureGenerationSocket=()=>socket;' });
+      if (path === '/src/stores/skillStore.js') return route.fulfill({ contentType: 'application/javascript', body: 'export const useSkillStore=()=>window.fixtureSkills;' });
+      if (path === '/src/stores/companyStore.js') return route.fulfill({ contentType: 'application/javascript', body: 'export default {state:{activeStreams:{},runtimeError:null}};' });
+      if (path === '/src/services/company.service.js') return route.fulfill({ contentType: 'application/javascript', body: "export const listCompanies=async()=>[];export const getAutomationStatus=async()=>({health:{level:'idle'}});export const pendingApprovals=async()=>[];" });
+      if (path === '/downloads/list') return route.fulfill({ json: { pipelines: [] } });
+      if (new URL(route.request().url()).origin !== new URL(url).origin) return route.abort();
+      return route.continue();
+    });
+    await page.goto(new URL('/src/assets/tokens.css', url).href);
+    await page.setContent('<html data-theme="waveform"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body style="margin:0;background:#07111f"><div id="fixture"></div></body></html>');
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      window.fixtureSkills = reactive({ autonomousMode: false, isGeneratingAutonomous: false, autonomousMessageCount: 0, autonomousConfig: { idleTimeout: 5, messageInterval: 15, maxMessages: 12 }, lastActiveTime: Date.now(), autonomousSession: null, toggleAutonomousMode() {} });
+      window.electronAPI = { inferenceQueueSnapshot: async () => [], onInferenceQueueChanged: () => () => {}, getActiveDownloads: async () => [], onDownloadProgress: () => () => {} };
+      // The record and the bar share one activity store and one catalog: the modules at the URLs the bar imports.
+      const compiled = await (await fetch('/src/components/ApplicationActivityBar.vue')).text();
+      const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
+      const { i18n } = await import(from('/i18n/index\\.js'));
+      window.activity = await import(from('/stores/activityStore\\.js'));
+      window.record = await import('/src/stores/agentCreation.js');
+      window.setLocale = (locale) => i18n.setLocale(locale);
+      const { default: Bar } = await import('/src/components/ApplicationActivityBar.vue');
+      createApp({ render: () => h(Bar, { server: { type: 'ready' } }) }).mount('#fixture');
+      i18n.setLocale('fr');
+    }, await servedDepsVersion(url));
+    const [agents, shell] = ['fr', 'en'].map((locale) => agentScreenMessages[locale].agentScreen);
+    const frShell = shellScreenMessages.fr.shellScreen;
+    const fill = (line, values) => Object.entries(values).reduce((text, [key, value]) => text.replaceAll(`{${key}}`, value), line);
+    await page.locator('.app-activity__overview').click();
+    // The operation's title, stage and error line, as the panel shows them.
+    const read = (id) => page.evaluate((id) => {
+      const item = document.querySelector(`[data-operation-id="${id}"]`);
+      return item && { title: item.querySelector('strong').textContent.trim(), stage: item.querySelector('.app-activity__stage span').textContent.trim(),
+        error: item.querySelector('.app-activity__error')?.textContent.trim() ?? null };
+    }, id);
+    const shows = async (id, expected) => {
+      await page.waitForFunction(({ id, expected }) => {
+        const item = document.querySelector(`[data-operation-id="${id}"]`);
+        return item?.querySelector('.app-activity__stage span')?.textContent.trim() === expected.stage;
+      }, { id, expected });
+      assert.deepEqual(await read(id), expected);
+    };
+    const update = (patch) => page.evaluate((patch) => window.record.updateAgentCreation(patch), patch);
+
+    // Begun, written step by step, saved: each in French.
+    const first = await page.evaluate(() => { window.record.beginAgentCreation('A cartographer who maps coastlines'); return window.record.agentCreation.id; });
+    await shows(first, { title: agents.activityCreating, stage: agents.progressStart, error: null });
+    await update({ stage: 'Creating identity...', step: 'agentScreen.progressIdentity', preview: { name: 'Mira Sol' } });
+    await shows(first, { title: fill(agents.activityAgentNamed, { name: 'Mira Sol' }), stage: agents.progressIdentity, error: null });
+    await update({ stage: 'Saving agent', pendingSave: true });
+    await shows(first, { title: fill(agents.activityAgentNamed, { name: 'Mira Sol' }), stage: agents.progressSaving, error: null });
+    await update({ status: 'completed', pendingSave: false, stage: 'Agent saved · Regenerate portrait to add an image', preview: { name: 'Mira Sol' } });
+    await shows(first, { title: fill(agents.activityAgentNamed, { name: 'Mira Sol' }), stage: agents.agentSavedNoPortrait, error: null });
+
+    // A second one that fails: the shell's own words for its state, and the catalog's sentence for what failed.
+    const second = await page.evaluate(() => { window.record.beginAgentCreation('A night-market cook'); return window.record.agentCreation.id; });
+    await shows(second, { title: agents.activityCreating, stage: agents.progressStart, error: null });
+    await update({ status: 'failed', stage: 'Needs attention', error: 'Your agent could not be completed. Please try again.', errorKey: 'agentScreen.errorIncomplete', errorDetail: 'socket hang up' });
+    await shows(second, { title: agents.activityCreating, stage: frShell.needsAttention, error: agents.errorIncomplete });
+
+    // An operation with text only reads as given.
+    await page.evaluate(() => window.activity.reportOperation({ id: 'export:archive', source: 'export', title: 'Packing the archive', status: 'running', stage: 'Copying files' }));
+    await shows('export:archive', { title: 'Packing the archive', stage: 'Copying files', error: null });
+
+    // The reader switches to English: the agents' words follow.
+    await page.evaluate(() => window.setLocale('en'));
+    await shows(first, { title: fill(shell.activityAgentNamed, { name: 'Mira Sol' }), stage: shell.agentSavedNoPortrait, error: null });
+    await shows(second, { title: shell.activityCreating, stage: shellScreenMessages.en.shellScreen.needsAttention, error: shell.errorIncomplete });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
 });
