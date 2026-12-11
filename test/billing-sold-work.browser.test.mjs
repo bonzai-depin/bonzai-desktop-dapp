@@ -1,4 +1,4 @@
-// Missing 3, on a grouped invoice. Work the sales team sold comes back on the work order its finding was made on, with
+// A finding becomes a quote, on a grouped invoice. Work the sales team sold comes back on the work order its finding was made on, with
 // the price the customer agreed to and its proof (soldWork.js). The work order's own invoice starts from that price;
 // an invoice of several work orders, made in the billing view, knew nothing of it: the owner retyped a price that was
 // on record in another team, at whatever rate the form proposed. A price typed twice is how an invoice comes to

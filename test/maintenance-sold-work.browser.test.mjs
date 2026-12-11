@@ -1,4 +1,4 @@
-// Missing 3 of the Maintenance entry (docs/TEAM_OUTCOMES.md): a report's finding becomes a quote.
+// The Maintenance entry (docs/TEAM_OUTCOMES.md), once its third gap: a report's finding becomes a quote.
 //
 // A finding proposed to the sales team is priced there, and the work the customer accepts comes back on the work
 // order the finding was made on (test/maintenance-finding-to-sales.browser.test.mjs). What was still missing is the

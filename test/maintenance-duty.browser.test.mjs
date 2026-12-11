@@ -1,5 +1,5 @@
-// A contract deadline counts every hour; the team does not work every hour (docs/TEAM_OUTCOMES.md, Maintenance,
-// missing 1). The owner enters the team's hours and who is on call; every deadline of an intervention is then read
+// A contract deadline counts every hour; the team does not work every hour (docs/TEAM_OUTCOMES.md, Maintenance:
+// hours and on-call). The owner enters the team's hours and who is on call; every deadline of an intervention is then read
 // against them, by fixed rules (test/duty-hours.test.mjs), and said where the owner looks: on the intervention and in
 // the brief. Work done in time at an hour nobody is entered for reads "nobody on duty", never "met".
 //
