@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { LOCAL_HOSTS, isLocalHost, cleanAddress } from './helpers/local-host.mjs';
 import { entriesOf, importsOf, walk, warm, prepare, staleScripts } from './helpers/warm-server.mjs';
+import { LOCAL_SERVER_PORTS } from './helpers/local-servers.mjs';
 
 // Browser tests refuse every host but this machine, and this machine answers to localhost, 127.0.0.1 and [::1]: a dev
 // server on macOS often listens on [::1] only. Tests that listed the hosts themselves named one or two of them, so they
@@ -74,16 +75,19 @@ test('every browser test loads a shared helper at its top, where the address is 
   assert.deepEqual(without, [], "import './helpers/local-host.mjs' with the file's first imports");
 });
 
-// The app's own servers. A test that mounts the whole app, the company workspace or the Roleplay view makes the calls
-// the app makes, to the media server (65000) and the local model server (3002), and the owner may be running BonzAI
-// while tests run: a call that went through would read or change their models, history and running work. Such a test
-// guards its browser with helpers/local-servers.mjs, so every call is answered by the test or refused by name.
-// Which tests those are is read from what each loads in its page and everything that imports, never from its name:
-// the main entry when it opens the server's root, another page's script, each address under /src it imports, and from
-// there every import on disk, static or on demand, until App.vue, Company.vue, CompanyDashboard.vue or
-// RoleplayChat.vue is reached. Reading a view's source from disk, or importing only its style sheet, mounts nothing.
+// The app's own servers. A page that loads a module which calls the media server (65000) or the local model server
+// (3002) can make that call, and the owner may be running BonzAI while tests run: a call that went through would read
+// or change their models, history and running work. Such a test guards its browser with helpers/local-servers.mjs, so
+// every call is answered by the test or refused by name.
+// Which tests those are is read from the callers, never from a list of views or from a test's name. The rule first
+// named four views (the app, the company workspace, its dashboard, Roleplay), and agent-team-services reached
+// /pipelines/plan on the media server through a view that list did not hold (review 52). A caller is a module under
+// src whose code names one of those servers (its port, the port the app publishes, or the address the app is given
+// for it) and makes a network call. A test reaches one from what it loads in its page: the main entry when it opens
+// the server's root, another page's script, each address under /src it imports, and from there every import on disk,
+// static or on demand. Reading a source from disk, or importing only a style sheet, loads nothing; a comment names a
+// server without calling it; and a module that only writes an address for a picture or a player calls nothing itself.
 const repo = join(dir, '..');
-const GUARDED_VIEWS = ['src/App.vue', 'src/components/Company.vue', 'src/components/company/CompanyDashboard.vue', 'src/components/skills/RoleplayChat.vue'];
 const onDisk = (path) => [path, `${path}.js`, `${path}.ts`, `${path}.vue`, `${path}.mjs`, join(path, 'index.js'), join(path, 'index.ts')].find((p) => existsSync(p) && statSync(p).isFile());
 /** What a source imports: at once, re-exported, or on demand. */
 const specifiersOf = (code) => [...code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["'`]([^"'`\n]+)["'`]/g)].map((m) => m[1]);
@@ -101,6 +105,19 @@ function importedBy(file) {
   }
   return out;
 }
+/** A source without its comments. The two slashes of an address ("http://…") are not one. */
+const codeOf = (source) => source.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1');
+// The servers as a source names them: one of their ports as a number, the port the app publishes for the media server,
+// or the address the app is given for it.
+const NAMES_SERVER = new RegExp(`(?<![\\w.])(?:${LOCAL_SERVER_PORTS.join('|')})(?!\\w)|\\bBONZAI_SERVER_PORT\\b|\\bAPI_BASE\\b`);
+const MAKES_CALL = /\b(?:fetch|EventSource|WebSocket|XMLHttpRequest|sendBeacon)\s*\(|\baxios\b|\bio\s*\(/;
+/** Whether a source calls the media or the model server: it names one in its code, and it makes a network call. */
+const callsServersIn = (source) => { const code = codeOf(source); return NAMES_SERVER.test(code) && MAKES_CALL.test(code); };
+const callers = new Map();
+function callsServers(file) {
+  if (!callers.has(file)) callers.set(file, /\.(?:vue|m?js|ts)$/.test(file) && callsServersIn(readFileSync(join(repo, file), 'utf8')));
+  return callers.get(file);
+}
 const opensRoot = (text) => /\.goto\(\s*(?:url|`\$\{url\}\/?(?:[#?][^`]*)?`|url\s*\+\s*["'`]\/?(?:[#?][^"'`]*)?["'`])\s*[,)]/.test(text);
 /** What a test loads in its page: the scripts of the pages it opens and the addresses under /src it names. */
 function loadedInPage(text) {
@@ -110,60 +127,101 @@ function loadedInPage(text) {
   for (const page of pages) for (const [, script] of readFileSync(join(repo, page), 'utf8').matchAll(/src=["'](\/src\/[^"']+)["']/g)) out.add(script.slice(1));
   return [...out];
 }
-/** The imports that lead from what a test loads to a guarded view, or null where its tree reaches none. */
-function reachesGuardedView(text) {
+/** The imports that lead from what a test loads to the nearest module that calls the servers, or null where its tree holds none. */
+function reachesCaller(text) {
   const seen = new Set(), queue = loadedInPage(text), via = new Map();
   while (queue.length) {
     const file = queue.shift();
     if (seen.has(file)) continue;
     seen.add(file);
-    if (GUARDED_VIEWS.includes(file)) { const path = [file]; while (via.has(path[0])) path.unshift(via.get(path[0])); return path; }
+    if (callsServers(file)) { const path = [file]; while (via.has(path[0])) path.unshift(via.get(path[0])); return path; }
     for (const next of importedBy(file)) if (!seen.has(next)) { if (!via.has(next)) via.set(next, file); queue.push(next); }
   }
   return null;
 }
 const guardsServers = (text) => /^import [^;\n]*\bguardLocalServers\b[^;\n]*["']\.\/helpers\/local-servers\.mjs["']/m.test(text) && /\bguardLocalServers\(/.test(text.replace(/^import [^\n]*\n/gm, ''));
+// The tests that reached a caller without a guard on the day the rule followed the callers (2026-12-11). The list is
+// what is still to guard: a test leaves it when it guards, none joins it, and it never grows.
+const OWED_AT_MOST = 114;
+const owed = JSON.parse(readFileSync(join(dir, 'fixtures/servers-guard-owed.json'), 'utf8'));
+/** What the rule holds against one test: the way from its page to a caller, where it has no guard and is owed none. */
+const unguardedWay = (name, text) => { const path = reachesCaller(text); return path && !guardsServers(text) && !owed.includes(name) ? `${name}: ${path.join(' > ')}` : null; };
 
-test('a browser test whose page reaches the app, the company workspace or Roleplay answers or refuses every call to the app\'s own servers', () => {
-  for (const view of GUARDED_VIEWS) assert.ok(existsSync(join(repo, view)), `${view} is where the rule looks for it`);
+test('a browser test whose page reaches a module that calls the media or model server answers or refuses every call to them', () => {
+  // A caller names a server in its code and makes a network call.
+  assert.equal(callsServersIn("const base = window.electronAPI?.env?.API_BASE || 'http://127.0.0.1:65000';\nawait fetch(`${base}/pipelines/plan`);"), true);
+  assert.equal(callsServersIn("const port = window.BONZAI_SERVER_PORT || 65000;\nconst { data } = await axios.get(`http://localhost:${port}/downloads/list`);"), true);
+  assert.equal(callsServersIn("const socket = io(`http://127.0.0.1:${window.BONZAI_SERVER_PORT}`);"), true);
+  assert.equal(callsServersIn("await fetch('http://127.0.0.1:3002/health');"), true, 'the model server');
+  assert.equal(callsServersIn("// Image generation (via the media server, port 65000)\nawait fetch('https://example.org/prices');"), false, 'named in a comment only');
+  assert.equal(callsServersIn("/* port 3002 */\n<!-- Other endpoints (port 65000) -->\nawait fetch('/prices');"), false, 'named in a comment only');
+  assert.equal(callsServersIn("export const avatar = (path, port = window.BONZAI_SERVER_PORT || 65000) => `http://localhost:${port}/files/${path}`;"), false, 'writes an address, calls nothing');
+  assert.equal(callsServersIn("const stop = '\\u3002', wait = 30020, id = 'a65000';\nawait fetch('https://example.org/prices');"), false, 'a character code or a longer number is not a port');
+  assert.equal(callsServersIn("await prefetch('http://127.0.0.1:65000/files/a.png');"), false, 'another function');
+  // In the app: the downloader, the plan call agent-team-services reached, Roleplay and the built-in skills call; a
+  // module that names a server in comments, one that writes an address, and one that calls elsewhere do not.
+  for (const file of ['src/components/skills/SkillDownloader.vue', 'src/services/company/workflowExecution.js', 'src/components/skills/RoleplayChat.vue', 'src/skills/flagship.js', 'src/components/Generative3D.vue'])
+    assert.equal(callsServers(file), true, `${file} calls the app's servers`);
+  for (const file of ['src/config/web3.config.js', 'src/utils/agentAvatar.js', 'src/utils/roleplayVideo.js', 'src/services/companion.service.js', 'src/i18n/index.js'])
+    assert.equal(callsServers(file), false, `${file} calls neither server`);
   // Reached at once, through the main entry, through another page's script, and through a view that imports one.
-  const last = (text) => reachesGuardedView(text)?.at(-1) ?? null;
-  assert.equal(last("const { default: Dashboard } = await import('/src/components/company/CompanyDashboard.vue');"), 'src/components/company/CompanyDashboard.vue');
+  const last = (text) => reachesCaller(text)?.at(-1) ?? null;
   assert.equal(last("const { default: Chat } = await import('/src/components/skills/RoleplayChat.vue');"), 'src/components/skills/RoleplayChat.vue');
-  for (const opening of ["await page.goto(url);", "await page.goto(url, { waitUntil: 'load' });", "await page.goto(`${url}/`);", "await page.goto(`${url}/#/company`);", "await page.goto(url + '/');"])
-    assert.deepEqual(reachesGuardedView(opening)?.slice(0, 2), ['src/renderer.ts', 'src/App.vue'], opening);
-  assert.equal(last("const { default: App } = await import('/src/App.vue');"), 'src/App.vue');
-  const through = reachesGuardedView("const { default: Company } = await import(`${url}/src/components/Company.vue`);");
-  assert.deepEqual(through, ['src/components/Company.vue']);
+  assert.equal(last("const { default: Downloader } = await import('/src/components/skills/SkillDownloader.vue');"), 'src/components/skills/SkillDownloader.vue');
+  for (const opening of ["await page.goto(url);", "await page.goto(url, { waitUntil: 'load' });", "await page.goto(`${url}/`);", "await page.goto(`${url}/#/company`);", "await page.goto(url + '/');"]) {
+    const way = reachesCaller(opening);
+    assert.deepEqual([way?.[0], callsServers(way?.at(-1))], ['src/renderer.ts', true], opening);
+  }
+  // Every test the list of four views held is still held: each of those views leads to a caller.
+  for (const view of ['src/App.vue', 'src/components/Company.vue', 'src/components/company/CompanyDashboard.vue', 'src/components/skills/RoleplayChat.vue'])
+    assert.equal(callsServers(last(`const { default: View } = await import(\`\${url}/${view}\`);`)), true, `${view} leads to a caller`);
   // An import is followed however it is written: at once, re-exported, or on demand, where a view loaded later is
   // still mounted; and to its file whether or not the import writes the extension.
   assert.deepEqual(specifiersOf("import './a.css';\nimport B from \"./B.vue\";\nexport { c } from './c.js';\nconst D = defineAsyncComponent(() => import('./D.vue'));\nconst e = await import(`./e.js`);"),
     ['./a.css', './B.vue', './c.js', './D.vue', './e.js']);
   assert.deepEqual([onDisk(join(repo, 'src/renderer')), onDisk(join(repo, 'src/i18n')), onDisk(join(repo, 'src/App.vue')), onDisk(join(repo, 'src/no-such-file'))].map((found) => found?.slice(repo.length + 1)),
     ['src/renderer.ts', 'src/i18n/index.js', 'src/App.vue', undefined]);
-  // A view of the workspace that imports the dashboard or the chat reaches it; one that imports none does not.
+  // A view that imports a caller reaches it in one step; a page that loads none reaches none.
   const parents = readdirSync(join(repo, 'src/components')).filter((name) => name.endsWith('.vue')).map((name) => `src/components/${name}`)
-    .filter((file) => !GUARDED_VIEWS.includes(file) && importedBy(file).some((next) => GUARDED_VIEWS.includes(next)));
-  for (const parent of parents) assert.ok(reachesGuardedView(`await import('/${parent}');`)?.length === 2, `${parent} imports a guarded view`);
+    .filter((file) => !callsServers(file) && importedBy(file).some(callsServers));
+  assert.ok(parents.length >= 5, `views that import a caller (${parents.length})`);
+  for (const parent of parents) assert.equal(reachesCaller(`await import('/${parent}');`)?.length, 2, `${parent} imports a caller`);
   for (const apart of ["await page.goto(`${url}/src/assets/tokens.css`);", "await page.goto(new URL('/src/assets/tokens.css', url).href);", "await import('/src/App.vue?vue&type=style&index=0&lang.css');",
     "readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8');", "readFileSync(new URL('../src/components/skills/RoleplayChat.vue', import.meta.url), 'utf8');", "await page.goto(dev.url);",
     "await import('/src/components/company/CompanyContextSent.vue');", "await import('/src/components/skills/RoleplayVideoPlayer.vue');", "await import('/src/i18n/index.js');"])
-    assert.equal(reachesGuardedView(apart), null, apart);
+    assert.equal(reachesCaller(apart), null, apart);
   // Loading the helper is not guarding: the browser, or its context, is handed to it.
   assert.equal(guardsServers("import { guardLocalServers } from './helpers/local-servers.mjs';\nconst browser = await guardLocalServers(await chromium.launch());\n"), true);
   assert.equal(guardsServers("import { guardLocalServers } from './helpers/local-servers.mjs';\nconst browser = await chromium.launch();\n"), false, 'imported and never called');
   assert.equal(guardsServers("const browser = await guardLocalServers(await chromium.launch());\n"), false, 'called and never imported');
   assert.equal(guardsServers("test('x', async () => { const { guardLocalServers } = await import('./helpers/local-servers.mjs'); await guardLocalServers(browser); });\n"), false, 'loaded inside a test, after its hooks could count');
 
-  const unguarded = [], covered = [];
+  const unguarded = [], covered = [], settled = [];
   for (const name of readdirSync(dir).filter((file) => file.endsWith('.browser.test.mjs'))) {
-    const text = readFileSync(join(dir, name), 'utf8'), path = reachesGuardedView(text);
-    if (!path) continue;
-    covered.push(name);
-    if (!guardsServers(text)) unguarded.push(`${name}: ${path.join(' > ')}`);
+    const text = readFileSync(join(dir, name), 'utf8'), way = reachesCaller(text);
+    if (way) covered.push(name);
+    if (owed.includes(name) && (!way || guardsServers(text))) settled.push(`${name}: ${way ? 'guards its browser now' : 'reaches no caller any more'}`);
+    const fault = unguardedWay(name, text);
+    if (fault) unguarded.push(fault);
   }
-  assert.ok(covered.length >= 40, `the rule reads the tests that reach those views (${covered.length})`);
+  for (const name of owed) if (!existsSync(join(dir, name))) settled.push(`${name}: no such test`);
+  assert.ok(covered.length >= 150, `the rule reads the tests that reach a caller (${covered.length})`);
   assert.deepEqual(unguarded, [], "import { guardLocalServers } from './helpers/local-servers.mjs' and guard the browser with it");
+  // The list of tests still to guard says only what is true, and gets shorter.
+  assert.deepEqual(settled, [], 'take these off test/fixtures/servers-guard-owed.json');
+  assert.deepEqual(owed, [...new Set(owed)].sort(), 'the list names each test once, in order');
+  assert.ok(owed.length <= OWED_AT_MOST, `the list of tests still to guard never grows (${owed.length} > ${OWED_AT_MOST})`);
+
+  // The test that showed the gap: it mounts AgentTeamServices.vue, which no list of views held, and its page asked the
+  // media server for /pipelines/plan. It guards and is owed nothing, so the rule names it the day its guard is taken
+  // away, and names a new test that loads a caller's view.
+  const services = readFileSync(join(dir, 'agent-team-services.browser.test.mjs'), 'utf8');
+  assert.equal(unguardedWay('agent-team-services.browser.test.mjs', services), null);
+  const bare = services.replace(/^import [^\n]*\bguardLocalServers\b[^\n]*\n/m, '').replace(/await guardLocalServers\(/g, 'await (');
+  const named = unguardedWay('agent-team-services.browser.test.mjs', bare) ?? '';
+  assert.match(named, /^agent-team-services\.browser\.test\.mjs: src\/components\/chat\/AgentTeamServices\.vue > /);
+  assert.equal(callsServers(named.split(' > ').at(-1)), true, named);
+  assert.match(unguardedWay('a-new-view.browser.test.mjs', "await import('/src/components/AgentWorkersPanel.vue');") ?? '', /^a-new-view\.browser\.test\.mjs: src\/components\/AgentWorkersPanel\.vue > src\/services\/company\/workflowExecution\.js$/);
 });
 
 // Review 45, harness item 2, and review 48. On a server that had just started, the first two to four browser tests of
