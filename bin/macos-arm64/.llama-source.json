@@ -1,6 +1,6 @@
 {
-  "ref": "00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f",
-  "sha": "00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f",
+  "ref": "master",
+  "sha": "ad4b0a3092d6ceec471ec6c973adbba817380351",
   "cmakeFlags": [
     "-DGGML_RPC=ON",
     "-DCMAKE_BUILD_TYPE=Release",
@@ -20,5 +20,5 @@
     "-DGGML_NATIVE=OFF",
     "-DCMAKE_OSX_ARCHITECTURES=arm64"
   ],
-  "builtAt": "2026-11-27T09:53:41.069Z"
+  "builtAt": "2026-12-11T14:57:45.097Z"
 }
