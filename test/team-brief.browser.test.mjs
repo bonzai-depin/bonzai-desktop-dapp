@@ -613,3 +613,62 @@ test("the sales view reads a new case's sentence with the brief's reader", { ski
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Review 37, item 5. The list of customer cases worded a follow-up day on the device's clock, the form on the team's:
+// for an owner in Los Angeles with a team in Auckland the list said the 13th and the form the 14th. Both now read
+// the day kept, in the team's zone.
+test("a case's follow-up day reads the same in the list and in its form, far from the team's zone", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "America/Los_Angeles" });
+    const page = await context.newPage(), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await keepLocal(page);
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
+    assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), "America/Los_Angeles", "the device is far from the team");
+    await page.evaluate(async (servedDeps) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { default: Sales } = await import("/src/components/company/CompanySales.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      const { noonOf } = await import("/src/shared/proposalDay.js");
+      i18n.setLocale("fr");
+      const zone = "Pacific/Auckland";
+      const record = (id, title, customer, date) => ({ id, revision: 1, type: "opportunity", stage: "proposal", title, customer, clientId: null, scope: "Contrat annuel", evidenceReference: "", amountCents: 120000, nextAt: date ? noonOf(date, zone) : null });
+      // The day each case was saved with, read back as the device's own clock said it before.
+      window.__device = new Date(noonOf("2026-12-14", zone)).toLocaleDateString("fr");
+      window.electronAPI = { db: { team: { brief: async () => ({}) },
+        companySales: { snapshot: async () => ({ timeZone: zone, records: [record("s1", "Contrat chaudières", "Dupont", "2026-12-14"), record("s2", "Renouvellement", "Martin", "2027-01-01"), record("s3", "Sans relance", "Durand", null)], incoming: [], teams: [], clients: [] }), onChanged: () => () => {} } } };
+      window.__app = createApp({ render: () => h(Sales, { companyId: "sales-team" }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    }, await servedDepsVersion(url));
+    const cases = page.locator(".sales-select");
+    await cases.first().waitFor();
+    assert.equal(await page.evaluate(() => window.__device), "13/12/2026", "this device's own clock reads the day before");
+    const said = async (i) => ((await cases.nth(i).locator(".sales-record-meta small").textContent().catch(() => "")) || "").trim();
+    assert.deepEqual([await said(0), await said(1)], ["Suivi · 14/12/2026", "Suivi · 01/01/2027"], "the list says the day kept, on the team's clock");
+    assert.equal(await cases.nth(2).locator(".sales-record-meta small").count(), 0, "a case with no follow-up says no day");
+    // Opened, the form shows that same day.
+    await cases.first().click();
+    const field = page.locator('.sales-fields input[type="date"]');
+    assert.equal(await field.inputValue(), "2026-12-14");
+    await cases.nth(1).click();
+    assert.equal(await field.inputValue(), "2027-01-01");
+    const shots = process.env.BONZAI_SHOTS_DIR;
+    if (shots) {
+      const { mkdirSync } = await import("node:fs");
+      mkdirSync(shots, { recursive: true });
+      for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await page.evaluate(() => Promise.all([document.fonts.ready, ...document.getAnimations().map((a) => a.finished)]));
+        await page.screenshot({ path: `${shots}/sales-followup-day-${theme}-${width}.png`, fullPage: true });
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+

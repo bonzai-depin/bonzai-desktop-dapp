@@ -3,7 +3,7 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runFixture } from './helpers/company-fixture.mjs';
-import { clockAt, instantAt, noonOf, dateIn, slotWords, zoneNote, slotZone } from '../src/shared/proposalDay.js';
+import { clockAt, instantAt, noonOf, dateIn, dayWords, slotWords, zoneNote, slotZone } from '../src/shared/proposalDay.js';
 import { maintenanceProposalCard } from '../src/services/company/approvalCard.js';
 
 // Review 34, item 4. A visit is kept on its contract's clock and a follow-up on its team's calendar, wherever the
@@ -69,3 +69,47 @@ test('a follow-up day stays the day picked however often it is saved, in Aucklan
     try { await runFixture('test/fixtures/company/sales-followup-day.js', /Sales follow-up day passed/); } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
   }
 });
+
+// Review 37, item 5. The list of customer cases worded a follow-up day on the device's clock, while the form it opens
+// shows and saves the day on the team's: for an owner far from the team the list was a day off the form. The day is
+// kept at noon in the team's zone, and the list now says that day, in that zone, on any device.
+test('a kept day is said as the day its date field shows, whatever the device', { skip: !!process.env.BONZAI_ZONE_CHILD }, () => {
+  const TEAMS = ['Pacific/Kiritimati', 'Pacific/Auckland', 'Asia/Tokyo', 'Europe/Paris', 'UTC', 'America/Martinique', 'America/Los_Angeles', 'Pacific/Pago_Pago'];
+  const DATES = ['2026-12-14', '2026-12-31', '2027-01-01', '2027-03-28'];
+  // Here first: the words are the date the field shows, day and month and year, in the reader's order.
+  for (const zone of TEAMS) for (const date of DATES) {
+    const kept = noonOf(date, zone), [year, month, day] = date.split('-');
+    assert.equal(dateIn(kept, zone), date, `${zone} ${date}`);
+    assert.equal(dayWords(kept, 'fr', zone), `${day}/${month}/${year}`, `${zone} ${date}`);
+    assert.equal(dayWords(kept, 'en-US', zone), `${Number(month)}/${Number(day)}/${year}`, `${zone} ${date}`);
+    assert.equal(dayWords(kept, 'ja', zone), `${year}/${Number(month)}/${Number(day)}`, `${zone} ${date}`);
+  }
+  // No day is no words, and a zone no calendar holds reads as the form does (UTC): list and form never part.
+  for (const none of [null, undefined, NaN, 'demain', 8.7e15]) assert.equal(dayWords(none, 'fr', 'Europe/Paris'), '');
+  const kept = noonOf('2026-12-14', 'Pacific/Auckland');
+  assert.equal(dayWords(kept, 'fr', 'Mars/Olympus'), '13/12/2026');
+  assert.equal(dateIn(kept, 'Mars/Olympus'), '2026-12-13');
+  assert.equal(dayWords(kept, 'fr', 'Pacific/Auckland', { weekday: 'long', day: 'numeric', month: 'long' }), 'lundi 14 décembre');
+  // Then on devices at both ends of the clock and in between: the same words everywhere, where the device's own
+  // clock would have said another day for some of the thirty-two.
+  const code = `import { noonOf, dayWords } from ${JSON.stringify(new URL('../src/shared/proposalDay.js', import.meta.url).href)};
+    const out = { said: [], device: [] };
+    for (const zone of ${JSON.stringify(TEAMS)}) for (const date of ${JSON.stringify(DATES)}) {
+      const kept = noonOf(date, zone);
+      out.said.push(dayWords(kept, 'fr', zone));
+      out.device.push(new Date(kept).toLocaleDateString('fr'));
+    }
+    console.log(JSON.stringify(out));`;
+  const expected = TEAMS.flatMap(() => DATES.map((date) => date.split('-').reverse().join('/')));
+  let off = 0;
+  for (const TZ of ['Pacific/Kiritimati', 'Pacific/Auckland', 'Europe/Paris', 'America/Los_Angeles', 'Pacific/Pago_Pago']) {
+    const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...env, TZ }, encoding: 'utf8' });
+    assert.equal(run.status, 0, `${TZ}\n${run.stderr}`);
+    const { said, device } = JSON.parse(run.stdout.trim());
+    assert.deepEqual(said, expected, TZ);
+    off += device.filter((words, i) => words !== expected[i]).length;
+  }
+  assert.ok(off > 0, 'the device clock is a day off for some of these: the reason the list reads the team zone');
+});
+

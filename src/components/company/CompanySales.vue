@@ -22,7 +22,7 @@
          <div v-if="caseFilter" class="sales-filter"><span class="company-caption">{{ salesMetrics.find(m=>m.id===caseFilter)?.label }}</span><button class="bz-btn bz-btn--ghost bz-btn--sm" @click="caseFilter=''">{{ ui('Clear filters') }}</button></div>
          <p v-if="!state.records.length" class="company-muted">{{ t('Start with an enquiry, renewal or customer feedback.', 'Commencez par une demande, un renouvellement ou un retour client.') }}</p>
          <p v-else-if="!filteredRecords.length" class="company-muted">{{ ui('No matching records.') }}</p>
-         <button v-for="record in filteredRecords" :key="record.id" class="sales-card sales-select" :class="{selected:form?.id===record.id}" :aria-pressed="form?.id===record.id" @click="edit(record)"><strong>{{ record.title }}</strong><span>{{ record.customer }}</span><span class="sales-record-meta"><span>{{ stageName(record.stage) }}</span><small v-if="record.nextAt" :class="{'is-due':isDue(record)}">{{ t('Follow-up', 'Suivi') }} · {{ new Date(record.nextAt).toLocaleDateString(i18n.state.locale) }}</small></span></button>
+         <button v-for="record in filteredRecords" :key="record.id" class="sales-card sales-select" :class="{selected:form?.id===record.id}" :aria-pressed="form?.id===record.id" @click="edit(record)"><strong>{{ record.title }}</strong><span>{{ record.customer }}</span><span class="sales-record-meta"><span>{{ stageName(record.stage) }}</span><small v-if="record.nextAt" :class="{'is-due':isDue(record)}">{{ t('Follow-up', 'Suivi') }} · {{ followupDay(record) }}</small></span></button>
         </aside>
         <form v-if="form" class="sales-card" data-tour="sales-case-form" @submit.prevent="save">
           <header class="sales-record-head"><span class="company-caption">{{ form.customer || t('New prospect','Nouveau prospect') }}</span><h3>{{ form.title || t('New customer case','Nouveau dossier client') }}</h3></header>
@@ -64,7 +64,7 @@ import {formatRoleTitle} from '../../services/company/presentation.js';
 import {nothingText} from '../../services/company/teamCopy.js';
 import {operationText,operationError} from '../../i18n/operations.js';
 import {i18n} from '../../i18n/index.js';
-import {dateIn} from '../../shared/proposalDay.js';
+import {dateIn,dayWords} from '../../shared/proposalDay.js';
 const props=defineProps({companyId:String,incomingOnly:Boolean,sites:{type:Array,default:()=>[]},models:{type:Array,default:()=>[]}}), emit=defineEmits(['open-work-order']);
 const ui=text=>operationText(text,i18n.state.locale);
 const t=(en,fr)=>i18n.state.locale.startsWith('fr')?fr:operationText(en,i18n.state.locale);
@@ -89,6 +89,8 @@ async function read(){
  }catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}
 }
 async function file(fields){await act(async()=>{const done=await team.fileProposal(props.companyId,{domain:'sales',fields,proposed:heard.value.proposal.fields,text:heard.value.text,confirmed:true});heard.value=null;said.value='';telling.value=false;await load();const saved=state.value.records.find(r=>r.id===done.ref.id);if(saved)edit(saved);});}
+/* The follow-up day of a case, on the team's clock: the day its form shows and saves, wherever the list is read (review 37). */
+const followupDay=r=>dayWords(r.nextAt,i18n.state.locale,state.value.timeZone);
 const isDue=r=>r.nextAt && r.nextAt<=Date.now() && !['lost','closed'].includes(r.stage);
 const filteredRecords=computed(()=>state.value.records.filter(r=>(!caseFilter.value || (caseFilter.value==='followup'?isDue(r):caseFilter.value==='active'?!['closed','lost'].includes(r.stage):r.stage===caseFilter.value)) && [r.title,r.customer,r.scope].some(v=>String(v||'').toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))));
 const salesMetrics=computed(()=>[

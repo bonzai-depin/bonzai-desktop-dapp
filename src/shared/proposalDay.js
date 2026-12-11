@@ -73,6 +73,17 @@ export function dateIn(ms, timeZone = "UTC") {
   const c = clockIn(ms, zoneOf(timeZone)), two = (n) => String(n).padStart(2, "0");
   return c.year < 1 || c.year > 9999 ? "" : `${String(c.year).padStart(4, "0")}-${two(c.month)}-${two(c.day)}`;
 }
+/**
+ * The calendar date of an instant in a time zone, in the reader's words: the day a date field shows (`dateIn`), said.
+ * "" for no date. A day kept at noon in the team's zone is another date on a device far from it, so a list worded on
+ * the device's clock disagreed with the form it opens (review 37): both now read the one day, in the one zone.
+ */
+export function dayWords(ms, locale, timeZone = "UTC", options = {}) {
+  const date = dateIn(ms, timeZone);
+  if (!date) return "";
+  const [year, month, day] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(new Date(utcOf(year, month, day)));
+}
 /** The instant a wall clock (a day count and the minutes into that day) names in a time zone. */
 function instantOf(day, minutes, timeZone) {
   const wanted = day * DAY_MS + minutes * 60000;
