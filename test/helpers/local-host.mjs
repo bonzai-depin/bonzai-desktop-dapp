@@ -11,6 +11,19 @@ export const LOCAL_HOSTS = Object.freeze(["localhost", "127.0.0.1", "[::1]"]);
 export const cleanAddress = (address) => String(address ?? "").replace(/\/+$/, "");
 if (process.env.BONZAI_UI_URL) process.env.BONZAI_UI_URL = cleanAddress(process.env.BONZAI_UI_URL);
 
+// Before a browser test's own first line, once in its process: the server is asked for what the test names, until the
+// first page finds it ready, and a server that reloaded a script the test imports is refused with that reason, here
+// and around each test (warm-server.mjs). Any other program that loads this helper asks nothing of a server.
+if (process.env.BONZAI_UI_URL && /\.browser\.test\.mjs$/.test(process.argv[1] || "")) {
+  const { prepare } = await import("./warm-server.mjs");
+  const check = await prepare(process.env.BONZAI_UI_URL, process.argv[1]);
+  if (check) {
+    const { beforeEach, afterEach } = await import("node:test");
+    beforeEach(check);
+    afterEach(check);
+  }
+}
+
 /** Whether an address (a string or a URL) names this machine. */
 export function isLocalHost(address) {
   try {
