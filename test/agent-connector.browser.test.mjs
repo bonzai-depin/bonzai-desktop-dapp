@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 // The connector for agents on this device (TEAM_OUTCOMES standard 8), as the owner sees it in a team's
 // Connectors: off by default, switched on by the owner's click with a token shown once, the team's privacy
@@ -47,7 +48,7 @@ async function mount(page, { theme = 'dark', locale = 'en', charter, enabled = f
 
 const upkeep = { id: 'upkeep', name: 'Maintenance Sud', template: { id: 'hvac_residential' } };
 const sales = { id: 'sales', name: 'Ventes', template: { id: 'sales_team' }, privacy: { providers: true } };
-const launch = () => chromium.launch({ channel: 'chrome', headless: true });
+const launch = async () => guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
 const context = (browser, width = 1440) => browser.newContext({ viewport: { width, height: 1000 }, timezoneId: 'America/Martinique', locale: 'en-US', permissions: ['clipboard-read', 'clipboard-write'] });
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 

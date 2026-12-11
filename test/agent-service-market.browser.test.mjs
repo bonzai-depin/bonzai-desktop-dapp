@@ -2,6 +2,7 @@ import './helpers/local-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url=process.env.BONZAI_UI_URL;
 async function mount(page){
  await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.continue():r.abort());
@@ -34,7 +35,7 @@ async function mount(page){
  });
 }
 test('market shows licensed expertise, pins payment to the offer and keeps drafts private across themes and sizes',{skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});try{
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await mount(page);
   await page.getByRole('button',{name:'Find agents',exact:true}).click();await page.locator('.worker-choice').click();await page.locator('.service-package').waitFor();
   assert.match(await page.locator('.service-package').innerText(),/No redistribution/);

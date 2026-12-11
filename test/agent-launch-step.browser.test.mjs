@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 // The launch step mounted alone, with the props agent creation gives it and spies for its actions.
@@ -41,7 +42,7 @@ const filled = (page) => page.evaluate(() => [...document.querySelectorAll('.bz-
   .map((b) => [...b.childNodes].filter((n) => !n.classList?.contains('material-symbols-outlined')).map((n) => n.textContent).join('').trim()));
 
 test('step 3 separates slot attachment, identity, atomic issuance and wallet-free roleplay, and says why each step waits', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -98,7 +99,7 @@ test('step 3 separates slot attachment, identity, atomic issuance and wallet-fre
 // A slot purchase is money on chain: what became of it is the journal's to say, not the step's. After a restart the step
 // shows a purchase still awaiting confirmation, blocks another, and settles it when checked; the network is stubbed.
 test('a slot purchase awaiting confirmation outlives a restart, blocks another and settles when checked', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -221,7 +222,7 @@ const pendingLine = (page, n) => page.getByRole('status').filter({ hasText: 'Con
 // unknown, and a check reads its calldata from the network. A purchase (mintSlots) settles and the next one goes on.
 const unknownPending = 'A transaction to the slot collection is awaiting confirmation; this device did not keep what it was for. Check your wallet before a purchase.';
 test('a slot purchase journaled without its purpose shows as unknown, settles as a purchase once its calldata is read, and the next purchase reaches the wallet', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -246,7 +247,7 @@ test('a slot purchase journaled without its purpose shows as unknown, settles as
 // then as "Slot minted". Read from the network, an identity publish is not a purchase and leaves the step; one whose
 // calldata the network does not give settles as unknown, never as a slot minted.
 test('an identity publish journaled without its purpose is never said to have minted a slot', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -274,7 +275,7 @@ test('an identity publish journaled without its purpose is never said to have mi
 // purchase the step had not yet shown still stops the next one, and then shows; one still in the wallet's hands, not
 // yet journaled, is said in words, and the step shows it once the wallet submits it.
 test('only the connected account\'s slot purchase shows and blocks; a blocked purchase shows why; one in the wallet\'s hands says so', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -320,7 +321,7 @@ test('only the connected account\'s slot purchase shows and blocks; a blocked pu
 // as a late answer could still submit; after two minutes the step offers to stop waiting, with a tip to check the
 // wallet first. Stopping ends the wait without a failure, and a purchase the wallet sends late is still found.
 test('a purchase the wallet does not answer can be stopped after two minutes, and a late one is still found', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -377,7 +378,7 @@ test('a purchase the wallet does not answer can be stopped after two minutes, an
 // Review 36, D2: the hold on a purchase in the wallet's hands is the account's. Another account connected meanwhile
 // is not held by it: it buys, and its own purchase reaches the wallet.
 test('a purchase in the wallet\'s hands does not hold another account', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -403,7 +404,7 @@ test('a purchase in the wallet\'s hands does not hold another account', { skip: 
 // A receipt the network will not give is a failed check, in the screen's words, with what the network said in the
 // tip; the purchase stays pending, and the next check settles it.
 test('a slot purchase whose receipt cannot be read stays pending, and the check says why in its tip', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -424,7 +425,7 @@ test('a slot purchase whose receipt cannot be read stays pending, and the check 
 });
 
 test('roleplay waits for a generated, saved agent and says so', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } });
     await mount(page, { agent: null });
@@ -443,7 +444,7 @@ test('roleplay waits for a generated, saved agent and says so', { skip: !url, ti
 });
 
 test('a failed step says so plainly and keeps what the wallet said in a tip the keyboard reaches', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } });
     const raw = 'execution reverted: 0xdeadbeef (action="estimateGas", code=CALL_EXCEPTION)';
@@ -460,7 +461,7 @@ test('a failed step says so plainly and keeps what the wallet said in a tip the 
 });
 
 test('the launch step speaks the reader’s language, its reasons included', { skip: !url, timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } });
     await mount(page);

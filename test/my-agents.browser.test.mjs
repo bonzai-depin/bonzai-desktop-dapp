@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('owned agents show issued and unissued holdings, augment selection and clear on wallet change',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
  const page=await browser.newPage({viewport:{width:1280,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${url}/src/assets/tokens.css`);
@@ -59,7 +60,7 @@ test('owned agents show issued and unissued holdings, augment selection and clea
 // My Agents speaks the reader's language: its states, actions and count come from the catalog, and a failed load is
 // one sentence that says what to do, not the service's words.
 test('owned agents are worded in the reader language, and a failed load says what to do',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
  const page=await browser.newPage({viewport:{width:1280,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${url}/src/assets/tokens.css`);
