@@ -18,9 +18,9 @@
       "radius": 1
     },
     "app": {
-      "fontSize": 880,
-      "spacing": 1464,
-      "radius": 281
+      "fontSize": 875,
+      "spacing": 1462,
+      "radius": 280
     }
   },
   "clean": [

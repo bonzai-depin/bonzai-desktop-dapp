@@ -88,15 +88,15 @@ export default useBonzaiWeb3;`);
     // Odile is 70: her chat so far is found, and resumes; a fresh start, which would delete it, waits for the fix.
     await portrait(odile.name).click();
     await stageNotice.filter({ hasText: 'Odile Marchand breaks a companion rule. Its age must be a number from 21 to 60.' }).waitFor();
-    await page.waitForFunction(() => document.querySelector('.roleplay-primary-start')?.textContent.includes('Start New / Resume'));
+    await page.waitForFunction(() => document.querySelector('.roleplay-primary-start')?.textContent.includes('Resume or start over'));
     assert.ok(!(await start.isDisabled()), 'her chat can be resumed');
     await start.click();
     const manager = page.locator('.session-manager-overlay');
-    const fresh = manager.getByRole('button', { name: 'Start Fresh' });
+    const fresh = manager.getByRole('button', { name: 'Delete and start over' });
     await fresh.waitFor();
     assert.ok(await fresh.isDisabled());
     assert.equal(await described(fresh), 'Fix Odile Marchand before starting a new chat. Its chats so far can be resumed.');
-    assert.ok(!(await manager.getByRole('button', { name: 'Resume Session' }).isDisabled()));
+    assert.ok(!(await manager.getByRole('button', { name: 'Resume session' }).isDisabled()));
     assert.ok(await page.evaluate(() => window.chats.every((key) => !!window.saved.roleplaySessions[key])), 'her chats are kept');
     await manager.locator('button').first().click();
     await manager.waitFor({ state: 'detached' });

@@ -10,6 +10,7 @@ import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
 import { roleplayScenarioMessages, builtInScenarioIds } from '../src/i18n/roleplay-scenarios.js';
 import { messages } from '../src/i18n/messages.js';
 import { shellScreenMessages } from '../src/i18n/screen-shell.js';
+import { rcDownloadMessages } from '../src/i18n/rc-downloads.js';
 import { routeModuleStub } from './helpers/module-stub.mjs';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
@@ -1119,6 +1120,153 @@ test('the settings and the role profile read in French, and the profile saves wh
       assert.deepEqual(fit, { past: [], sideBySide: width > 720, inRow: true, apart: true }, `${width}: ${JSON.stringify(fit)}`);
       if (process.env.BONZAI_UI_SCREENSHOTS) await page.locator('.roleplay-settings').screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-settings-fr-${width}.png` });
     }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The start panel and the saved-session dialog, in French. Ready, the panel starts a session, or, with one saved for
+// these choices, offers to resume it or start over. Without the language or image model it says which to download;
+// with media turned on whose models are missing, it offers to download them or start without them. Each state has one
+// filled button. The dialog names the companion and the scenario, counts the messages, says when the session was last
+// used and that starting over deletes it, takes focus on Resume, closes with Escape, and gives focus back.
+test('the start panel and the saved-session dialog read in French, one filled button each', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('dialog', (dialog) => { errors.push(`a native dialog: ${dialog.message()}`); dialog.dismiss(); });
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    const plural = (line, count) => line.split('|')[count === 1 ? 0 : 1].trim();
+    const media = rcDownloadMessages.fr.rcDownloads.mediaOption;
+    await mountRoster(page);
+    await page.evaluate(() => { window.setLocale('fr'); document.body.style.background = 'var(--bz-canvas)'; });
+    const selector = page.getByRole('region', { name: fr.companionSelector });
+    await selector.getByRole('button', { name: 'Mira Sol', exact: true }).first().click();
+    await selector.getByRole('button', { name: fr.chosen, exact: true }).waitFor();
+    const tipOf = (locator) => locator.evaluate((element) => element.__bzTip);
+    // A button's words, without its icon's ligature.
+    const words = (locator) => locator.evaluate((button) => [...button.childNodes]
+      .filter((node) => !node.classList?.contains('material-symbols-outlined')).map((node) => node.textContent).join('').trim());
+    const startReads = (label) => page.waitForFunction((label) => {
+      const button = document.querySelector('.roleplay-primary-start');
+      return button && [...button.childNodes].filter((node) => !node.classList?.contains('material-symbols-outlined')).map((node) => node.textContent).join('').trim() === label;
+    }, label);
+    const panel = page.locator('.roleplay-start-panel');
+    const start = panel.locator('.roleplay-primary-start');
+    const filled = () => panel.locator('.bz-btn--agent-cta').count();
+    const state = (values) => page.evaluate((values) => {
+      const setup = window.chat.setupState;
+      for (const [key, value] of Object.entries(values.models || {})) setup.modelAvailability[key] = value;
+      Object.assign(setup.settings, values.settings || {});
+    }, values);
+
+    // With the servers stopped the image model reads as missing, and the start says so; with it there, the start is ready.
+    await panel.locator('.roleplay-start-note', { hasText: fr.startNeedsImage }).waitFor();
+    await state({ models: { image_turbo: true } });
+    // Ready, nothing saved: Start.
+    await startReads(fr.startRoleplay);
+    await panel.locator('.roleplay-start-note').waitFor({ state: 'detached' });
+    assert.equal(await start.isDisabled(), false);
+    assert.deepEqual(await tipOf(start), { name: fr.startRoleplay, text: fr.startRoleplayTip });
+    assert.equal(await filled(), 1);
+
+    // No language model, then neither model, then no image model: the start waits, and says which to download.
+    for (const [models, line] of [
+      [{ llm_nemomix_12b_heretic: false }, fr.startNeedsLanguage],
+      [{ image_turbo: false }, fr.startNeedsBoth],
+      [{ llm_nemomix_12b_heretic: true }, fr.startNeedsImage],
+    ]) {
+      await state({ models });
+      await panel.locator('.roleplay-start-note', { hasText: line }).waitFor();
+      assert.equal(await start.isDisabled(), true, line);
+      assert.deepEqual(await tipOf(start), { name: fr.startRoleplay, text: line });
+      assert.equal(await filled(), 1);
+    }
+    if (process.env.BONZAI_UI_SCREENSHOTS) await panel.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-start-needs-fr.png` });
+    await state({ models: { image_turbo: true } });
+
+    // Voice turned on without its model, then video too: download them, or start without them.
+    await state({ settings: { enableAudio: true }, models: { audio_quality: false } });
+    await panel.locator('.roleplay-start-note', { hasText: fill(plural(fr.missingMediaModels, 1), { media: media.audio.name }) }).waitFor();
+    assert.equal(await words(start), plural(fr.downloadMissingModels, 1));
+    await state({ settings: { enableVideo: true }, models: { video_sota: false } });
+    const both = new Intl.ListFormat('fr', { type: 'conjunction' }).format([media.audio.name, media.video.name]);
+    await panel.locator('.roleplay-start-note', { hasText: fill(plural(fr.missingMediaModels, 2), { media: both }) }).waitFor();
+    assert.equal(await words(start), fill(plural(fr.downloadMissingModels, 2), { count: 2 }));
+    assert.deepEqual(await tipOf(start), { name: fill(plural(fr.downloadMissingModels, 2), { count: 2 }), text: fill(fr.downloadMissingModelsTip, { media: both }) });
+    const without = panel.getByRole('button', { name: fill(fr.startWithoutMedia, { media: both }), exact: true });
+    assert.equal(await without.isDisabled(), false);
+    assert.deepEqual(await tipOf(without), { name: fill(fr.startWithoutMedia, { media: both }), text: fill(fr.startWithoutMediaTip, { media: both }) });
+    assert.equal(await filled(), 1);
+    if (process.env.BONZAI_UI_SCREENSHOTS) await panel.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-start-media-fr.png` });
+    await state({ settings: { enableAudio: false, enableVideo: false }, models: { audio_quality: true, video_sota: true } });
+
+    // A session saved for these choices: the start offers to resume it or start over.
+    const day = Date.UTC(2026, 11, 10, 9, 30);
+    const saved = await page.evaluate((day) => {
+      const setup = window.chat.setupState;
+      const key = setup.currentSessionKey;
+      const session = { companion: setup.selectedCompanion, scenario: setup.selectedScenario, settings: { ...setup.settings }, updatedAt: day,
+        history: Array.from({ length: 4 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: `line ${index}` })) };
+      setup.savedSessions[key] = session;
+      return { key, scenario: setup.selectedScenario.id, level: setup.settings.contentLevel, mode: setup.responseMode,
+        date: new Intl.DateTimeFormat('fr', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(day)) };
+    }, day);
+    await startReads(fr.resumeOrStartOver);
+    assert.deepEqual(await tipOf(start), { name: fr.resumeOrStartOver, text: fr.resumeOrStartOverTip });
+
+    // The dialog: who, where, how long, when, and what starting over does.
+    await start.click();
+    const dialog = page.getByRole('dialog', { name: fr.sessionFound });
+    await dialog.waitFor();
+    const scene = roleplayScenarioMessages.fr.roleplayScenarios[saved.scenario].name;
+    const level = fr[{ pg: 'levelPg', pg13: 'levelPg13', mature: 'levelMature', adult: 'levelAdult' }[saved.level]];
+    const mode = saved.mode.split('+').map((part) => fr[{ text: 'modeText', image: 'modeImage', audio: 'modeAudio', video: 'modeVideo' }[part]]).join(' + ');
+    const lede = dialog.locator('.session-manager__lede');
+    assert.equal((await lede.textContent()).trim(), fill(fr.sessionFoundBody, { name: 'Mira Sol', scene, level, mode }));
+    assert.deepEqual(await lede.locator('strong').allTextContents(), ['Mira Sol', scene]);
+    assert.deepEqual((await dialog.locator('.session-manager__meta').allTextContents()).map((line) => line.trim()),
+      [`${fill(plural(fr.messageCount, 4), { count: 4 })} · ${fill(fr.lastActivity, { date: saved.date })}`, fr.startOverWarning]);
+    const resume = dialog.getByRole('button', { name: fr.resumeSession, exact: true });
+    const over = dialog.getByRole('button', { name: fr.startOver, exact: true });
+    assert.deepEqual(await tipOf(resume), { name: fr.resumeSession, text: fr.resumeSessionTip });
+    assert.deepEqual(await tipOf(over), { name: fr.startOver, text: fill(fr.startOverTip, { name: 'Mira Sol' }) });
+    assert.equal(await dialog.getByRole('button', { name: messages.fr.common.close, exact: true }).count(), 1);
+    assert.equal(await dialog.locator('.bz-btn--agent-cta').count(), 1, 'Resume is the one filled button');
+    assert.ok(await resume.evaluate((button) => document.activeElement === button), 'focus starts on Resume');
+
+    // It fits the smallest window, with its buttons inside it.
+    await waitForFonts(page);
+    for (const width of [1280, 712]) {
+      await page.setViewportSize({ width, height: width > 720 ? 900 : 600 });
+      const fit = await dialog.evaluate((box) => {
+        const edge = box.getBoundingClientRect();
+        const out = [...box.querySelectorAll('button, p, h3')].filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.left < edge.left - 0.5 || rect.right > edge.right + 0.5;
+        }).map((element) => element.className);
+        return { out, inWindow: edge.left >= 0 && edge.right <= innerWidth && edge.top >= 0 && edge.bottom <= innerHeight };
+      });
+      assert.deepEqual(fit, { out: [], inWindow: true }, `${width}: ${JSON.stringify(fit)}`);
+      if (process.env.BONZAI_UI_SCREENSHOTS) await page.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-session-found-fr-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 1000 });
+
+    // Escape closes it, and focus goes back to the start button; the session is kept.
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.ok(await start.evaluate((button) => document.activeElement === button), 'focus is back on the start button');
+    assert.ok(await page.evaluate((key) => Boolean(window.chat.setupState.savedSessions[key]), saved.key));
+    // Delete and start over is the dialog's own: it runs the fresh start, which deletes the saved session.
+    await page.evaluate(() => { window.freshStarts = 0; window.chat.setupState.forceStartNewChat = () => { window.freshStarts += 1; }; });
+    await start.click();
+    await over.click();
+    assert.equal(await page.evaluate(() => window.freshStarts), 1);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

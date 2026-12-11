@@ -997,142 +997,96 @@
         </dl>
       </section>
 
-      <!-- Start Button (gated by access level) -->
-      <div class="control has-text-centered models__activity--payouts roleplay-start-panel">
-        <!-- Show unlock button if user doesn't have access -->
-        <button
-          v-if="!hasAccess"
-          class="bz-btn bz-btn--agent-cta is-large fira-sans-condensed-black-italic"
-          @click="openUnlockModal"
-        >
-          <span class="material-symbols-outlined mr-2" style="font-size: 24px">
-            lock_open
-          </span>
-          UNLOCK LVL4
-          <span
-            v-for="icon in skillContentIcons"
-            :key="icon"
-            class="material-symbols-outlined ml-1"
-            style="font-size: 20px"
-          >
-            {{ icon }}
-          </span>
-        </button>
-
-        <!-- Show Start button if user has access -->
-        <template v-else>
-          <!-- Case 1: Missing mandatory models → disabled start + error -->
-          <template
-            v-if="missingMandatory.length > 0 && modelAvailabilityChecked"
-          >
-            <button class="bz-btn bz-btn--agent-cta is-large roleplay-primary-start" disabled>
-              <span class="material-symbols-outlined mr-2">play_arrow</span>
-              {{ matchingSession ? "Start New / Resume" : "Start Roleplay" }}
-            </button>
-            <p class="help has-text-danger mt-2">
-              <span
-                class="material-symbols-outlined"
-                style="font-size: 14px; vertical-align: middle"
-              >
-                error
-              </span>
-              Download the required LLM and image models first
-            </p>
-          </template>
-          <!-- Case 2: Missing optional selected models → download CTA + start anyway -->
-          <template
-            v-else-if="missingOptional.length > 0 && modelAvailabilityChecked"
-          >
-            <button
-              class="bz-btn bz-btn--agent-cta is-large roleplay-primary-start"
-              @click="downloadMissingOptional"
-            >
-              <span class="material-symbols-outlined mr-2">download</span>
-              Download {{ missingOptional.length }} Optional Model{{
-                missingOptional.length > 1 ? "s" : ""
-              }}
-            </button>
-            <p class="help has-text-warning-dark mt-2">
-              {{ missingOptional.map((k) => getModelInfo(k).name).join(", ") }}
-              needed for selected media
-            </p>
-            <button
-              class="bz-btn bz-btn--agent-cta is-medium mt-2"
-              :disabled="!canStart || (!!selectedRuleBreak && !matchingSession)"
-              v-tip="selectedRuleBreak ? $t('agentScreen.companionFixFirst', { name: selectedCompanion?.name }) : ''"
-              @click="startNewChat"
-            >
-              <span class="material-symbols-outlined mr-2">play_arrow</span>
-              Start Without Optional Media
-            </button>
-          </template>
-          <!-- Case 3: All ready → normal start -->
-          <template v-else>
-            <button
-              class="bz-btn bz-btn--agent-cta is-large roleplay-primary-start"
-              :disabled="!canStart || (!!selectedRuleBreak && !matchingSession)"
-              v-tip="selectedRuleBreak ? $t('agentScreen.companionFixFirst', { name: selectedCompanion?.name }) : ''"
-              @click="startNewChat"
-            >
-              <span class="material-symbols-outlined mr-2">play_arrow</span>
-              {{ matchingSession ? "Start New / Resume" : "Start Roleplay" }}
-            </button>
-          </template>
+      <!-- Start: a chat starts here, or the panel says what it waits for. -->
+      <div class="models__activity--payouts roleplay-start-panel">
+        <!-- The language or image model is missing: the start waits for it. -->
+        <template v-if="missingMandatory.length > 0 && modelAvailabilityChecked">
+          <button type="button" class="bz-btn bz-btn--agent-cta roleplay-primary-start" disabled v-tip="{ name: startLabel, text: startNeedsText }">
+            <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+            {{ startLabel }}
+          </button>
+          <p class="roleplay-start-note">
+            <span class="material-symbols-outlined roleplay-start-note__icon" aria-hidden="true">error</span>{{ startNeedsText }}
+          </p>
         </template>
+        <!-- Media the owner turned on wait for their models: download them, or start without that media. -->
+        <template v-else-if="missingOptional.length > 0 && modelAvailabilityChecked">
+          <button
+            type="button"
+            class="bz-btn bz-btn--agent-cta roleplay-primary-start"
+            :disabled="isDownloadingPipeline"
+            v-tip="{ name: $tc('roleplayChat.downloadMissingModels', missingOptional.length, { count: missingOptional.length }), text: $t('roleplayChat.downloadMissingModelsTip', { media: missingMediaNames }) }"
+            @click="downloadMissingOptional"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">download</span>
+            {{ $tc('roleplayChat.downloadMissingModels', missingOptional.length, { count: missingOptional.length }) }}
+          </button>
+          <p class="roleplay-start-note">{{ $tc('roleplayChat.missingMediaModels', missingOptional.length, { media: missingMediaNames }) }}</p>
+          <button
+            type="button"
+            class="bz-btn"
+            :disabled="Boolean(startBlockedTip)"
+            v-tip="startBlockedTip || { name: $t('roleplayChat.startWithoutMedia', { media: missingMediaNames }), text: $t('roleplayChat.startWithoutMediaTip', { media: missingMediaNames }) }"
+            @click="startNewChat"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+            {{ $t('roleplayChat.startWithoutMedia', { media: missingMediaNames }) }}
+          </button>
+        </template>
+        <!-- Ready: start, or, with a session saved for these choices, resume it or start over. -->
+        <button
+          v-else
+          type="button"
+          class="bz-btn bz-btn--agent-cta roleplay-primary-start"
+          :disabled="Boolean(startBlockedTip)"
+          v-tip="startBlockedTip || { name: startLabel, text: matchingSession ? $t('roleplayChat.resumeOrStartOverTip') : $t('roleplayChat.startRoleplayTip') }"
+          @click="startNewChat"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+          {{ startLabel }}
+        </button>
       </div>
 
-      <!-- Session Manager Modal (only shown when user has access) -->
-      <div
-        v-if="showSessionManager && hasAccess"
-        class="session-manager-overlay"
-      >
-        <div class="session-manager-modal">
-          <div class="modal-header">
-            <h3 class="fira-sans-condensed-black-italic has-text-white">
-              <span class="material-symbols-outlined mr-2">folder_open</span>
+      <!-- A session is saved for this companion, scenario and settings: resume it, or delete it and start over. -->
+      <div v-if="showSessionManager" class="session-manager-overlay" @click.self="closeSessionManager" @keydown.esc="closeSessionManager">
+        <section class="session-manager-modal" role="dialog" aria-modal="true" :aria-labelledby="sessionDialogTitle">
+          <header class="session-manager__header">
+            <h3 :id="sessionDialogTitle" class="session-manager__title fira-sans-condensed-black-italic">
+              <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">folder_open</span>
               {{ $t('roleplayChat.sessionFound') }}
             </h3>
-            <button
-              class="delete is-medium"
-              @click="closeSessionManager"
-            ></button>
-          </div>
-          <div class="modal-body">
-            <p class="has-text-white mb-4">
-              You have a saved session with
-              <strong>{{ selectedCompanion?.name }}</strong>
-              in
-              <strong>{{ scenarioName(selectedScenario) }}</strong>
-              ({{ contentLevels[settings.contentLevel]?.label }},
-              {{ formatResponseMode(responseMode) }}).
+            <BzCloseButton size="sm" @click="closeSessionManager" />
+          </header>
+          <div class="session-manager__body">
+            <p class="session-manager__lede">
+              <template v-for="(part, index) in sessionFoundParts" :key="index"><strong v-if="part.strong">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template>
             </p>
-            <p
-              class="has-text-grey-light is-size-7 mb-4"
-              v-if="matchingSession"
-            >
-              {{ matchingSession.history?.length || 0 }} messages • Last
-              activity: {{ formatSessionDate(matchingSession.updatedAt) }}
-            </p>
-            <div class="buttons is-centered">
+            <p v-if="matchingSession" class="session-manager__meta">{{ sessionFoundMeta }}</p>
+            <p class="session-manager__meta">{{ $t('roleplayChat.startOverWarning') }}</p>
+            <div class="session-manager__actions">
               <button
-                class="bz-btn bz-btn--agent-cta is-medium"
+                ref="sessionResumeButton"
+                type="button"
+                class="bz-btn bz-btn--agent-cta"
+                v-tip="{ name: $t('roleplayChat.resumeSession'), text: $t('roleplayChat.resumeSessionTip') }"
                 @click="resumeMatchingSession"
               >
-                <span class="material-symbols-outlined mr-2">replay</span>
-                Resume Session
+                <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                {{ $t('roleplayChat.resumeSession') }}
               </button>
               <button
-                class="bz-btn bz-btn--agent-cta is-medium"
+                type="button"
+                class="bz-btn bz-btn--destructive"
                 :disabled="!!selectedRuleBreak"
-                v-tip="selectedRuleBreak ? $t('agentScreen.companionFixFirst', { name: selectedCompanion?.name }) : ''"
+                v-tip="selectedRuleBreak ? $t('agentScreen.companionFixFirst', { name: selectedCompanion?.name }) : { name: $t('roleplayChat.startOver'), text: $t('roleplayChat.startOverTip', { name: selectedCompanion?.name }) }"
                 @click="forceStartNewChat"
               >
-                <span class="material-symbols-outlined mr-2">add</span>
-                Start Fresh
+                <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+                {{ $t('roleplayChat.startOver') }}
               </button>
             </div>
           </div>
-        </div>
+        </section>
       </div>
       </template>
     </div>
@@ -1678,6 +1632,7 @@ import {
   onUnmounted,
   toRaw,
   toRef,
+  useId,
   watch,
 } from "vue";
 import {
@@ -1715,7 +1670,6 @@ import { walletProviderService } from "../../services/walletProvider.service.js"
 import { useBonzaiWeb3 } from "../../composables/useBonzaiWeb3.js";
 import { useAgentCreator } from "../../composables/useAgentCreator.js";
 import { useAgentLaunch } from "../../composables/useAgentLaunch.js";
-import { requestOpenLevelModal } from "../../services/level.service.js";
 import { hasMintReference } from "../../services/agentMintEligibility.js";
 import { companionTokenService } from "../../services/companionToken.service.js";
 import { storageService } from "../../services/storage.service.js";
@@ -1852,19 +1806,6 @@ export default {
     });
 
     // Content icons for LVL4 (Roleplay uses: chat, audio, image, video, vision) - ordered by level
-    const skillContentIcons = [
-      "chat",
-      "headphones",
-      "image",
-      "movie",
-      "visibility",
-    ];
-
-    // Open unlock modal for LVL4
-    const openUnlockModal = () => {
-      requestOpenLevelModal(4);
-    };
-
     // Phase management
     const phase = ref("setup"); // 'setup' | 'chat'
 
@@ -3939,15 +3880,7 @@ export default {
     };
 
     // Get formatted date for session
-    const formatSessionDate = (timestamp) => {
-      if (!timestamp) return "";
-      const date = new Date(timestamp);
-      return (
-        date.toLocaleDateString() +
-        " " +
-        date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      );
-    };
+    const formatSessionDate = (timestamp) => (timestamp ? i18n.date(timestamp) : "");
 
     // Unified companions and scenarios lists (all user-created)
     // Storage keys
@@ -4372,6 +4305,52 @@ export default {
         selectedCompanion.value && selectedScenario.value && canStartChat.value
       );
     });
+    // The start button's words, and why it waits when it cannot start.
+    const startLabel = computed(() => (matchingSession.value ? i18n.t("roleplayChat.resumeOrStartOver") : i18n.t("roleplayChat.startRoleplay")));
+    const startNeedsText = computed(() => {
+      const language = missingMandatory.value.includes(REQUIRED_LLM);
+      const image = missingMandatory.value.some((key) => key !== REQUIRED_LLM);
+      if (language && image) return i18n.t("roleplayChat.startNeedsBoth");
+      return language ? i18n.t("roleplayChat.startNeedsLanguage") : i18n.t("roleplayChat.startNeedsImage");
+    });
+    const startBlockedTip = computed(() => {
+      if (selectedRuleBreak.value && !matchingSession.value) return i18n.t("agentScreen.companionFixFirst", { name: selectedCompanion.value?.name });
+      if (!selectedCompanion.value) return i18n.t("roleplayChat.startWaitsCompanion");
+      if (!selectedScenario.value) return i18n.t("roleplayChat.startWaitsScenario");
+      if (!modelAvailabilityChecked.value) return i18n.t("roleplayChat.startChecking");
+      return "";
+    });
+    // The media turned on whose models are missing, named as the media list names them.
+    const missingMediaNames = computed(() => {
+      const names = missingOptional.value.map((key) => roleplayMedia.value.find((media) => media.model === key)?.name || key);
+      return new Intl.ListFormat(i18n.locale.value, { type: "conjunction" }).format(names);
+    });
+    // The saved session, its companion and scenario in bold: the sentence is cut where the catalog puts them.
+    const sessionFoundParts = computed(() => {
+      const bold = { name: selectedCompanion.value?.name || "", scene: scenarioName(selectedScenario.value) || "" };
+      return i18n.t("roleplayChat.sessionFoundBody", { level: contentLevelLabel(settings.value.contentLevel), mode: formatResponseMode(responseMode.value) })
+        .split(/(\{name\}|\{scene\})/).filter(Boolean)
+        .map((part) => (part === "{name}" || part === "{scene}" ? { text: bold[part.slice(1, -1)], strong: true } : { text: part }));
+    });
+    const sessionFoundMeta = computed(() => {
+      const count = matchingSession.value?.history?.length || 0;
+      const parts = [i18n.tc("roleplayChat.messageCount", count, { count })];
+      if (matchingSession.value?.updatedAt) parts.push(i18n.t("roleplayChat.lastActivity", { date: formatSessionDate(matchingSession.value.updatedAt) }));
+      return parts.join(" · ");
+    });
+    // The dialog takes focus on its safe choice, and gives it back to what opened it when it closes in place.
+    const sessionDialogTitle = useId();
+    const sessionResumeButton = ref(null);
+    let sessionDialogOpener = null;
+    watch(showSessionManager, (open) => {
+      if (open) {
+        sessionDialogOpener = document.activeElement;
+        sessionResumeButton.value?.focus();
+      } else {
+        if (sessionDialogOpener?.isConnected) sessionDialogOpener.focus();
+        sessionDialogOpener = null;
+      }
+    }, { flush: "post" });
 
     // Scenario background style computed
     // Track visible message index for scroll-based background
@@ -4463,14 +4442,13 @@ export default {
     };
 
     const downloadMissingOptional = async () => {
-      for (const modelKey of missingOptional.value) {
+      // Each download's progress shows beside its medium, so the media are brought into view as they start.
+      document.querySelector(".media-selector")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      for (const modelKey of missingOptional.value.slice()) {
         if (PIPELINE_MAP[modelKey]) {
           await downloadPipeline(modelKey);
         }
       }
-      // Scroll to top where download progress shows
-      const el = document.querySelector(".roleplay-setup");
-      if (el) el.scrollIntoView({ behavior: "smooth" });
     };
 
     const getAvatarIcon = (avatar, gender) => {
@@ -6844,8 +6822,6 @@ export default {
       hasAccess,
       isConnected,
       connectWallet,
-      skillContentIcons,
-      openUnlockModal,
       // Phase & state
       phase,
       selectedCompanion,
@@ -6894,6 +6870,14 @@ export default {
       scenarios,
       contentLevels,
       canStart,
+      startLabel,
+      startNeedsText,
+      startBlockedTip,
+      missingMediaNames,
+      sessionFoundParts,
+      sessionFoundMeta,
+      sessionDialogTitle,
+      sessionResumeButton,
       // Scene state for smart image generation
       sceneState,
       rebuildSceneState,
@@ -7992,47 +7976,73 @@ hr {
   gap: 0.5rem;
 }
 
-/* Session Manager Modal */
+/* The saved-session dialog */
 .session-manager-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--bz-scrim-deep);
+  inset: 0;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  padding: var(--bz-space-4);
+  background: var(--bz-scrim-deep);
 }
 
 .session-manager-modal {
+  width: min(500px, 100%);
+  max-height: 100%;
+  overflow: auto;
   background: var(--bz-card);
   border: 1px solid var(--bz-border);
-  border-radius: 12px;
-  padding: 0;
-  max-width: 500px;
-  width: 90%;
+  border-radius: var(--bz-r-lg);
   box-shadow: 0 10px 40px var(--bz-scrim-strong);
 }
 
-.session-manager-modal .modal-header {
+.session-manager__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1.25rem 1.5rem;
+  gap: var(--bz-space-3);
+  padding: var(--bz-space-4) var(--bz-space-5);
   border-bottom: 1px solid var(--bz-border);
 }
 
-.session-manager-modal .modal-header h3 {
+.session-manager__title {
   display: flex;
   align-items: center;
+  gap: var(--bz-space-2);
+  margin: 0;
+  color: var(--bz-fg);
+  font-size: var(--bz-type-section-title);
+}
+
+.session-manager__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bz-space-3);
+  padding: var(--bz-space-5);
+}
+
+.session-manager__body p {
   margin: 0;
 }
 
-.session-manager-modal .modal-body {
-  padding: 1.5rem;
-  text-align: center;
+.session-manager__lede {
+  color: var(--bz-fg);
+  font-size: var(--bz-type-body);
+}
+
+.session-manager__meta {
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-meta);
+}
+
+.session-manager__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--bz-space-2);
+  margin-top: var(--bz-space-2);
 }
 
 :deep(.companion-name),
@@ -9595,14 +9605,32 @@ hr {
 .roleplay-primary-start {
   min-width: min(420px, 100%);
   min-height: 72px;
-  padding: 0 var(--bz-space-7) !important;
+  padding: 0 var(--bz-space-7);
   justify-content: center;
-  font-size: 1.35rem !important;
-  border-radius: var(--bz-r) !important;
+  font-size: var(--bz-type-section-title);
+  border-radius: var(--bz-r);
 }
 
+/* buttons.css sets every button icon to 18px with !important; the start's icon is drawn at its own size. */
 .roleplay-primary-start .material-symbols-outlined {
-  font-size: 28px !important;
+  font-size: var(--bz-type-28) !important;
+}
+
+.roleplay-start-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bz-space-2);
+  max-width: 60ch;
+  margin: 0;
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-body);
+  text-align: center;
+}
+
+.roleplay-start-note__icon {
+  color: var(--bz-danger);
+  font-size: var(--bz-type-18);
 }
 
 /* Sessions header with import/export */
