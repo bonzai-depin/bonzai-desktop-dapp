@@ -48,13 +48,15 @@ export function notePrepared(companyId, { workOrderId, preparedBy } = {}) {
  * fluid by fluid, and the leak checks made on each piece of equipment, each figure with the records it is the sum
  * of and every record that cannot be counted named (refrigerantYear.js). `years` are those with a dated record,
  * latest first; with no year asked, the latest. It reads only: nothing is declared, sent or changed.
+ * Records are read in the order they were written (two saved in the same millisecond keep that order, which their
+ * ids do not), so the operations of one dossier on one day are cited as the technician entered them.
  */
 export function year(companyId, { year: asked } = {}) {
   team(companyId);
   const assets = new Map(db().prepare("SELECT id, asset_code, equipment_type, brand, model_reference, serial_number FROM gmao_assets WHERE company_id=?").all(companyId).map((a) => [a.id, assetLabel(a)]));
   const records = db().prepare(`SELECT r.id, r.data, r.work_order_id, o.work_order_number, o.client_oi_number, COALESCE(s.name, rs.name) AS site
     FROM gmao_case_records r LEFT JOIN gmao_work_orders o ON o.id=r.work_order_id LEFT JOIN gmao_sites s ON s.id=o.site_id LEFT JOIN gmao_sites rs ON rs.id=r.site_id
-    WHERE r.company_id=? AND r.kind='fluid' ORDER BY r.created_at, r.id`).all(companyId)
+    WHERE r.company_id=? AND r.kind='fluid' ORDER BY r.created_at, r.rowid`).all(companyId)
     .map((r) => { const data = parse(r.data); return { ...data, id: r.id, workOrderId: r.work_order_id || null, order: r.client_oi_number || r.work_order_number || "", site: r.site || "", equipment: assets.get(data.assetId) || "" }; });
   const years = [...new Set(records.map(recordYear).filter(Boolean))].sort().reverse();
   return { years, ...refrigerantYear({ year: /^\d{4}$/.test(String(asked ?? "")) ? String(asked) : years[0] || "", records }) };
