@@ -115,7 +115,10 @@ test('model-only changes preserve an active harness and its timers; next schedul
       const harness=await import(source.match(/from\s*["']([^"']*harness\.js[^"']*)/)[1]);
       let charter={id:'picker-runtime',name:'Test team',status:'active',mission:'Review records',roles:{CEO:{companion:'agent',llm:'old-model'}},rules:{external:'approval'}};
       let state=null, allowBegin=true;const starts=[];
-      window.electronAPI={db:{companies:{get:async()=>structuredClone(charter)},automation:{recover:async()=>({recovered:0}),state:async()=>state,begin:async(id,input)=>{starts.push(input);if(!allowBegin)return {acquired:false,reason:'test'};state={leaseOwner:'r',leaseExpiresAt:Date.now()+60000};return {acquired:true,runId:'r',state};},renew:async()=>true,finish:async()=>{state=null;return{};}},issues:{recoverStale:async()=>({recovered:0})}}};
+      window.electronAPI={db:{companies:{get:async()=>structuredClone(charter)},automation:{recover:async()=>({recovered:0}),state:async()=>state,begin:async(id,input)=>{starts.push(input);if(!allowBegin)return {acquired:false,reason:'test'};state={leaseOwner:'r',leaseExpiresAt:Date.now()+60000};return {acquired:true,runId:'r',state};},renew:async()=>true,finish:async()=>{state=null;return{};}},issues:{recoverStale:async()=>({recovered:0})},
+        // The owner has asked this team something. Since 1e97b1de a scheduled planning pass runs only for a team with a
+        // live goal or an open task: without one the hourly timer begins nothing, and there is no next run to read.
+        goals:{list:async()=>[{id:'goal-1',companyId:'picker-runtime',title:'Review supplier records',status:'active',createdBy:'owner'}]}}};
       const timers=[],cleared=[];const original={setInterval,clearInterval,setTimeout,clearTimeout};
       window.setInterval=(fn,ms)=>{timers.push({fn,ms});return timers.length;};window.setTimeout=window.setInterval;window.clearInterval=id=>cleared.push(id);window.clearTimeout=window.clearInterval;
       try{
@@ -125,7 +128,7 @@ test('model-only changes preserve an active harness and its timers; next schedul
         run.dispose();state=null;allowBegin=false;
         await timers.find(t=>t.ms===60*60*1000).fn();
         const latest=await harness.captureHarness(charter);
-        const scheduledNew=starts.at(-1).configurationRevision===latest.configurationRevision || starts.at(-1).harness?.configurationRevision===latest.configurationRevision;
+        const scheduledNew=starts.at(-1).triggerType==='scheduled' && (starts.at(-1).configurationRevision===latest.configurationRevision || starts.at(-1).harness?.configurationRevision===latest.configurationRevision);
         const before=cleared.length;charter={...charter,rules:{external:'deny'}};hb.start(charter);
         return {keptTimers,valid,oldModel,scheduledNew,started:starts.at(-1),policyRestarts:cleared.length>before};
       }finally{hb.stopAll();Object.assign(window,original);}
