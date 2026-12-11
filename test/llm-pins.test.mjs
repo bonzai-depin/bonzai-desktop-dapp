@@ -107,3 +107,16 @@ test('the DeepSeek V4 Flash light tier is the published Q3_K_M, and a choice sav
   assert.equal(migrateModelPreference('qwen3.5-9b-deepseek-v4-flash-q2_k.gguf'), light.filename);
   assert.equal(selectPreferredModel([light], 'qwen3.5-9b-deepseek-v4-flash-q2_k.gguf'), light);
 });
+
+// Ornith's GGUF repositories declare their own licence on their cards (MIT, read at the pinned commits on 2026-12-11)
+// and name no base model: the licence a tier links to is its own repository's, not a base repository under another
+// owner's name.
+test('an Ornith tier links to the licence its own repository declares', () => {
+  for (const baseKey of ['ornith_1_0_9b', 'ornith_1_0_35b'])
+    for (const tier of Object.keys(LLM_BASE_MODELS[baseKey].tiers)) {
+      const model = resolveLLM(baseKey, tier);
+      assert.equal(model.license, 'MIT', `${baseKey} ${tier}`);
+      assert.equal(model.licenseUrl, `https://huggingface.co/${model.repo}`, `${baseKey} ${tier}`);
+      assert.match(model.repo, /^ornith-ai\//);
+    }
+});

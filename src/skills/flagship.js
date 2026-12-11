@@ -1457,7 +1457,8 @@ export const LLM_BASE_MODELS = {
     parameters: 9e9,
     context: 131072,
     license: "MIT",
-    licenseUrl: "https://huggingface.co/deepreinforce-ai/Ornith-1.0-9B",
+    // The GGUF repository's own card declares the licence (MIT); it names no base model.
+    licenseUrl: "https://huggingface.co/ornith-ai/Ornith-1.0-9B-GGUF",
     tiers: {
       q4: {
         repo: "ornith-ai/Ornith-1.0-9B-GGUF",
@@ -1494,7 +1495,8 @@ export const LLM_BASE_MODELS = {
     isMoE: true,
     context: 131072,
     license: "MIT",
-    licenseUrl: "https://huggingface.co/deepreinforce-ai/Ornith-1.0-35B",
+    // The GGUF repository's own card declares the licence (MIT); it names no base model.
+    licenseUrl: "https://huggingface.co/ornith-ai/Ornith-1.0-35B-GGUF",
     tiers: {
       q4: {
         repo: "ornith-ai/Ornith-1.0-35B-GGUF",
