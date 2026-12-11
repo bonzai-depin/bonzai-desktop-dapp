@@ -41,25 +41,28 @@ async function notesBlock(charter, roleKey, text) {
 
 /**
  * The context one call sends. `text` is what the task says (its title and description, or the mission and
- * goals for planning); `allowed` the role's action types, so a role that cannot write to another team is
+ * goals for planning); for a turn of an agent task, `found`, `answers`, `questions` and `answered` are what its
+ * steps returned and where the owner's answers stand (agentLoop.js `turnWords`); `allowed` the role's action types, so a role that cannot write to another team is
  * not given the team directory. `publicRequest`: the task came from the public (src/shared/requestOrigin.js); its
  * calls get the owner's rules only, never the register, the maintenance records, the other teams or the notes,
  * since its text is untrusted and its result goes back to the public (review 14).
  */
-export async function assembleContext(charter, { text = "", roleKey = null, allowed = [], call = "step", publicRequest = false, reserve = 0 } = {}) {
+export async function assembleContext(charter, { text = "", found = "", answers = [], questions = [], answered = false, roleKey = null, allowed = [], call = "step", publicRequest = false, reserve = 0 } = {}) {
   const companyId = charter.id;
   const quiet = (read) => Promise.resolve().then(read).catch(() => null);
   const said = String(text || "").slice(0, 4000);
-  const own = (read) => (publicRequest ? null : quiet(read));
+  // What each source is read by: the words said and what the steps found. The selection then tells them apart.
+  const read = `${said}\n${String(found || "")}`.trim().slice(0, 4000);
+  const own = (source) => (publicRequest ? null : quiet(source));
   const blocks = await Promise.all([
     quiet(() => rulesBlock(companyId)),
-    own(() => registerBlock(companyId, said)),
-    charter.template?.id === "hvac_residential" ? own(() => companyMaintenanceBlock(companyId, { directive: said })) : null,
+    own(() => registerBlock(companyId, read)),
+    charter.template?.id === "hvac_residential" ? own(() => companyMaintenanceBlock(companyId, { directive: read })) : null,
     own(() => teamBlock(companyId, { roleKey, allowed })),
-    own(() => notesBlock(charter, roleKey, said)),
+    own(() => notesBlock(charter, roleKey, read)),
   ]);
   // The call's own instructions and observations count in its budget (review 15, S6): the context takes what they leave.
-  const selection = selectContext({ text: said, blocks: blocks.filter(Boolean), budget: CONTEXT_CHARS, reserve: Math.max(0, Math.min(CALL_CHARS, Number(reserve) || 0)) });
+  const selection = selectContext({ text: said, found, answers, questions, answered, blocks: blocks.filter(Boolean), budget: CONTEXT_CHARS, reserve: Math.max(0, Math.min(CALL_CHARS, Number(reserve) || 0)) });
   // `whole`: the call's other parts and its whole size (callParts.js), so the owner's list names and counts all of it.
   return { text: selection.text, selection, sent: (instructions = 0, whole = {}) => sentList(selection, { call, instructions, ...whole }) };
 }

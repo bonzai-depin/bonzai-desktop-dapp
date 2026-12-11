@@ -48,7 +48,7 @@ import { allowsAutonomousPlanning, automationPolicy, isAutonomousWorkflowTask, i
 import { CREATE_ACTION_GUIDE, CREATE_PIPELINES, executeCreation } from "./createCapabilities.js";
 import { loadSmartAgents, smartAgentCatalog } from "../smartAgentCatalog.js";
 import { createTaskExecution, runTaskExecution, executionOutcome } from './taskExecution.js';
-import { createAgentExecution, runAgentLoop, agentObservations, AGENT_PROTOCOL, withSent, withoutFrozenContext, turnSubject } from './agentLoop.js';
+import { createAgentExecution, runAgentLoop, agentObservations, AGENT_PROTOCOL, withSent, withoutFrozenContext, turnWords } from './agentLoop.js';
 import { callParts } from './callParts.js';
 import { SUPPORTED_CONNECTOR_ACTIONS } from './connectorExecutors.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
@@ -454,8 +454,9 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       // notes that speak of them. The register is built by code from the teams' records; a recalled note is a
       // note, and neither wins by being newer: two records that disagree are a question for the owner.
       const observations = agentObservations(state), observed = JSON.stringify(observations);
-      // Chosen by the task and by what its answers and steps have said since (review 15, S8).
-      const context = await assembleContext(charter, { text: turnSubject(issue, state), roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue), reserve: state.agent.instructions.length + observed.length + 64 });
+      // Chosen by the task and by what its answers and steps have said since (review 15, S8), each read as whose
+      // words it is (review 37): the owner's and the teams' name records, a step's result only by an id it holds.
+      const context = await assembleContext(charter, { ...turnWords(issue, state), roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue), reserve: state.agent.instructions.length + observed.length + 64 });
       const called = `${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${observed}`;
       const result = await _completeJSON(called, {
         team: companyId, temperature: 0.3, maxTokens: 2048,

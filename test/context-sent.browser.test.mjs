@@ -205,3 +205,51 @@ test('what was sent reads well in dark and light, wide and narrow, in every lang
     }
   } finally { await browser.close(); }
 });
+
+// Review 37. The owner read, under a drafted invoice, "No matching record for INV-2026-0042, QB-1042, Draft Created,
+// BonzAI…": the accounting software's own words, held against them. What a step returns is no longer read as names
+// the task wrote; a short answer that names no record is, and the list says which.
+test('the list never holds a step\'s own words against the owner, and says the answer no record matches', { skip: !url, timeout: 120000 }, async () => {
+  const { selectContext, sentList } = await import('../src/shared/contextSelection.js');
+  const { turnWords, createAgentExecution } = await import('../src/services/company/agentLoop.js');
+  const { company, blocks } = await import('./fixtures/team-task-corpus.mjs');
+  const { servedDepsVersion } = await import('./helpers/served-deps.mjs');
+  const sources = company({ crowded: true });
+  const listOf = async (task, execution) => {
+    const said = turnWords(task, execution);
+    return sentList(selectContext({ ...said, blocks: await blocks(sources, { text: `${said.text}\n${said.found}` }) }), { call: 'step', at: NOW, instructions: 600 });
+  };
+  const invoiced = await listOf({ title: 'Préparer la facture du mois pour Garage May' }, { ...createAgentExecution({}), steps: [{ id: 'step1', status: 'completed',
+    action: { type: 'qbo.createInvoice', customer: 'Garage May', memo: 'Entretien Octobre' }, output: { id: 'INV-2026-0042', DocNumber: 'QB-1042', status: 'Draft', PrivateNote: 'Draft Created by BonzAI' } }] });
+  const answered = await listOf({ title: 'Relancer le client sur le devis' }, { ...createAgentExecution({}), agent: { version: 1, status: 'running', turns: 1, events: [{ type: 'owner_answer', question: 'Quel client ?', text: 'Dupond', at: 1 }] } });
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 700 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await keepLocal(page);
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html data-theme="dark"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-5);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}section{max-width:760px;margin-bottom:var(--bz-space-6)}</style></head><body><section id="invoiced"></section><section id="answered"></section></body></html>');
+    await page.evaluate(async ([deps, lists]) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${deps}`);
+      const { default: Sent } = await import('/src/components/company/CompanyContextSent.vue');
+      const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale('fr');
+      for (const [id, sent] of Object.entries(lists)) createApp({ render: () => h(Sent, { sent }) }).use(createI18nPlugin()).mount(`#${id}`);
+    }, [await servedDepsVersion(url), { invoiced, answered }]);
+    await page.locator('#invoiced .context-sent__said').waitFor();
+    assert.equal(await page.locator('#invoiced .context-sent__unmatched').count(), 0, 'nothing of the receipt is said to match no record');
+    assert.doesNotMatch(await page.locator('#invoiced').innerText(), /INV-2026-0042|QB-1042|BonzAI|Draft/);
+    assert.match(await page.locator('#answered .context-sent__unmatched').innerText(), /Dupond/);
+    assert.doesNotMatch(await page.locator('#answered .context-sent__unmatched').innerText(), /Quel client/);
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.setViewportSize({ width, height: 320 });
+      // Two frames: the page is painted at its new size before it is measured and pictured.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: fits`);
+      assert.equal(await page.locator('.context-sent__said').count(), 2);
+      if (shots) await page.screenshot({ path: `${shots}/context-sent-whose-words-${theme}-${width}.png` });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

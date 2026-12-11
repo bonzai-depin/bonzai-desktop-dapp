@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { selectContext, sentList, needles, CALL_CHARS } from "../src/shared/contextSelection.js";
-import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject, agentObservations, AGENT_PROTOCOL } from "../src/services/company/agentLoop.js";
+import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject, turnWords, agentObservations, AGENT_PROTOCOL } from "../src/services/company/agentLoop.js";
 import { callParts } from "../src/services/company/callParts.js";
 import { runFixture } from "./helpers/company-fixture.mjs";
 import { company, blocks, legacyContext, ownerOf, TASKS, REVIEW_TASKS } from "./fixtures/team-task-corpus.mjs";
@@ -146,6 +146,12 @@ test("every call of a team chooses its context, and an agent task's instructions
 // has, a common word taken for a name, a contact named like a customer, a reference nobody resolved).
 const call = async (sources, text, options = {}) => selectContext({ text, blocks: await blocks(sources, { text }), ...options });
 const ids = (r) => r.sent.map((s) => s.id);
+// A turn of an agent task, as the dispatcher and contextAssembly.js choose it: each source read by everything the
+// turn holds, the selection told whose words are whose.
+const turn = async (sources, task, execution, options = {}) => {
+  const said = turnWords(task, execution);
+  return selectContext({ ...said, blocks: await blocks(sources, { text: `${said.text}\n${said.found}` }), ...options });
+};
 
 test("on review 15's tasks every record each needs is sent, and no other customer's", async (t) => {
   const sources = company({ crowded: true });
@@ -269,15 +275,15 @@ test("a follow-up turn is given the records the owner's answer, a team's reply o
   const sources = company({ crowded: true });
   const task = { title: "Relancer le client pour le devis", description: "Il n'a pas répondu." };
   const first = createAgentExecution({});
-  const before = await call(sources, turnSubject(task, first));
+  const before = await turn(sources, task, first);
   assert.ok(!ids(before).some((id) => /^register:(Dupont|Hôtel du Parc)\|/.test(id)), "the title names no customer");
   const answered = { ...first, agent: { ...first.agent, events: [{ type: "owner_answer", question: "Quel client ?", text: "Dupont", at: 1 }] } };
-  assert.ok(ids(await call(sources, turnSubject(task, answered))).includes("register:Dupont|email"), "the owner's answer names the customer");
+  assert.ok(ids(await turn(sources, task, answered)).includes("register:Dupont|email"), "the owner's answer names the customer");
   const replied = { ...first, agent: { ...first.agent, events: [{ type: "team_reply", text: "C'est pour l'Hôtel du Parc, le devis D-2026-114.", at: 1 }] } };
-  assert.ok(ids(await call(sources, turnSubject(task, replied))).includes("register:Hôtel du Parc|email"), "another team's reply names it");
+  assert.ok(ids(await turn(sources, task, replied)).includes("register:Hôtel du Parc|email"), "another team's reply names it");
   const found = { ...first, steps: [{ id: "step1", status: "completed", action: { type: "gmao.searchWorkOrders", query: "devis" },
     output: { summary: "1 intervention", result: { results: [{ workOrderNumber: "OT-2026-00007", title: "Contrôle annuel" }] } } }] };
-  assert.ok(ids(await call(sources, turnSubject(task, found))).some((id) => id.startsWith("register:Hôtel du Parc|")), "a step's result names it by its intervention");
+  assert.ok(ids(await turn(sources, task, found)).some((id) => id.startsWith("register:Hôtel du Parc|")), "a step's result names it by its intervention");
   // The task's own words always lead, and the subject stays within what every source reads.
   const long = turnSubject({ title: "x".repeat(5000) }, { ...answered, steps: Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, status: "completed", action: { type: "a", text: "y".repeat(400) }, output: { summary: "z".repeat(400) } })) });
   assert.ok(long.length <= 4000 && long.startsWith("x".repeat(2400)) && /Dupont/.test(long), "the answer survives a long task and long results");
@@ -303,7 +309,7 @@ test("a task planned before each turn chose its context loses the copy its instr
   assert.equal(withoutFrozenContext(`${role}\n\nTEAM DIRECTORY (IDs and staffed roles): []`), `${role}\n\nTEAM DIRECTORY (IDs and staffed roles): []`);
   // Every turn of an agent task goes through both.
   const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
-  assert.match(dispatcher, /assembleContext\(charter, \{ text: turnSubject\(issue, state\)/, "each turn is chosen by its answers and results too");
+  assert.match(dispatcher, /assembleContext\(charter, \{ \.\.\.turnWords\(issue, state\)/, "each turn is chosen by its answers and results too");
   assert.match(dispatcher, /instructions: withoutFrozenContext\(instructions\)/, "the frozen copy is dropped before the turn");
 });
 
@@ -429,4 +435,98 @@ test("a reference or a name no record holds is said, and no record is sent in it
   const list = sentList(await call(sources, "Envoyer le rapport de OT-2026-0007 au client"));
   assert.deepEqual(list.unsent.unmatched, ["OT-2026-0007"]);
   assert.match(AGENT_PROTOCOL, /no matching record[^.]*never take another record for it; ask the owner/);
+});
+
+// Review 37, item 1. A turn was chosen by one text: the task, the answers and every word of its steps' results. The
+// accounting software's own number ("INV-2026-0042"), its status ("Draft"), a memo and "Created by BonzAI" were read as
+// names the task wrote, and the owner was asked which record they meant by words they never wrote.
+test("a step's own words are never held against the owner, and bring a record only by an id it holds", async () => {
+  const sources = company({ crowded: true });
+  const records = (r) => r.sent.filter((s) => ["register", "maintenance"].includes(s.kind) && s.why === "named").map((s) => ownerOf(s, sources)).filter(Boolean);
+  const step = (action, output) => ({ ...createAgentExecution({}), steps: [{ id: "step1", status: "completed", action, output }] });
+  // The reviewer's case: the invoice was drafted; nothing in its receipt is the owner's to explain.
+  const invoiced = await turn(sources, { title: "Préparer la facture du mois pour Garage May" },
+    step({ type: "qbo.createInvoice", customer: "Garage May", memo: "Entretien Octobre" }, { id: "INV-2026-0042", DocNumber: "QB-1042", status: "Draft", PrivateNote: "Draft Created by BonzAI" }));
+  assert.deepEqual(invoiced.unsent.unmatched, []);
+  assert.doesNotMatch(invoiced.text, /no matching record/);
+  assert.deepEqual([...new Set(records(invoiced))], ["Garage May"], "the customer the task names, and no other");
+  // A name in a result brings no record; the number of an intervention the team holds brings its customer's.
+  const task = { title: "Trouver les interventions à reprendre" };
+  const byName = await turn(sources, task, step({ type: "gmao.searchWorkOrders", query: "reprise" }, { result: { results: [{ clientName: "Dupont", title: "Rappeler Martin" }] } }));
+  assert.deepEqual(records(byName), [], "a name a provider returns names no one");
+  const byNumber = await turn(sources, task, step({ type: "gmao.searchWorkOrders", query: "reprise" }, { result: { results: [{ workOrderNumber: "OT-2026-00003" }] } }));
+  assert.deepEqual([...new Set(records(byNumber))], ["Dupont"], "OT-2026-00003 is Dupont's");
+  const byId = await turn(sources, task, step({ type: "gmao.updateWorkOrder", id: "ot:OT-2026-00004", status: "planned" }, { ok: true }));
+  assert.deepEqual([...new Set(records(byId))], ["Martin"], "an intervention's own id, as a step is given it");
+  // The id the database gives an intervention is not its number: a step that is given only that id still brings it.
+  const stored = { kind: "maintenance", header: "MAINTENANCE", items: [
+    { id: "3f2c9a10-77aa-4b1e-9c55-0d1f2e3a4b5c", entity: "workOrder", subject: "OT-2027-00001", subjects: ["Dupont", "OT-2027-00001"], refs: ["OT-2027-00001"], owners: [{ kind: "customer", name: "Dupont" }], text: "- Intervention OT-2027-00001" },
+    { id: "9d8e7f60-1122-4c3d-8e4f-5a6b7c8d9e0f", entity: "workOrder", subject: "OT-2027-00002", subjects: ["Martin", "OT-2027-00002"], refs: ["OT-2027-00002"], owners: [{ kind: "customer", name: "Martin" }], text: "- Intervention OT-2027-00002" }] };
+  const given = turnWords(task, step({ type: "gmao.updateWorkOrder", id: "3f2c9a10-77aa-4b1e-9c55-0d1f2e3a4b5c", status: "planned" }, { ok: true }));
+  assert.deepEqual(selectContext({ ...given, blocks: [stored] }).sent.map((s) => [s.id.slice(0, 8), s.why]), [["3f2c9a10", "named"]], "by its stored id, and not the other intervention");
+  const byPhone = await turn(sources, task, step({ type: "sms.send", to: "+596 696 10 11 21" }, { ok: true }));
+  assert.deepEqual([...new Set(records(byPhone))], ["Garage May"], "a phone a record holds");
+  // A number the records do not hold is the provider's own: it is no one's typo, and brings nothing.
+  const foreign = await turn(sources, task, step({ type: "qbo.search" }, { items: [{ ref: "OT-2026-99999", email: "nobody@example.test", phone: "+33 6 00 00 00 00", site: "https://portal.example/x" }] }));
+  assert.deepEqual([foreign.unsent.unmatched, records(foreign)], [[], []]);
+  // Two values side by side are never one reference: half a phone here, half there.
+  const halves = await turn(sources, task, step({ type: "note.read" }, { a: "+596 696 10", b: "12 22", c: "OT-2026", d: "00003" }));
+  assert.deepEqual(records(halves), []);
+  // What the owner writes is still read: their typo is said whatever the steps returned, and so is another team's.
+  const typo = await turn(sources, { title: "Envoyer le rapport de OT-2026-0007 au client" }, step({ type: "qbo.search" }, { id: "INV-2026-0042" }));
+  assert.deepEqual(typo.unsent.unmatched, ["OT-2026-0007"]);
+  const replied = { ...createAgentExecution({}), agent: { version: 1, status: "running", turns: 1, events: [{ type: "team_reply", text: "C'est pour Hotel du Parcs, le devis est prêt.", at: 1 }] } };
+  assert.deepEqual((await turn(sources, { title: "Relancer le client pour le devis" }, replied)).unsent.unmatched, ["Hotel du Parcs"]);
+  // The agent's own question is not the owner's writing either: a name it invents is not theirs to explain.
+  const asked = { ...createAgentExecution({}), agent: { version: 1, status: "running", turns: 1, events: [{ type: "owner_answer", question: "Est-ce pour M. Durand, intervention OT-2026-0007 ?", text: "Oui", at: 1 }] } };
+  const confirmed = await turn(sources, { title: "Relancer le client pour le devis" }, asked);
+  assert.deepEqual([confirmed.unsent.unmatched, records(confirmed), confirmed.sent.filter((s) => s.why === "recent").length], [[], [], 0]);
+  // A question that names a record the team holds still brings it: the owner answered about it.
+  const named = { ...createAgentExecution({}), agent: { version: 1, status: "running", turns: 1, events: [{ type: "owner_answer", question: "Est-ce pour Dupont ?", text: "Oui", at: 1 }] } };
+  assert.deepEqual([...new Set(records(await turn(sources, { title: "Relancer le client pour le devis" }, named)))], ["Dupont"]);
+});
+
+// Review 37, item 2. Asked "Quel client ?", the owner answers "Dupond". A name was read only inside a sentence, so the
+// one-word answer named nothing, and the turn sent the twenty latest records of six customers: the wrong customer's
+// records, in place of the question "which Dupond?".
+test("a short answer is the name it is: one no record holds is said, and the latest records never stand in for it", async () => {
+  const sources = company({ crowded: true });
+  const task = { title: "Relancer le client sur le devis" };
+  const answer = (text, question = "Quel client ?") => ({ ...createAgentExecution({}), agent: { version: 1, status: "running", turns: 1, events: [{ type: "owner_answer", ...(question ? { question } : {}), text, at: 1 }] } });
+  const customers = (r) => [...new Set(r.sent.filter((s) => ["register", "maintenance"].includes(s.kind) && !/approves|deputy_for/.test(s.fact || "")).map((s) => ownerOf(s, sources)).filter(Boolean))];
+  const recent = (r) => r.sent.filter((s) => s.why === "recent").length;
+  assert.ok(recent(await turn(sources, task, createAgentExecution({}))) > 0, "before any answer, a task that names no one gets the latest records");
+  for (const [text, question, said] of [["Dupond", "Quel client ?", "Dupond"], ["Dupond", "", "Dupond"], ["Dupond.", "Quel client ?", "Dupond"], ["Garage Mayy", "Quel client ?", "Garage Mayy"],
+    ["Hotel du Parcs", "Which customer?", "Hotel du Parcs"], ["Mme Laurent", "Qui appeler ?", "Mme Laurent"], ["C'est pour Dupond", "Quel client ?", "Dupond"]]) {
+    const r = await turn(sources, task, answer(text, question));
+    assert.deepEqual([r.unsent.unmatched, customers(r), recent(r)], [[said], [], 0], `${question} ${text}`);
+    assert.ok(r.text.includes(`- ${said}: no matching record`), `${text}: the call says it`);
+  }
+  // Answered as the records hold it, the customer's records are sent, and no one else's.
+  for (const [text, owner] of [["Dupont", "Dupont"], ["Garage May", "Garage May"], ["dupont", "Dupont"], ["L'Hôtel du Parc", "Hôtel du Parc"]]) {
+    const r = await turn(sources, task, answer(text));
+    assert.deepEqual([r.unsent.unmatched, customers(r)], [[], [owner]], text);
+  }
+  // A word of everyday speech that is also a name ("un petit souci") is the customer when it is the whole answer.
+  const petit = { kind: "register", header: "REGISTER", items: [{ id: "petit|email", entity: "customer", subject: "Petit", subjects: ["Petit"], fact: "email", text: '- Customer Petit · email: "petit@example.test"' }] };
+  const one = (said) => selectContext({ ...said, blocks: [petit] });
+  assert.deepEqual(one(turnWords(task, answer("Petit"))).sent.map((s) => s.id), ["petit|email"]);
+  assert.deepEqual(one(turnWords({ title: "Relancer le client sur un petit souci. Petit détail : il est pressé." }, createAgentExecution({}))).sent.map((s) => s.id), [], "not in a sentence");
+  // What an owner answers that names nothing is never taken for a name, in the languages the owners write in.
+  for (const text of ["Oui", "Non", "OK", "Demain", "Lundi matin", "Lundi", "Virement", "Par e-mail", "Je ne sais pas", "Les deux", "Aucun", "Annule", "Pas encore", "Yes", "Tomorrow", "None", "Mañana", "Sí",
+    "12/12/2026", "250 €", "Le premier", "Facture", "Celui dont nous avons parlé hier avec Paul"]) {
+    const r = await turn(sources, task, answer(text));
+    assert.deepEqual(r.unsent.unmatched.filter((name) => name !== "Paul"), [], text);
+    assert.deepEqual(recent(r), 0, `${text}: the owner has answered; the latest records are not sent in place of the answer`);
+  }
+  // Nor a word the answer takes from the question it was asked.
+  assert.deepEqual((await turn(sources, task, answer("Relance", "Relance ou Clôture ?"))).unsent.unmatched, []);
+  // Written in small letters, a name is not read as one, and still nothing stands in for it.
+  const small = await turn(sources, task, answer("dupond"));
+  assert.deepEqual([small.unsent.unmatched, customers(small), recent(small)], [[], [], 0]);
+  // The owner's own words are found where they stand, whatever else the turn holds.
+  const said = turnWords(task, { ...answer("Dupond"), steps: [{ id: "step1", status: "completed", action: { type: "a", note: "Durand" }, output: { summary: "Draft" } }] });
+  assert.deepEqual([said.answers.map(([from, to]) => said.text.slice(from, to)), said.questions.map(([from, to]) => said.text.slice(from, to)), said.answered, said.found], [["Dupond"], ["Quel client ?"], true, "Durand ; Draft"]);
+  assert.equal(said.text, "Relancer le client sur le devis\nQuel client ? Dupond", "a step's words are not what was said");
+  assert.deepEqual(turnWords(task, createAgentExecution({})), { text: task.title, answers: [], questions: [], answered: false, found: "" });
 });

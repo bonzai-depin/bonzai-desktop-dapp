@@ -42,6 +42,23 @@ const COMMON = new Set(("petit petite grand grande blanc blanche noir noire roug
   + "residence parking accueil cuisine cave local annexe agence boutique chantier ferme maison villa office warehouse shop store factory "
   + "plant workshop site centre center").split(" "));
 
+// What an owner answers in a word or two that names nothing (review 37): yes and no, how many, when, go on or
+// stop, by which means. Written with a capital only because the answer starts with it.
+const REPLIES = new Set(("oui non ouais nan ok okay yes yep yeah nope sure si vale claro bien parfait exact exactement correct entendu compris merci thanks thank gracias super "
+  + "aucun aucune rien tous toutes tout both none all nothing neither either ninguno ninguna nada todos todas todo ambos premier premiere second seconde deuxieme troisieme dernier "
+  + "derniere first last primero primera ultimo ultima autre other otro otra meme same mismo un une deux trois quatre cinq six sept huit neuf dix one two three four five seven eight "
+  + "nine ten uno dos tres cuatro cinco seis siete ocho nueve diez aujourd demain hier maintenant tard tot bientot matin midi soir apres semaine mois jour jours heure heures minute "
+  + "minutes today tomorrow yesterday now later soon morning noon afternoon evening tonight week month day days hour hours hoy manana ayer ahora luego tarde pronto semana mes dia dias "
+  + "lundi mardi mercredi jeudi vendredi samedi dimanche lunes martes miercoles jueves viernes sabado domingo janvier fevrier mars avril mai juin juillet aout septembre octobre "
+  + "novembre decembre enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre continue continuer continuez annule annuler annulez arrete arreter stop "
+  + "attends attendre attendez valide valider validez envoie envoyer envoyez supprime supprimer laisse laisser ignore ignorer passe passer cancel wait send go skip proceed delete "
+  + "confirm confirme confirmer confirmo cancelar enviar esperar seguir sigue continua peut-etre maybe perhaps quiza quizas jamais never nunca toujours always siempre email e-mail "
+  + "mail courriel telephone phone sms courrier poste correo telefono virement cheque especes carte cash card check transfer transferencia tarjeta efectivo urgent urgente normal "
+  + "vite rapidement rapide asap possible impossible inconnu inconnue unknown desconocido facture devis rapport contrat invoice quote report contract factura presupuesto informe "
+  + "contrato je il elle on ce ca cela ceci moi lui it we he she you yo el ella pas plus tres trop peu assez pour par en au aux dans sur sous not for by in at to con sin por para").split(" "));
+// The small words between the words of a name.
+const JOINS = new Set(["et", "and", "y", "und", "e"]);
+
 /** Folded words of a text: lower case, no accents, punctuation as space; a reference such as OT-2026-00012 stays whole. */
 export function words(text) {
   return fold(text).replace(/[^\p{L}\p{N}-]+/gu, " ").split(" ").map((w) => w.replace(/^-+|-+$/g, "")).filter(Boolean);
@@ -132,7 +149,7 @@ function graphOf(blocks) {
     const key = `${kind}:${fold(name)}`;
     if (!nodes.has(key)) {
       const m = parentOf(name);
-      nodes.set(key, { key, kind, name: String(name), own: m ? m[1] : String(name), owners: new Set(), children: new Set(), refs: new Set() });
+      nodes.set(key, { key, kind, name: String(name), own: m ? m[1] : String(name), owners: new Set(), children: new Set(), refs: new Set(), ids: new Set() });
       // A site or a contract written "X (Customer)" belongs to that customer.
       if (m && SHARED.has(kind)) links.push([key, ["customer"], m[2]]);
     }
@@ -143,6 +160,8 @@ function graphOf(blocks) {
     if (!RECORDS.has(item.entity) || !name) continue;
     const n = node(item.entity, name);
     entityOf.set(item, n.key);
+    // An intervention's own id, as a step that found or changed it returns it.
+    if (item.entity === "workOrder" && item.id != null) n.ids.add(String(item.id));
     for (const ref of item.refs || []) if (ref != null && String(ref).trim()) n.refs.add(String(ref).trim());
     for (const o of item.owners || []) if (o?.name) links.push([n.key, o.kind ? [o.kind] : ["customer", "supplier"], o.name]);
   }
@@ -228,15 +247,27 @@ function addressesOf(text) {
  * another. Returns the entities named (with what they hold and what holds them), the names that match more than
  * one record and so name none, and whether the task names anything at all.
  */
-function namedBy(text, graph, known = []) {
+function namedBy(text, graph, known = [], { found: results = "", answers = [], questions = [] } = {}) {
   const { masked, emails: written, webs, domains } = addressesOf(text);
   const toks = tokensOf(masked), { nodes, ancestors } = graph;
+  // Review 37. The owner asked "Quel client ?" answers "Dupond": an answer of up to four words, written as a name
+  // throughout, is one, with no verb and though its capital opens the sentence. A word of the agent's question
+  // ("Devis ou facture ?", "Facture") or of everyday replies ("Oui", "Demain", "Virement") is not.
+  for (const [from, to] of answers) {
+    const mine = toks.filter((t) => t.start >= from && t.end <= to);
+    if (!mine.length || mine.length > 4) continue;
+    const written = (t) => masked.slice(t.start, t.end);
+    if (!mine.every((t) => t.cap || /^\d/.test(t.f) || /^\p{Lu}+$/u.test(written(t)) || OF.has(t.f) || ARTICLES.has(t.f) || JOINS.has(t.f) || TITLES.has(t.f))) continue;
+    const question = questions.find(([, end]) => end + 1 === from || end === from);
+    const asked = new Set(question ? words(masked.slice(question[0], question[1])) : []);
+    for (const t of mine) if (t.cap && t.initial && !REPLIES.has(t.f) && !STOP.has(t.f) && !CALENDAR.has(t.f) && !asked.has(t.f)) t.answer = true;
+  }
   const hits = [];
   const found = (needle, take) => {
     const list = needle.split(" ");
     for (let i = at(toks, list); i >= 0; i = at(toks, list, i + 1)) {
-      // A word of everyday speech names no one unless written as a name or after a title.
-      if (list.length === 1 && COMMON.has(list[0]) && !(toks[i].cap && !toks[i].initial) && !TITLES.has(toks[i - 1]?.f)) continue;
+      // A word of everyday speech names no one unless written as a name, given as the answer, or after a title.
+      if (list.length === 1 && COMMON.has(list[0]) && !(toks[i].cap && (!toks[i].initial || toks[i].answer)) && !TITLES.has(toks[i - 1]?.f)) continue;
       take(i, i + list.length);
     }
   };
@@ -262,35 +293,52 @@ function namedBy(text, graph, known = []) {
     while (i < toks.length && (OF.has(toks[i].f) || ARTICLES.has(toks[i].f))) { of ||= OF.has(toks[i].f); i++; }
     if (of && startsAt.has(i)) sp.of = startsAt.get(i);
   }
-  // References only one record holds: an email, a phone, a number such as OT-2026-00012, BC-7781 or M-2025-003, a web
-  // address; each as a record holds it, a number in capitals or small letters, with hyphens or spaces.
-  const emails = written.map((e) => e.name.toLowerCase());
-  const phones = [...masked.matchAll(PHONE)].map((m) => ({ at: m.index, name: m[0].trim(), digits: digitsOf(m[0]) })).filter((p) => p.digits.length >= 8);
   const prefixes = new Set([...nodes.values()].flatMap((n) => [...n.refs].map((r) => r.match(/^(\p{L}{1,4})[-\s]?\d/u)?.[1]).filter(Boolean).map(fold)));
-  const codes = [];
-  toks.forEach((t, i) => {
-    const raw = masked.slice(t.start, t.end);
-    if (codeShaped(raw)) { codes.push({ at: t.start, name: raw, s: i, e: i + 1 }); return; }
-    // "OT 2026 00007": capitals some record's number starts with, then groups of digits.
-    if (!/^\p{Lu}{1,4}$/u.test(raw) || !prefixes.has(t.f)) return;
-    let e = i + 1;
-    while (e < toks.length && /^\d{2,}$/.test(toks[e].f) && /^ ?$/.test(masked.slice(toks[e - 1].end, toks[e].start))) e++;
-    if (e - i >= 2 && digitsOf(masked.slice(t.start, toks[e - 1].end)).length >= 3) codes.push({ at: t.start, name: masked.slice(t.start, toks[e - 1].end), s: i, e });
-  });
-  const firm = new Set(), held = new Set();
-  for (const node of nodes.values()) for (const ref of node.refs) {
-    const mail = ref.includes("@") && emails.includes(ref.toLowerCase());
-    const web = !ref.includes("@") && /[./]/.test(ref) && /\p{L}/u.test(ref) && webs.filter((w) => webOf(w.name) === webOf(ref));
-    const phone = isPhone(ref) && phones.filter((p) => samePhone(p.digits, digitsOf(ref)));
-    const code = !ref.includes("@") && !isPhone(ref) && codes.filter((c) => compact(c.name) === compact(ref));
+  const referencesOf = (source, toks) => {
+    const emails = source.emails.map((e) => e.name.toLowerCase());
+    const phones = [...source.masked.matchAll(PHONE)].map((m) => ({ at: m.index, name: m[0].trim(), digits: digitsOf(m[0]) })).filter((p) => p.digits.length >= 8);
+    const codes = [];
+    toks.forEach((t, i) => {
+      const raw = source.masked.slice(t.start, t.end);
+      if (codeShaped(raw)) { codes.push({ at: t.start, name: raw, s: i, e: i + 1 }); return; }
+      // "OT 2026 00007": capitals some record's number starts with, then groups of digits.
+      if (!/^\p{Lu}{1,4}$/u.test(raw) || !prefixes.has(t.f)) return;
+      let e = i + 1;
+      while (e < toks.length && /^\d{2,}$/.test(toks[e].f) && /^ ?$/.test(source.masked.slice(toks[e - 1].end, toks[e].start))) e++;
+      if (e - i >= 2 && digitsOf(source.masked.slice(t.start, toks[e - 1].end)).length >= 3) codes.push({ at: t.start, name: source.masked.slice(t.start, toks[e - 1].end), s: i, e });
+    });
+    return { emails, webs: source.webs, phones, codes, toks };
+  };
+  /** Whether a text holds a record's reference, and where. */
+  const holds = (ref, R) => {
+    const mail = ref.includes("@") && R.emails.includes(ref.toLowerCase());
+    const web = !ref.includes("@") && /[./]/.test(ref) && /\p{L}/u.test(ref) && R.webs.filter((w) => webOf(w.name) === webOf(ref));
+    const phone = isPhone(ref) && R.phones.filter((p) => samePhone(p.digits, digitsOf(ref)));
+    const code = !ref.includes("@") && !isPhone(ref) && R.codes.filter((c) => compact(c.name) === compact(ref));
     const hit = ref.includes("@") ? mail
       : isPhone(ref) ? phone.length > 0
-      : (web && web.length) || code.length > 0 || (/\p{L}/u.test(ref) && /\d/.test(ref) && ref.length >= 4 ? at(toks, words(ref)) >= 0
-      : digitsOf(ref).length >= 6 && at(toks, words(ref)) >= 0);
+      : (web && web.length) || code.length > 0 || (/\p{L}/u.test(ref) && /\d/.test(ref) && ref.length >= 4 ? at(R.toks, words(ref)) >= 0
+      : digitsOf(ref).length >= 6 && at(R.toks, words(ref)) >= 0);
+    return { hit, mail, web, phone, code };
+  };
+  // References only one record holds: an email, a phone, a number such as OT-2026-00012, BC-7781 or M-2025-003, a web
+  // address; each as a record holds it, a number in capitals or small letters, with hyphens or spaces.
+  const { phones, codes } = referencesOf({ masked, emails: written, webs }, toks);
+  const firm = new Set(), held = new Set();
+  for (const node of nodes.values()) for (const ref of node.refs) {
+    const { hit, mail, web, phone, code } = holds(ref, { emails: written.map((e) => e.name.toLowerCase()), webs, phones, codes, toks });
     if (!hit) continue;
     firm.add(node.key);
     if (mail) held.add(`@${ref.toLowerCase()}`);
     for (const x of [...(web || []), ...(phone || []), ...(code || [])]) held.add(x.at);
+  }
+  // Review 37. What a step was given and returned is the provider's words, not the owner's: it brings a record only by
+  // a reference or an id the record holds. Its names bring none, and a number of its own ("INV-2026-0042") is no
+  // one's typo: nothing of it is ever said to have no matching record.
+  if (String(results || "").trim()) {
+    const theirs = addressesOf(results), R = referencesOf(theirs, tokensOf(theirs.masked));
+    const ids = new Set(String(results).match(/[\p{L}\p{N}_:-]{8,}/gu) || []);
+    for (const node of nodes.values()) if ([...node.refs].some((ref) => holds(ref, R).hit) || [...node.ids].some((id) => id.length >= 8 && ids.has(id))) firm.add(node.key);
   }
   // What the task writes as a reference no record holds, and names it writes no record has: each is said, and the
   // call is sent no record in its place. A name is a word written with a capital inside a sentence, with the
@@ -323,10 +371,11 @@ function namedBy(text, graph, known = []) {
     // The words of the run that are a name, not a title; and whether a title is written before them ("M. Laurent").
     const name = (from) => toks.slice(from, end).filter((t, k) => capital(from + k) && !TITLES.has(t.f));
     const titled = (from) => toks.slice(from, end).some((t) => TITLES.has(t.f)) || TITLES.has(toks[from - 1]?.f);
-    const qualifies = (from) => { const n = name(from); return n.length >= 1 && (titled(from) || n.some((t) => !t.initial)); };
+    // A capital that only opens a sentence proves no name, unless the sentence is the owner's short answer.
+    const qualifies = (from) => { const n = name(from); return n.length >= 1 && (titled(from) || n.some((t) => !t.initial || (t.answer && !COMMON.has(t.f)))); };
     // A sentence's first word joined to a name is the verb before it ("Relancer Hotel du Parcs", "Appeler Mme Laurent");
     // joined by "du", it is the name's own ("Hotel du Parcs attend").
-    const from = toks[i].initial && !TITLES.has(toks[i].f) && i + 1 < end && capital(i + 1) && qualifies(i + 1) ? i + 1 : i;
+    const from = toks[i].initial && !toks[i].answer && !TITLES.has(toks[i].f) && i + 1 < end && capital(i + 1) && qualifies(i + 1) ? i + 1 : i;
     // Said with the title, the legal form or the word in capitals written before it ("M. Laurent", "SCI Bellevues",
     // "EHPAD Les Hibiscu").
     const lead = from > 0 && (DROPPED.has(toks[from - 1].f) || /^\p{Lu}{2,6}$/u.test(masked.slice(toks[from - 1].start, toks[from - 1].end)));
@@ -372,9 +421,11 @@ function namedBy(text, graph, known = []) {
   for (const k of direct) goUp(k);
   for (const k of up) goDown(k);
   const said = new Set();
+  // The agent's question is not the owner's writing: what it writes that no record holds is not theirs to explain.
+  const theirs = (u) => !questions.some(([from, to]) => u.at >= from && u.at < to);
   return {
     named: all, ambiguous,
-    unmatched: unmatched.sort((a, b) => a.at - b.at).map((u) => u.name.replace(/\s+/g, " ").trim()).filter((n) => n && !said.has(n) && said.add(n)),
+    unmatched: unmatched.filter(theirs).sort((a, b) => a.at - b.at).map((u) => u.name.replace(/\s+/g, " ").trim()).filter((n) => n && !said.has(n) && said.add(n)),
     // A task that writes a reference or a name, held by a record or not, is about it: never about the latest records.
     any: list.length > 0 || firm.size > 0 || shaped || unmatched.length > 0,
   };
@@ -387,7 +438,12 @@ const MORE_CHARS = 300;
  * Chooses what a call sends.
  *
  * @param {object} input
- * @param {string} input.text  what the task says: its title, its description, the owner's words
+ * @param {string} input.text  what the task says: its title, its description, the owner's words, the other teams'
+ * @param {string} [input.found] what the task's steps were given and returned: brings a record only by an id it holds
+ * @param {Array<[number, number]>} [input.answers] where in `text` the owner's answers stand
+ * @param {Array<[number, number]>} [input.questions] where in `text` the agent's questions stand
+ * @param {boolean} [input.answered] the owner has answered in this task: the latest records are not sent in place
+ *   of what they answered
  * @param {Array} input.blocks one per source: { kind, header, footer, items, match, whenNothingNamed, max, cap }
  *   - items: { id, label, text, terms?, subjects?: [name], triggers?: [word], fact?, status?, closed?, always?,
  *     at?, open?, exception?, entity?, subject?, owners?: [{ kind?, name }], refs?: [string], brief? }
@@ -407,19 +463,21 @@ const MORE_CHARS = 300;
  * @returns {{ text: string, sent: Array, dropped: { count: number, kinds: object }, chars: number, offered: number,
  *   unsent: { ambiguous: Array, more: object|undefined } }}
  */
-export function selectContext({ text = "", blocks = [], budget = CONTEXT_CHARS, reserve = 0 } = {}) {
+export function selectContext({ text = "", found: results = "", answers = [], questions = [], answered = false, blocks = [], budget = CONTEXT_CHARS, reserve = 0 } = {}) {
   // An address's words are not the task's: "bernard" in x.bernard@orange.fr names no one and shares nothing (review 34).
   const plain = addressesOf(text).masked;
   const said = ` ${words(plain).join(" ")} `, terms = termsOf(plain);
   const graph = graphOf(blocks), { nodes, entityOf, rootOf } = graph;
-  const found = namedBy(text, graph, blocks.flatMap((b) => (b.items || []).filter((i) => !entityOf.has(i)).flatMap((i) => (i.subjects || []).flatMap(needles))));
+  const found = namedBy(text, graph, blocks.flatMap((b) => (b.items || []).filter((i) => !entityOf.has(i)).flatMap((i) => (i.subjects || []).flatMap(needles))), { found: results, answers, questions });
   const generic = (item) => !entityOf.has(item) && (item.subjects || []).some((s) => spoken(said, s));
   const named = (item) => (entityOf.has(item) ? found.named.has(entityOf.get(item)) : generic(item));
   const entityKey = (item) => entityOf.get(item) ?? (item.subjects?.length ? `~${fold(item.subjects[0])}` : `#${item.id}`);
   // The names a note or a thread may speak of: every entity the task names.
   const names = [...found.named].flatMap((k) => { const n = nodes.get(k); return n.kind === "workOrder" ? [words(n.name).join(" ")] : SHARED.has(n.kind) ? [words(n.name).join(" ")] : n.needles; })
     .concat(blocks.flatMap((b) => (b.items || []).filter(generic).flatMap((i) => (i.subjects || []).flatMap(needles))));
-  const nothingNamed = !found.any && !blocks.some((b) => (b.items || []).some(generic));
+  // Review 37: once the owner has answered in the task, it is about what they answered, read as a name or not
+  // ("dupond", in small letters): the latest records of every customer are no longer sent in its place.
+  const nothingNamed = !answered && !found.any && !blocks.some((b) => (b.items || []).some(generic));
   const told = new Set(words(text));
   const factsAsked = new Set(Object.entries(factAsked).filter(([, list]) => [...list].some((w) => says(told, w))).map(([f]) => f));
   const offered = blocks.reduce((n, b) => n + (b.items || []).reduce((m, i) => m + String(i.text || "").length, 0), 0);

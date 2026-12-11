@@ -52,8 +52,15 @@ export function withoutFrozenContext(instructions) {
 }
 
 // What a turn's context is chosen by (review 15, S8): the task's own words, then what the owner and the other teams
-// answered and what the steps found, newest first. A follow-up turn about the customer an answer or a result names
-// is given that customer's records, though the task's title never named them. Bounded to what the sources read.
+// answered, newest first, and what the steps found. A follow-up turn about the customer an answer names is given that
+// customer's records, though the task's title never named them. Bounded to what the sources read.
+//
+// Review 37. Whose words they are decides what code does with them (src/shared/contextSelection.js):
+// - the owner's (the task, an answer, a rejection) and another team's reply name records, and a reference or a name
+//   in them that no record holds is said to the owner;
+// - the agent's own question names records, and is never held against the owner: they did not write it;
+// - a step's input and result bring a record only by an id it holds. "INV-2026-0042" from the accounting software,
+//   "Draft", a memo: they are the provider's words, and the owner is never asked about them.
 const SUBJECT_CHARS = 4000, TASK_CHARS = 2400, LEAF_CHARS = 300;
 const SKIP = new Set(["base64", "dataUrl", "imageBase64", "audioBase64", "videoBase64", "sent", "sources"]);
 function words(value, out = [], depth = 0) {
@@ -63,23 +70,46 @@ function words(value, out = [], depth = 0) {
   else if (value && typeof value === "object" && depth < 5) for (const [key, item] of Object.entries(value).slice(0, 40)) if (!SKIP.has(key)) words(item, out, depth + 1);
   return out;
 }
-export function turnSubject(task = {}, execution = {}) {
+/**
+ * The words a turn is chosen by, each kind apart.
+ * @returns {{ text: string, answers: Array<[number, number]>, questions: Array<[number, number]>, answered: boolean, found: string }}
+ *   text: what the owner and the other teams said, the task first; answers and questions: where in it the owner's
+ *   answers and the agent's questions stand; answered: the owner has answered in this task; found: what the last
+ *   steps were given and returned.
+ */
+export function turnWords(task = {}, execution = {}) {
   const own = `${task.title || ""} ${task.description || ""}`.trim();
-  const said = [];
+  const lines = [];
+  let answered = false;
   for (const event of [...(execution.agent?.events || [])].reverse()) {
-    if (event.type === "owner_answer") said.push(`${event.question || ""} ${event.text || ""}`);
-    else if (event.type === "team_reply") said.push(String(event.text || ""));
-    else if (event.type === "owner_rejection") said.push(`${event.reason || ""} ${event.guidance || ""}`);
+    if (event.type === "owner_answer") {
+      answered = true;
+      const question = String(event.question || "").trim(), answer = String(event.text || "").trim();
+      lines.push({ text: [question, answer].filter(Boolean).join(" "), question: question.length, answer: answer.length });
+    } else if (event.type === "team_reply") lines.push({ text: String(event.text || "").trim() });
+    else if (event.type === "owner_rejection") lines.push({ text: `${event.reason || ""} ${event.guidance || ""}`.trim() });
   }
+  const found = [];
   for (const step of [...(execution.steps || [])].reverse().slice(0, 6)) {
     const { type, sources, ...input } = step.action || {};
-    said.push(words([input, step.status === "completed" ? step.output : null]).join(" "));
+    // Each value apart: two numbers side by side are never read as one phone or one reference.
+    found.push(words([input, step.status === "completed" ? step.output : null]).join(" ; "));
   }
-  const after = said.map((text) => text.trim()).filter(Boolean).join("\n");
-  if (!after) return own.slice(0, SUBJECT_CHARS);
-  const head = own.slice(0, TASK_CHARS);
-  return `${head}\n${after}`.slice(0, SUBJECT_CHARS);
+  const said = lines.filter((line) => line.text);
+  let text = said.length ? own.slice(0, TASK_CHARS) : own.slice(0, SUBJECT_CHARS);
+  const answers = [], questions = [];
+  for (const line of said) {
+    const at = text.length + 1;
+    text += `\n${line.text}`;
+    if (line.question) questions.push([at, at + line.question]);
+    if (line.answer) answers.push([at + line.text.length - line.answer, at + line.text.length]);
+  }
+  text = text.slice(0, SUBJECT_CHARS);
+  const within = ([from, to]) => to <= text.length;
+  return { text, answers: answers.filter(within), questions: questions.filter(within), answered, found: found.map((line) => line.trim()).filter(Boolean).join("\n").slice(0, SUBJECT_CHARS) };
 }
+/** What the owner and the other teams said in a task, the task's own words first. */
+export const turnSubject = (task = {}, execution = {}) => turnWords(task, execution).text;
 
 function boundedResult(output) {
   const result = compact(output), json = JSON.stringify(result) || '';
