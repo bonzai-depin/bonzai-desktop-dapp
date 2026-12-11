@@ -154,14 +154,15 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     await creator.locator('.generation-status', { hasText: fr.progressIdentity }).waitFor();
     assert.deepEqual(await filled(page), [fr.generating]);
 
-    // An agent that breaks the rules is not kept: the panel says so in French; what the check said is in a tip.
+    // An agent that breaks the rules is not kept: the panel says so in French, and the rule it broke is in a tip, in
+    // French too (the rules an import follows, in the same words).
     await page.evaluate(() => window.release());
     const alert = creator.getByRole('alert');
     await alert.waitFor();
     assert.equal((await alert.locator('.bz-notice__body').textContent()).trim(), fr.errorRules);
-    assert.doesNotMatch(await alert.textContent(), /must be human/, 'the check\'s own words stay in the tip');
+    assert.doesNotMatch(await alert.textContent(), new RegExp(fr.ruleNotHuman), 'the rule stays in the tip');
     assert.deepEqual(await alert.locator('.bz-notice__body').evaluate((element) => element.__bzTip),
-      { name: fr.errorDetail, text: 'BonzAI companions must be human.' });
+      { name: fr.errorDetail, text: fr.ruleNotHuman });
     assert.deepEqual(await filled(page), [fr.generate], 'nothing was kept: generating again leads');
 
     // Once an agent is made, Generate steps back: the launch step leads from here.

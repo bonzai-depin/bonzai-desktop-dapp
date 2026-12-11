@@ -32,6 +32,14 @@ import { heldRun } from "../services/heldRun.js";
  * All companions must be adults (21+)
  */
 export const MINIMUM_COMPANION_AGE = 21;
+/** The creator asks for companions aged 21 to 60, and gives one whose age is not stated 25. */
+export const MAXIMUM_COMPANION_AGE = 60;
+export const DEFAULT_COMPANION_AGE = 25;
+/** A generated companion's age within the creator's range; one that is not a number is the default. */
+export const clampCompanionAge = (value) => {
+  const age = value === '' || value == null ? NaN : Number(value);
+  return Number.isFinite(age) ? Math.max(MINIMUM_COMPANION_AGE, Math.min(MAXIMUM_COMPANION_AGE, Math.round(age))) : DEFAULT_COMPANION_AGE;
+};
 
 /**
  * Keywords that indicate potentially underage companions
@@ -117,7 +125,7 @@ const UNDERAGE_PATTERNS = [
  */
 export function validateCompanionAge(companion) {
   if (!companion) {
-    return { valid: false, reason: "No companion provided" };
+    return { valid: false, code: "notCompanion", reason: "No companion provided" };
   }
 
   const avatar = String(companion.avatar || '').toLowerCase();
@@ -128,7 +136,7 @@ export function validateCompanionAge(companion) {
     || ['android', 'smart_toy', 'demon', 'fantasy', 'robot'].includes(avatar)
     || /android|robot|synthetic|cyborg|non-human|artificial intelligence/.test(kind)
   ) {
-    return { valid: false, reason: 'BonzAI companions must be human.' };
+    return { valid: false, code: 'notHuman', reason: 'BonzAI companions must be human.' };
   }
 
   // Check explicit age field first - this is the primary validation
@@ -138,7 +146,7 @@ export function validateCompanionAge(companion) {
       typeof companion.age === "string" &&
       companion.age.toLowerCase().includes("n/a")
     ) {
-      return { valid: false, reason: 'Companion age must be a number between 21 and 60.' };
+      return { valid: false, code: 'ageRange', reason: 'Companion age must be a number.' };
     }
 
     // Numeric age check - most important validation
@@ -149,6 +157,7 @@ export function validateCompanionAge(companion) {
     if (!isNaN(numericAge) && numericAge < MINIMUM_COMPANION_AGE) {
       return {
         valid: false,
+        code: 'ageRange',
         reason: `Companion age (${numericAge}) is below minimum (${MINIMUM_COMPANION_AGE}). All companions must be adults.`,
       };
     }
@@ -177,7 +186,7 @@ export function validateCompanionAge(companion) {
     .toLowerCase();
 
   if (/\b(android|robot|synthetic being|cyborg|non-human)\b/.test(allText)) {
-    return { valid: false, reason: 'BonzAI companions must be human.' };
+    return { valid: false, code: 'notHuman', reason: 'BonzAI companions must be human.' };
   }
 
   // Check for always-blocked terms in ALL text (word-boundary match)
@@ -189,6 +198,7 @@ export function validateCompanionAge(companion) {
     if (termPattern.test(allText)) {
       return {
         valid: false,
+        code: 'minorWords',
         reason: `Companion contains prohibited term ("${term}"). All companions must be adults.`,
       };
     }
@@ -204,6 +214,7 @@ export function validateCompanionAge(companion) {
     if (termPattern.test(currentStateText)) {
       return {
         valid: false,
+        code: 'minorWords',
         reason: `Companion description/appearance suggests underage status ("${term}"). All companions must be adults.`,
       };
     }
@@ -214,6 +225,7 @@ export function validateCompanionAge(companion) {
     if (pattern.test(currentStateText)) {
       return {
         valid: false,
+        code: 'minorWords',
         reason: `Companion description suggests underage status. All companions must be adults.`,
       };
     }
@@ -230,6 +242,7 @@ export function validateCompanionAge(companion) {
       if (ageNum < MINIMUM_COMPANION_AGE) {
         return {
           valid: false,
+          code: 'minorAge',
           reason: `Description indicates underage age (${ageNum}). All companions must be adults.`,
         };
       }
@@ -252,10 +265,35 @@ export function sanitizeCompanionAge(companion) {
 
   // If no age specified, set to adult default
   if (sanitized.age === undefined || sanitized.age === null) {
-    sanitized.age = 25;
+    sanitized.age = DEFAULT_COMPANION_AGE;
   }
 
   return sanitized;
+}
+
+const NON_HUMAN = /android|robot|synthetic|cyborg|non-human|artificial intelligence/;
+/**
+ * The creator's rules for a companion it keeps, whether it made it or a file brought it: an adult human aged 21 to 60,
+ * never described as a minor; an age not stated is the creator's 25. The same rules the creator asks its model for.
+ * The verdict's `code` names the rule broken, for the screen's words; a valid verdict carries the companion as the
+ * roster keeps it, its age a number. validateCompanionAge stays the safety net for companions already kept.
+ * @returns {{ valid: true, companion: Object } | { valid: false, code: string, reason: string }}
+ */
+export function checkCompanion(companion) {
+  if (!companion || typeof companion !== 'object' || Array.isArray(companion)) {
+    return { valid: false, code: 'notCompanion', reason: 'Not a companion.' };
+  }
+  if (NON_HUMAN.test(String(companion.gender || '').toLowerCase())) {
+    return { valid: false, code: 'notHuman', reason: 'BonzAI companions must be human.' };
+  }
+  const stated = typeof companion.age === 'string' ? companion.age.trim() : companion.age;
+  const age = stated === undefined || stated === null || stated === '' ? DEFAULT_COMPANION_AGE : Number(stated);
+  if (!Number.isFinite(age) || age < MINIMUM_COMPANION_AGE || age > MAXIMUM_COMPANION_AGE) {
+    return { valid: false, code: 'ageRange', reason: `Companion age must be a number from ${MINIMUM_COMPANION_AGE} to ${MAXIMUM_COMPANION_AGE}.` };
+  }
+  const kept = { ...companion, age };
+  const verdict = validateCompanionAge(kept);
+  return verdict.valid ? { valid: true, companion: kept } : verdict;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -9947,7 +9985,7 @@ JSON output:`;
 
       // Ensure required fields have defaults
       companion.gender = companion.gender || suggestedGender;
-      companion.age = Math.max(21, Math.min(60, companion.age || 25));
+      companion.age = clampCompanionAge(companion.age);
       companion.avatar = companion.avatar || suggestedAvatar;
       companion.description = companion.description || `A ${style} companion`;
       companion.personality =
@@ -10059,7 +10097,7 @@ Rules:
         );
         const identity = extractJSON(identityResponse);
         companion.name = identity.name || "Unknown";
-        companion.age = Math.max(21, Math.min(60, identity.age || 25));
+        companion.age = clampCompanionAge(identity.age);
         companion.gender = identity.gender || suggestedGender;
         companion.avatar =
           companion.gender === "male"

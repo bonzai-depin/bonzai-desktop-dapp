@@ -2488,12 +2488,14 @@ import {
   clearAllMemory,
   validateCompanionAge,
   sanitizeCompanionAge,
+  checkCompanion,
   regenerateMessageMedia,
   resolvePortraitReference,
   generateSpendingProfile,
   isDefaultSpendingProfile,
 } from "../../skills/flagship.js";
 import { useSkillStore } from "../../stores/skillStore.js";
+import { companionRuleText } from "../../utils/companionRules.js";
 import { agentCreation } from "../../stores/agentCreation.js";
 import * as roleplayStore from "../../services/roleplayStore.service.js";
 import { themeService } from "../../services/theme.service.js";
@@ -6199,8 +6201,9 @@ export default {
       const file = event.target.files?.[0];
       if (!file) return;
       importNotice.value = null;
-      const reasons = new Set();
+      const reasons = [];
       const imported = [];
+      const isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
       try {
         const text = await file.text();
@@ -6209,22 +6212,18 @@ export default {
         let importedCount = 0;
         let rejectedCount = 0;
 
-        const importCompanion = (companion) => {
-          if (!companion.name) return;
-
-          // Age validation - reject underage companions
-          const ageValidation = validateCompanionAge(companion);
-          if (!ageValidation.valid) {
-            console.warn(
-              `[Roleplay] Rejected companion "${companion.name}": ${ageValidation.reason}`,
-            );
+        // An import follows the creator's own rules (checkCompanion): each companion turned away is named in the tip,
+        // with the rule it breaks in the reader's language.
+        const importCompanion = (entry) => {
+          if (!isRecord(entry) || !entry.name) return;
+          const verdict = checkCompanion(entry);
+          if (!verdict.valid) {
+            console.warn(`[Roleplay] Rejected companion "${entry.name}": ${verdict.reason}`);
             rejectedCount++;
-            reasons.add(ageValidation.reason);
+            reasons.push(`${entry.name}: ${companionRuleText(verdict)}`);
             return;
           }
-
-          // Sanitize age to ensure it's at least 18
-          sanitizeCompanionAge(companion);
+          const companion = verdict.companion;
 
           // Check if already exists by name
           const exists = companions.value.some(
@@ -6251,9 +6250,14 @@ export default {
           }
         };
 
+        // Anything but an export's object (null, a number, a list) is not a companion export.
+        if (!isRecord(importedData)) {
+          importNotice.value = { tone: 'danger', sentences: [['agentScreen.importInvalid']] };
+          return;
+        }
         if (
           importedData.type === "bonzai-companions" &&
-          importedData.companions
+          Array.isArray(importedData.companions)
         ) {
           // Multiple companions
           for (const companion of importedData.companions) {
@@ -6270,9 +6274,9 @@ export default {
           return;
         }
 
-        // What the rules said of each companion they turned away, in their own words, for the tip.
+        // Each companion the rules turned away, and the rule it breaks, for the tip.
         const rejected = rejectedCount > 0 ? [['agentScreen.importRejected', rejectedCount]] : [];
-        const detail = [...reasons].join(' ');
+        const detail = reasons.join(' ');
         if (importedCount > 0) {
           // A roster that cannot be saved says so in its own alert, with what the store said: no second notice.
           try { await saveCompanions(); } catch { return; }

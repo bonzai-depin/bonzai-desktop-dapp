@@ -2,14 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 
 // Importing companions in Roleplay says what happened in the catalog's notice, in the owner's language, never in a
-// native dialog: how many joined the roster, how many were turned away by the companion rules (the rules' own words in
-// the tip), that nothing in the file was new, or that the file could not be read (the error in the tip). After an
-// import, focus is on the first companion it brought, which is not chosen for the owner.
+// native dialog: how many joined the roster, how many were turned away by the companion rules, the creator's own
+// (each one named in the tip with the rule it breaks, in the owner's language), that nothing in the file was new, or
+// that the file could not be read (the error in the tip). After an import, focus is on the first companion it
+// brought, which is not chosen for the owner.
 const url = process.env.BONZAI_UI_URL;
 const file = (name, body) => ({ name, mimeType: 'application/json', buffer: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) });
 const adult = (name, age = 30) => ({ name, age, gender: 'female', description: `${name}, a companion from a file.` });
+const robot = { name: 'Robo', age: 'old', gender: 'robot' };
+const [en, fr, ru] = ['en', 'fr', 'ru'].map((locale) => agentScreenMessages[locale].agentScreen);
+const rule = (lines, key) => lines[key].replace('{min}', '21').replace('{max}', '60');
 
 test('a companion import says what it did in the catalog\'s notice, and puts focus on the roster', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
@@ -60,14 +65,23 @@ test('a companion import says what it did in the catalog\'s notice, and puts foc
     const parse = await tip();
     assert.equal(parse.name, 'Details');
     assert.match(parse.text, /JSON/, 'what the reader said is in the tip only');
+    // JSON, but no export: null, a number, a list. Each is not a companion export, never a script's error.
+    for (const [name, body] of [['null.json', 'null'], ['number.json', '42'], ['list.json', '[{"name": "Lena"}]']]) {
+      await notice.getByRole('button').click();
+      await notice.waitFor({ state: 'detached' });
+      assert.equal(await importing(file(name, body), 'not a companion export'), 'This file is not a companion export from BonzAI.', name);
+      assert.ok(!(await tip())?.text, `${name}: nothing to explain`);
+    }
 
-    // Two adults and one the rules turn away: the count, and why the other was not taken, its reason in the tip.
+    // Three the creator would keep (one with no age, which is its 25) and three it would not: a minor, a robot whose age
+    // is "old", and a 75-year-old. The notice states the rules; the tip names each one turned away and its rule.
     const before = await page.evaluate(() => window.chosen.length);
-    const mixed = file('cast.json', { type: 'bonzai-companions', companions: [adult('Odile Marchetti'), adult('Ravi Okafor', 44), adult('Young One', 16)] });
-    assert.equal(await importing(mixed, 'imported'), '2 companions imported. 1 companion was not imported: companions must be adult humans, 21 to 60.');
+    const { age: _, ...ageless } = adult('Mira Sol');
+    const mixed = file('cast.json', { type: 'bonzai-companions', companions: [adult('Odile Marchetti'), adult('Ravi Okafor', 44), ageless, adult('Young One', 16), robot, adult('Elder Vance', 75)] });
+    assert.equal(await importing(mixed, 'imported'), '3 companions imported. 3 companions were not imported: companions must be adult humans, 21 to 60.');
     assert.equal(await notice.getAttribute('role'), 'status');
     assert.ok(await notice.evaluate(element => element.classList.contains('bz-notice--warning')));
-    assert.match((await tip()).text, /21/, 'the rule that turned it away');
+    assert.equal((await tip()).text, `Young One: ${rule(en, 'ruleAgeRange')} Robo: ${en.ruleNotHuman} Elder Vance: ${rule(en, 'ruleAgeRange')}`);
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Odile Marchetti');
     assert.equal(await page.evaluate(() => window.chosen.length), before, 'focus shows the new companion; it does not choose it');
 
@@ -84,6 +98,14 @@ test('a companion import says what it did in the catalog\'s notice, and puts foc
     assert.equal(await importing(file('fr.json', { type: 'bonzai-companion', companion: adult('Hélène Duval') }), 'importé'), '1 compagnon importé.');
     await notice.getByRole('button').click();
     await notice.waitFor({ state: 'detached' });
+    // The rules a companion breaks, in French and in Russian: no English in the tip but the companions' own names.
+    assert.equal(await importing(file('robot.json', { type: 'bonzai-companion', companion: robot }), 'pas été importé'), fr.importRejected.split(' | ')[0]);
+    assert.equal((await tip()).text, `Robo: ${fr.ruleNotHuman}`);
+    await page.evaluate(() => window.setLocale('ru'));
+    assert.equal(await importing(file('ru.json', { type: 'bonzai-companions', companions: [robot, adult('Elder Vance', 75)] }), 'Не импортировано'), ru.importRejected.replace('{count}', '2'));
+    const russian = (await tip()).text;
+    assert.equal(russian, `Robo: ${ru.ruleNotHuman} Elder Vance: ${rule(ru, 'ruleAgeRange')}`);
+    assert.doesNotMatch(russian.replace(/Robo|Elder Vance/g, ''), /[A-Za-z]/, 'no English');
 
     assert.deepEqual(dialogs, [], 'no native dialog');
     assert.deepEqual(errors, []);

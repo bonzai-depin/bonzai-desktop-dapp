@@ -14,8 +14,7 @@ import { ref, computed, watch, nextTick } from "vue";
 import {
   DEFAULT_COMPANIONS,
   roleplayCompanion,
-  validateCompanionAge,
-  sanitizeCompanionAge,
+  checkCompanion,
   generateSpendingProfile,
   isDefaultSpendingProfile,
 } from "../skills/flagship.js";
@@ -26,6 +25,7 @@ import { ECONOMY_NETWORK_KEY } from "../config/web3.config.js";
 import { hasMintReference } from "../services/agentMintEligibility.js";
 import { companionTokenService } from "../services/companionToken.service.js";
 import { i18n } from "../i18n/index.js";
+import { companionRuleText } from "../utils/companionRules.js";
 
 // The step the generator is on, in the reader's words: each phase it reports, and the portrait after it. A phase's
 // "_done" names the step that follows it.
@@ -77,23 +77,20 @@ export function useAgentCreator({
     }
     const savedPreview = customCompanion.value;
 
-    // Final age validation safeguard
-    const ageValidation = validateCompanionAge(customCompanion.value);
-    if (!ageValidation.valid) {
-      generationError.value = { key: "agentScreen.errorRules", detail: ageValidation.reason };
+    // The companion rules, the same an import follows: the rule it breaks is said in the reader's language.
+    const verdict = checkCompanion(customCompanion.value);
+    if (!verdict.valid) {
+      generationError.value = { key: "agentScreen.errorRules", detail: companionRuleText(verdict) };
       return;
     }
 
-    // Generate a unique ID if not present
+    // Generate a unique ID if not present. Kept as the rules keep it: an age not stated is the creator's default.
     const companionToSave = {
-      ...roleplayStore.serializeCompanionData(customCompanion.value),
+      ...roleplayStore.serializeCompanionData(verdict.companion),
       id: customCompanion.value.id || `companion_${Date.now()}`,
       createdAt: Date.now(),
       isCustom: true,
     };
-
-    // Sanitize age
-    sanitizeCompanionAge(companionToSave);
 
     // Generate spending profile if missing or has default values
     if (
@@ -306,20 +303,19 @@ export function useAgentCreator({
         result.age = 21;
       }
 
-      // Age validation - reject underage companions
-      const ageValidation = validateCompanionAge(result);
-      if (!ageValidation.valid) {
+      // The companion rules, the same an import follows.
+      const verdict = checkCompanion(result);
+      if (!verdict.valid) {
         // Not kept: the record forgets its preview, and keeps why, for the panel and the activity list.
-        updateAgentCreation({ status: "failed", stage: "Needs attention", error: ageValidation.reason, errorKey: "agentScreen.errorRules", errorDetail: ageValidation.reason, preview: null });
-        generationError.value = { key: "agentScreen.errorRules", detail: ageValidation.reason };
+        const why = companionRuleText(verdict);
+        updateAgentCreation({ status: "failed", stage: "Needs attention", error: verdict.reason, errorKey: "agentScreen.errorRules", errorDetail: why, preview: null });
+        generationError.value = { key: "agentScreen.errorRules", detail: why };
         customCompanion.value = null;
         isGenerating.value = false;
         typingStatus.value = "";
         return;
       }
-
-      // Sanitize age to ensure it's at least 18
-      sanitizeCompanionAge(result);
+      result.age = verdict.companion.age;
 
       // Generate companion portrait image using /image/quality (square)
       try {
@@ -414,10 +410,10 @@ export function useAgentCreator({
 
   const useCustomCompanion = async () => {
     if (customCompanion.value) {
-      // Final age validation safeguard
-      const ageValidation = validateCompanionAge(customCompanion.value);
-      if (!ageValidation.valid) {
-        generationError.value = { key: "agentScreen.errorRules", detail: ageValidation.reason };
+      // The companion rules, the same an import follows.
+      const verdict = checkCompanion(customCompanion.value);
+      if (!verdict.valid) {
+        generationError.value = { key: "agentScreen.errorRules", detail: companionRuleText(verdict) };
         return;
       }
 
