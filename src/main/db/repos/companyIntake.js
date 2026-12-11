@@ -403,6 +403,12 @@ function createdSince(id, before) {
  * proposal), "owner_unchanged" / "owner_edited" (a review), or "auto" (a kind the owner chose to
  * have filed without review).
  */
+/**
+ * Whose reading a row is when it is filed (review 37): the owner's when the owner decided it, code's when a reader
+ * took it from the owner's own table or capture, the intake model's otherwise. A row stored before rows said who read
+ * them is the model's: an unknown reading is never a person's.
+ */
+const byModel = (data, decision) => !String(decision).startsWith("owner_") && data.readBy !== "code";
 function apply(id, a, s, reviewed = false, decision = reviewed ? "owner_unchanged" : fromReader(a.data) ? "reader" : "confident") {
   try {
     const before = top();
@@ -412,6 +418,7 @@ function apply(id, a, s, reviewed = false, decision = reviewed ? "owner_unchange
         a.data,
         { id: s.id, actionId: a.id, name: s.name, chunks: s.data.chunks, capture: s.data.metadata?.capture || null },
         reviewed,
+        byModel(a.data, decision),
       ),
     )();
     db()
@@ -472,7 +479,8 @@ function finishChunk(id, s, input) {
     .map(sanitizeIntakeAction)
     .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type))
     .forEach((raw, index) => {
-      const data = sanitizeIntakeAction(raw),
+      // Each row says who read it: code, from a recognised table or a capture, or the model.
+      const data = { ...sanitizeIntakeAction(raw), readBy: mapped ? "code" : "model" },
         key = randomUUID();
       const supported =
         data.evidence.trim().length >= 8 && text.includes(data.evidence);

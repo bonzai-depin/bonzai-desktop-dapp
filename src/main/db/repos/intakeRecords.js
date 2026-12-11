@@ -291,7 +291,12 @@ export function intakeContext(id, text = "") {
     items: relevant(records("purchasing_records", id, "item"), ["sku", "name"]),
   };
 }
-export function applyIntakeRecord(id, action, source, reviewed = false) {
+/**
+ * `byModel`: the row is the intake model's own reading, filed without the owner having decided it (companyIntake.js
+ * `byModel`). A customer or a supplier it writes is marked as written by an agent, as a team's agent's save is
+ * (reviews 14, 32): the company register cites it as an agent's, and keeps what a person entered beside it.
+ */
+export function applyIntakeRecord(id, action, source, reviewed = false, byModel = false) {
   const d = action.data,
     proof = `intake:${source.id}`,
     output = [];
@@ -423,10 +428,14 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
           "Add a client email or address to distinguish namesakes.",
         );
       if (old) equalOrReview(old, d, reviewed);
-      const row = operations.saveClient(id, {
-        ...(old ? operations.camel(old) : {}),
+      const known = old ? operations.camel(old) : null;
+      // The model reading again what the record already says writes nothing: the record stays its author's.
+      const same = byModel && known && Object.entries(d).every(([k, v]) => v == null || v === "" || norm(known[k]) === norm(v));
+      const row = same ? known : operations.saveClient(id, {
+        ...(known || {}),
         ...d,
         ...(old ? { id: old.id } : {}),
+        writtenByAgent: byModel,
       });
       output.push(ref("client", row));
       break;
@@ -671,6 +680,7 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
           name: d.supplier,
           contacts: d.email ? [{ channel: "email", address: d.email }] : [],
           evidenceReference: proof,
+          writtenByAgent: byModel,
         });
       const prior = unique(
         records("purchasing_records", id, "quote"),

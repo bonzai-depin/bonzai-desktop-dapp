@@ -170,12 +170,22 @@ function snapshotData(companyId) {
       .map((e) => ({ ...e, evidence: JSON.parse(e.evidence) })),
   };
 }
+/**
+ * Who saves a record of this engine (review 37). A team's agent's save names its role: the operational engine sets
+ * `actorRole` on what it carries out for an agent (operationalActions.js), as the work order engine does. Any other
+ * save is the owner's form. The trail said "owner" for both, so an agent's rewrite of a customer or of billing terms
+ * read as the owner's own.
+ */
+export const savedBy = (input) => {
+  const role = typeof input?.actorRole === "string" ? input.actorRole.trim().slice(0, 80) : "";
+  return role || (input?.writtenByAgent === true ? "agent" : "owner");
+};
 export function saveCustomer(companyId, input = {}) {
   if (!input.name?.trim()) throw new Error("Renseignez le nom du client.");
   const row = saveGmaoClient(companyId, input);
   audit.append(companyId, {
     kind: "action",
-    role: "owner",
+    role: savedBy(input),
     action: "billing.customer_saved",
     status: "recorded",
     recordId: row.id,
@@ -198,6 +208,9 @@ export function saveContractProfile(companyId, input = {}) {
     owned("gmao_service_contracts", companyId, input.serviceContractId);
   if (!input.name?.trim()) throw new Error("Nommez le profil de facturation.");
   const data = { ...old, ...input, id: id || randomUUID() };
+  // Who saves is said in the trail, not kept as a term of the contract.
+  delete data.actorRole;
+  delete data.writtenByAgent;
   if (data.validatedBy && !data.evidenceReference?.trim())
     throw new Error("Référence des conditions validées obligatoire.");
   if (
@@ -221,7 +234,7 @@ export function saveContractProfile(companyId, input = {}) {
     );
   audit.append(companyId, {
     kind: "action",
-    role: "owner",
+    role: savedBy(input),
     action: "billing.profile_saved",
     status: "recorded",
     recordId: data.id,

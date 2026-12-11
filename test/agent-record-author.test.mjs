@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { OPERATIONAL_ACTIONS, AGENT_SOURCED } from '../src/services/company/operationalActions.js';
+import { OPERATIONAL_ACTIONS, AGENT_SOURCED, ACTOR_NAMED, executeOperationalAction } from '../src/services/company/operationalActions.js';
+import { DETERMINISTIC_FIELDS, modelIntakeAction } from '../src/shared/companyIntake.js';
+import { runFixture } from './helpers/company-fixture.mjs';
 
 // Review 34, item 3. The company register cites a customer or a supplier an agent wrote as an agent's, and keeps what
 // a person entered beside it: an agent's value can agree or disagree with a person's, never replace it (reviews 14,
@@ -171,3 +173,57 @@ test('every action an agent can run that can write a customer or a supplier says
   assert.match(modules.get('src/main/db/repos/companySales.js').functions.get('acceptHandoff'), /createSite:\s*false/);
   assert.match(modules.get('src/main/db/repos/companySales.js').functions.get('accept'), /input\.createSite===true/);
 });
+
+// Review 37, item 9. Intake is the other way a model writes a customer or a supplier: what it reads at 0.9 or more is
+// filed without the owner having read it. Those records were saved as a person's.
+test("what the intake model files without the owner is an agent's record; the owner's confirmation and a sheet read by code are not", () =>
+  runFixture('test/fixtures/company/intake-record-author.js', /Intake record author passed/));
+
+test('every customer or supplier intake writes says whether the model read it, and the one that cannot is out of the model\'s reach', () => {
+  const records = modules.get('src/main/db/repos/intakeRecords.js'), apply = records.functions.get('applyIntakeRecord');
+  // The two saves of the function that files a row carry who read it.
+  const saves = [...apply.matchAll(/(?:operations\.saveClient|purchasing\.saveSupplier)\(id, \{[\s\S]*?\n\s*\}\);/g)].map((m) => m[0]);
+  assert.equal(saves.length, 2, 'the customer and the supplier saves of a filed row');
+  for (const save of saves) assert.match(save, /writtenByAgent: byModel/, save.slice(0, 40));
+  // Intake's main process says it: the row's own reading, and never the owner's decision.
+  const intake = modules.get('src/main/db/repos/companyIntake.js');
+  assert.match(intake.functions.get('apply'), /applyIntakeRecord\([\s\S]*?byModel\(a\.data, decision\)/);
+  assert.match(intake.functions.get('finishChunk'), /readBy: mapped \? "code" : "model"/);
+  // The third write names a register's customer, read from a line only a reader makes: a model's row never carries it.
+  const others = [...records.text.matchAll(/(?:operations\.saveClient|purchasing\.saveSupplier)\(/g)].length;
+  assert.equal(others, 3, 'a new write of a customer or a supplier in intake is listed here with who read it');
+  assert.match(records.functions.get('registerSite'), /d\.register\?\.client \|\| d\.referenceIssuer/);
+  assert.ok(DETERMINISTIC_FIELDS.includes('register'));
+  const stripped = modelIntakeAction({ type: 'maintenance_document', data: { site: 'HQ', register: { client: 'ACME' }, referenceIssuer: 'ACME' }, confidence: 1 });
+  assert.equal(Object.hasOwn(stripped.data, 'register'), false);
+  for (const call of [...apply.matchAll(/registerSite\(id, ([^)]*)\)/g)]) assert.ok(/d\.register \?/.test(apply.slice(apply.indexOf(call[0]) - 80, apply.indexOf(call[0]))) || /\{ site: code \}/.test(call[1]), call[0]);
+});
+
+// The trail said the owner saved what a team's agent saved (companyBilling.js). The engine that carries out an agent's
+// action names the acting role; what the action itself says about who acts is not heard.
+test("a billing save an agent carries out reaches the main process with the agent's role, whatever the action says", async () => {
+  const calls = [];
+  const bridge = (name) => async (companyId, input) => (calls.push([name, input]), { id: 'saved' });
+  globalThis.window = { electronAPI: { db: { companyBilling: { saveCustomer: bridge('saveCustomer'), saveContractProfile: bridge('saveContractProfile') }, purchasing: { saveSupplier: bridge('saveSupplier') } } } };
+  try {
+    await executeOperationalAction('team', 'billing.saveContractProfile', { input: { name: 'Conditions', actorRole: 'owner' } }, { role: 'Billing' });
+    await executeOperationalAction('team', 'billing.saveCustomer', { input: { name: 'Mairie', actorRole: 'owner', writtenByAgent: false } }, { role: 'Billing' });
+    // Without a role, an action this engine runs is still an agent's, never the owner's.
+    await executeOperationalAction('team', 'billing.saveContractProfile', { input: { name: 'Conditions', actorRole: 'owner' } });
+    // A save whose engine does not name the actor carries no claim of one.
+    await executeOperationalAction('team', 'purchasing.saveSupplier', { input: { name: 'Hydro', actorRole: 'owner' } }, { role: 'PurchasingManager' });
+    assert.deepEqual(calls, [
+      ['saveContractProfile', { name: 'Conditions', actorRole: 'Billing' }],
+      ['saveCustomer', { name: 'Mairie', writtenByAgent: true, actorRole: 'Billing' }],
+      ['saveContractProfile', { name: 'Conditions', actorRole: 'agent' }],
+      ['saveSupplier', { name: 'Hydro', writtenByAgent: true }],
+    ]);
+  } finally { delete globalThis.window; }
+  assert.deepEqual([...ACTOR_NAMED].sort(), ['billing.saveContractProfile', 'billing.saveCustomer']);
+  // The registry hands the engine who acts.
+  assert.match(read('src/services/company/skillsRegistry.js'), /executeOperationalAction\(companyId, actionType, params, ctx\)/);
+});
+
+test("the trail names who saved a customer or a contract's billing terms: the owner's form, or the agent's role", () =>
+  runFixture('test/fixtures/company/billing-save-actor.js', /Billing save actor passed/));
+

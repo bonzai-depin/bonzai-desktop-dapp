@@ -94,7 +94,7 @@ export async function execute(companyId, actionType, params, ctx = {}) {
   const operational = Object.hasOwn(OPERATIONAL_ACTIONS, actionType);
   const operationalExternal = OPERATIONAL_ACTIONS[actionType]?.external === true;
   const localAction = runsOnDevice(actionType);
-  let result = operationalExternal && ctx.charter?.demoMode ? {status:'simulated',summary:'Simulation only. No supplier message or invoice was submitted.'} : operational ? await executeOperationalAction(companyId, actionType, params) : actionType.startsWith("team.") ? await executeTeamAction(companyId, actionType, params, ctx) : financeLocal ? await executeFinanceLocal(companyId, actionType, params, ctx) : localAction
+  let result = operationalExternal && ctx.charter?.demoMode ? {status:'simulated',summary:'Simulation only. No supplier message or invoice was submitted.'} : operational ? await executeOperationalAction(companyId, actionType, params, ctx) : actionType.startsWith("team.") ? await executeTeamAction(companyId, actionType, params, ctx) : financeLocal ? await executeFinanceLocal(companyId, actionType, params, ctx) : localAction
     ? await executeLocalAction(companyId, actionType, params, ctx)
     : ctx.charter?.demoMode
       ? await _mockExecute(manifest, actionType, params)
