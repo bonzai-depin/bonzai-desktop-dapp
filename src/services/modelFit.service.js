@@ -86,6 +86,8 @@ const ESTIMATED_KV_HEADS = 8;
  * @param {boolean} [model.isMoE]
  * @param {number} [model.context]        max context, capped at 8K for KV estimation
  * @param {string} [model.filename]       used for quant detection
+ * @param {number} [model.filesizeBytes]  the published file's size: the weights, when known
+ * @param {number} [model.mmprojBytes]    a multimodal projector loaded beside them
  * @param {number} [model.layers]         override estimate
  * @param {number} [model.headDim]        override estimate
  * @param {number} [model.kvHeads]        override estimate (GQA)
@@ -93,6 +95,7 @@ const ESTIMATED_KV_HEADS = 8;
  * @param {string} [options.quantization]
  * @param {number} [options.contextSize]
  * @returns {{
+ *   memory: number, memoryGB: number,
  *   vram: number, vramGB: number,
  *   ram: number, ramGB: number,
  *   diskSpace: number, diskSpaceGB: number,
@@ -124,13 +127,17 @@ export function computeMemoryRequirements(model, options = {}) {
   // estimates over-count layers because MoE inflates via expert FFNs,
   // not depth.
   const estimateFrom = isMoE && activeParameters ? activeParameters : parameters;
+  // The file is the weights: where its size is published it is the figure, and the parameter count times the quant's
+  // bits is only the fallback for a model without one. A larger quant (UD-*_XL) or extra tensors are never undercounted.
+  const fileBytes = Number(model.filesizeBytes) || 0;
+  const projectorBytes = Number(model.mmprojBytes) || 0;
   const layers  = model.layers  || estimateLayers(estimateFrom);
   const headDim = model.headDim || estimateHeadDim(estimateFrom);
   const kvHeads = model.kvHeads || ESTIMATED_KV_HEADS;
 
   // KV cache: 2 (K+V) × layers × kvHeads × headDim × context × 2 bytes (fp16)
   const kvCacheBytes = 2 * layers * kvHeads * headDim * kvContextSize * 2;
-  const modelWeightsBytes = parameters * bytesPerParam;
+  const modelWeightsBytes = fileBytes > 0 ? fileBytes : parameters * bytesPerParam;
 
   // ~10% overhead for activations + scratch space.
   const overheadFactor = 1.1;
@@ -141,8 +148,8 @@ export function computeMemoryRequirements(model, options = {}) {
     // MoE: only active experts compute per token, but ALL experts must
     // be loadable from somewhere. llama.cpp keeps the full model in
     // RAM and pulls active expert weights to GPU per token.
-    const activeWeightsBytes = activeParameters * bytesPerParam;
-    vramBytes = (activeWeightsBytes + kvCacheBytes) * overheadFactor;
+    const activeWeightsBytes = modelWeightsBytes * (activeParameters / parameters);
+    vramBytes = (activeWeightsBytes + projectorBytes + kvCacheBytes) * overheadFactor;
     ramBytes  = modelWeightsBytes * overheadFactor;
     canOffload = true;
     description =
@@ -152,7 +159,7 @@ export function computeMemoryRequirements(model, options = {}) {
       `Experts offload to RAM when not in use.`;
   } else {
     // Dense: all weights need to be in (V)RAM at once.
-    vramBytes = (modelWeightsBytes + kvCacheBytes) * overheadFactor;
+    vramBytes = (modelWeightsBytes + projectorBytes + kvCacheBytes) * overheadFactor;
     ramBytes  = modelWeightsBytes * 0.5; // backup/swap headroom
     canOffload = false;
     description =
@@ -161,7 +168,13 @@ export function computeMemoryRequirements(model, options = {}) {
       `Can offload layers to RAM if VRAM is insufficient.`;
   }
 
+  // The memory a model takes in all, wherever it is placed: every weight, the projector and the context's KV cache. It is
+  // the figure shown for a model, never less than its file; `vram` is the part a GPU must hold (for MoE, the active one).
+  const memoryBytes = (modelWeightsBytes + projectorBytes + kvCacheBytes) * overheadFactor;
+
   return {
+    memory: memoryBytes,
+    memoryGB: +(memoryBytes / 1e9).toFixed(2),
     vram: vramBytes,
     vramGB: +(vramBytes / 1e9).toFixed(2),
     ram: ramBytes,
@@ -177,6 +190,7 @@ export function computeMemoryRequirements(model, options = {}) {
       parameters,
       activeParameters: activeParameters || parameters,
       bytesPerParam,
+      projectorBytes,
       layers,
       headDim,
       kvHeads,

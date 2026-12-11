@@ -40,13 +40,12 @@ const hardwareKnown = hardware => Number(hardware?.memBudget) > 0 && (hardware.p
 export function deviceFit(model, hardware) {
   hardware = workerModelHardware(hardware);
   const knownHardware = hardwareKnown(hardware);
+  // The fit service's estimate: the file's size, its projector and the working context. Shared memory and a dense
+  // model hold all of it; a MoE on a dedicated GPU holds its active part there and the rest in RAM.
   const estimated = computeMemoryRequirements(model);
-  // Prefer real download size as a floor: XL quants can be larger than the
-  // generic parameter estimate. Reserve KV + scratch for the working context.
-  const weights = Math.max(estimated.modelWeightsBytes || 0, model.filesizeBytes || 0);
+  const weights = estimated.modelWeightsBytes || 0;
   const sharedMemory = !hardware?.vram || hardware.platform === 'darwin' || /apple|m[1-9]/i.test(hardware.gpu || '');
-  const memory = { ...estimated, modelWeightsBytes: weights,
-    vram: Math.max(estimated.vram || 0, model.isMoE && !sharedMemory ? estimated.vram : (weights + estimated.kvCacheGB * 1e9) * 1.1) };
+  const memory = { ...estimated, vram: model.isMoE && !sharedMemory ? estimated.vram : estimated.memory };
   const fit = computeFitTier(memory, knownHardware ? hardware : null);
   const cpuOnly = knownHardware && !hardware.vram && hardware.platform !== 'darwin' && !/apple|m[1-9]/i.test(hardware.gpu || '');
   if (cpuOnly && memory.vram <= hardware.memBudget * .65 && weights <= hardware.memBudget * .65) fit.tier = 0;

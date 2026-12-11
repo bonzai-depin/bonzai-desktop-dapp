@@ -8,11 +8,9 @@ function deviceBudget(hardware) {
   return Math.min(hardware.memBudget, unified ? hardware.memBudget : vramBytes > 0 ? vramBytes * 0.9 : hardware.memBudget * 0.8);
 }
 
-/** Full weights plus an 8K context, with working headroom. */
+/** The fit service's whole-model estimate at an 8K context (file, projector, KV cache), with working headroom. */
 function requiredMemory(model) {
-  const memory = computeMemoryRequirements(model, { contextSize: 8192 });
-  const weights = Math.max(Number(model.filesizeBytes) || 0, memory.modelWeightsBytes);
-  return (weights + memory.kvCacheGB * 1e9) * 1.1 + 0.5e9;
+  return computeMemoryRequirements(model, { contextSize: 8192 }).memory + 0.5e9;
 }
 
 /** Best quant of the 3D default model that fits this device. With unknown

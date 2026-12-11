@@ -651,6 +651,7 @@ export default {
       thinking: entry.thinking,
       isMultimodal: entry.isMultimodal || false,
       mmproj: entry.mmproj || null,
+      mmprojBytes: entry.mmprojBytes || 0,
       draftModel: entry.draftModel || null,
       draftUrl: entry.draftUrl || null,
       specType: entry.specType || null,
@@ -691,7 +692,7 @@ export default {
     // Hardware-fit ranking: load once on mount, then re-sort when it lands.
     // Sort key, low → high:
     //   1. fitTier            (0=comfortable, 1=tight, 2=offload, 3=won't fit)
-    //   2. vramGB / filesize  (smaller, faster local models first)
+    //   2. memoryGB / filesize  (smaller, faster local models first)
     //   3. -parameters        (quality tiebreaker when footprint is similar)
     //   4. modelname          (stable alphabetical tiebreaker)
     const sysInfo = ref(null);
@@ -701,12 +702,12 @@ export default {
       const enriched = Object.values(availableModels.value).map((m) => {
         const mem = computeMemoryRequirements(m);
         const fit = computeFitTier(mem, info);
-        return { ...m, vramGB: mem.vramGB, diskSpaceGB: mem.diskSpaceGB, fitTier: fit.tier, fitLabel: fit.label, fitReason: fit.reason };
+        return { ...m, memoryGB: mem.memoryGB, diskSpaceGB: mem.diskSpaceGB, fitTier: fit.tier, fitLabel: fit.label, fitReason: fit.reason };
       });
       enriched.sort((a, b) => {
         if (a.fitTier !== b.fitTier) return a.fitTier - b.fitTier;
-        const av = a.vramGB || Number.MAX_SAFE_INTEGER;
-        const bv = b.vramGB || Number.MAX_SAFE_INTEGER;
+        const av = a.memoryGB || Number.MAX_SAFE_INTEGER;
+        const bv = b.memoryGB || Number.MAX_SAFE_INTEGER;
         if (av !== bv) return av - bv;
         const as = a.filesizeBytes || Number.MAX_SAFE_INTEGER;
         const bs = b.filesizeBytes || Number.MAX_SAFE_INTEGER;

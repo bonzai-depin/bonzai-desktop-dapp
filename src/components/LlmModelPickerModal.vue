@@ -154,8 +154,8 @@
                       <span class="bz-mono bz-metric">{{ model.filesize || "—" }}</span>
                     </span>
                     <span class="bz-stat">
-                      <span class="bz-eyebrow">VRAM</span>
-                      <span class="bz-mono bz-metric">{{ vramOf(model) }}</span>
+                      <span class="bz-eyebrow">Memory</span>
+                      <span class="bz-mono bz-metric">{{ memoryOf(model) }}</span>
                     </span>
                     <span class="bz-stat" v-if="model.isMoE">
                       <span class="bz-eyebrow">Active</span>
@@ -329,6 +329,7 @@ const allModels = computed(() => {
         custom: e.custom || false,
         source: e.source || null,
         mmproj: e.mmproj || null,
+        mmprojBytes: e.mmprojBytes || 0,
         draftModel: e.draftModel || null,
         specType: e.specType || null,
         specDraftNMax: e.specDraftNMax || null,
@@ -340,8 +341,8 @@ const allModels = computed(() => {
     })
     .sort((a, b) => {
       if (a.fitTier !== b.fitTier) return a.fitTier - b.fitTier;
-      const av = a.mem?.vramGB || Number.MAX_SAFE_INTEGER;
-      const bv = b.mem?.vramGB || Number.MAX_SAFE_INTEGER;
+      const av = a.mem?.memoryGB || Number.MAX_SAFE_INTEGER;
+      const bv = b.mem?.memoryGB || Number.MAX_SAFE_INTEGER;
       if (av !== bv) return av - bv;
       const as = a.filesizeBytes || Number.MAX_SAFE_INTEGER;
       const bs = b.filesizeBytes || Number.MAX_SAFE_INTEGER;
@@ -392,7 +393,9 @@ const fmtBytes = (b) => {
   if (n < 1e9) return `${(n / 1e6).toFixed(0)} MB`;
   return `${(n / 1e9).toFixed(1)} GB`;
 };
-const vramOf = (model) => `${model.mem.vramGB} GB`;
+// What the model takes in all, from the fit service's estimate (its file, projector and context): one source with the
+// fit it is ranked by, never a typed figure. Unknown for a custom model without a size or a parameter count.
+const memoryOf = (model) => (model.mem.memoryGB > 0 ? `${model.mem.memoryGB} GB` : "—");
 const activeBn = (model) =>
   ((model.activeParameters || model.parameters || 0) / 1e9).toFixed(1);
 
@@ -422,7 +425,7 @@ const rowStatusTitle = (model) => {
 
 const rowAriaLabel = (model) => {
   const status = rowStatusTitle(model);
-  return `${model.modelname}. ${model.filesize || "Unknown size"}. ${vramOf(model)} VRAM. ${model.fitLabel}. ${status}.`;
+  return `${model.modelname}. ${model.filesize || "Unknown size"}. ${memoryOf(model)} memory. ${model.fitLabel}. ${status}.`;
 };
 
 const downloadSucceeded = (result) => {
