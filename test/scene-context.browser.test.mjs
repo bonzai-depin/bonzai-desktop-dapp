@@ -6,6 +6,7 @@
 // mid-line, the retry was asked with the same prompt and more text, and the generation ended on
 // "Only 4092 output tokens fit in the loaded 16384-token context". A generation must not end for want of room.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -81,7 +82,7 @@ const generate = (page, title) => page.evaluate(async title => {
 }, title);
 
 test('a level whose plan fills a 16k context is asked with a prompt that leaves it room, and is built', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await open(browser);
     await page.evaluate(() => window.setup({ context: 16384, answers: { scene: { text: window.whole, finishReason: 'stop', tokenCount: 1500 } } }));
@@ -100,7 +101,7 @@ test('a level whose plan fills a 16k context is asked with a prompt that leaves 
 });
 
 test('a scene the context cut off is carried on from where it stopped, not thrown away', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await open(browser);
     await page.evaluate(() => window.setup({ context: 16384, answers: {
@@ -127,7 +128,7 @@ test('a scene the context cut off is carried on from where it stopped, not throw
 });
 
 test('a first pass that cannot be run is asked again inside the context, on any size of context', { skip: !url, timeout: 300000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await open(browser);
     // 16k is the context of the report; 8k cannot hold the full prompt at all; 6k leaves a level little room whatever is asked.
@@ -153,7 +154,7 @@ test('a first pass that cannot be run is asked again inside the context, on any 
 // A level written in two answers over eleven minutes did not parse where the answers met, was reported as "truncated"
 // and was written again from nothing. One line was wrong: that line is corrected, and what was written is kept.
 test('a whole scene with one line that does not parse is corrected there, not written again', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await open(browser);
     await page.evaluate(() => {
@@ -183,7 +184,7 @@ test('a whole scene with one line that does not parse is corrected there, not wr
 // "Review details" and the name of the model. It says how the result was made instead: how fast, in how large a
 // context, in how long, and the stages it went through with the time each began.
 test('a card of the history says how its result was made, and nothing of drafts, reviews or the model', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await open(browser);
     await page.evaluate(() => {
@@ -217,7 +218,7 @@ test('a card of the history says how its result was made, and nothing of drafts,
 // A generation takes minutes, and its viewer is often out of sight when it ends (another tab of the workspace, another
 // view of the app). The viewer has no size then, and the picture kept for the history was one pixel stretched over its card.
 test('a result made while the viewer is out of sight still gets a whole picture, and a spoiled one is replaced when the result is opened', { skip: !url, timeout: 240000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await open(browser);
     await page.evaluate(() => window.setup({ context: 16384, answers: { scene: { text: window.whole, finishReason: 'stop', tokenCount: 1500 } } }));

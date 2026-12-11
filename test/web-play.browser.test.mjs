@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -27,7 +28,7 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const COVER=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==','base64');
 
 test('a minted game is opened on bonzai.sh by its token address and played in the visitor\'s browser',{skip:!url||!web,timeout:600000},async t=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required']}));
  try {
   // The desktop app's part: the files a 3D mint publishes.
   const maker=await browser.newPage({viewport:{width:1280,height:800}});

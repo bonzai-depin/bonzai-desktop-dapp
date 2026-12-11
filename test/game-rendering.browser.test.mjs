@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -6,7 +7,7 @@ const url=process.env.BONZAI_UI_URL;
 // Real renderer, keyboard and update loop; authored fixture isolates gameplay
 // regressions from model quality. It is not a generated-game quality score.
 test('rendered games support collision, gated collection, defeat and a second playthrough',{skip:!url,timeout:90000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));

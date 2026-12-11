@@ -7,6 +7,7 @@
 // of it: no entry in the history, no object in the scene, and the model went on writing an answer for nobody. Whatever
 // task is running has to be in its history, and what it had reached has to be gone on from.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -115,7 +116,7 @@ const rowOf = page => page.evaluate(() => { const row = document.querySelector('
 const builtParts = result => PARTS.map(([id]) => id).filter(id => result.standing.includes(id));
 
 test('a generation the window was refreshed in the middle of is in the history, and is gone on with from where it was', { skip: !url, timeout: 300000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const main = mainProcess(), page = await open(browser, main);
     main.answers = { plan: { text: JSON.stringify(PLAN) }, scene: { text: WHOLE, pace: 60, chunk: 30, pauseAt: CUT },
@@ -159,7 +160,7 @@ test('a generation the window was refreshed in the middle of is in the history, 
 });
 
 test('a generation whose view was closed keeps what the model writes, and the next view builds it', { skip: !url, timeout: 300000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const main = mainProcess(), page = await open(browser, main);
     main.answers = { plan: { text: JSON.stringify(PLAN) }, scene: { text: WHOLE, pace: 20, chunk: 60, pauseAt: CUT } };
@@ -188,7 +189,7 @@ test('a generation whose view was closed keeps what the model writes, and the ne
 });
 
 test('a generation that fails stays in the history with its reason, to be tried again or dismissed', { skip: !url, timeout: 300000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const main = mainProcess(), page = await open(browser, main);
     main.answers = { plan: { text: JSON.stringify(PLAN) }, scene: { error: 'The model process ended unexpectedly.' } };
@@ -221,7 +222,7 @@ test('a generation that fails stays in the history with its reason, to be tried 
 });
 
 test('a generation found long after it was cut short waits to be resumed, and goes on from its blueprint', { skip: !url, timeout: 300000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const main = mainProcess();
     main.answers = { scene: { text: WHOLE } };

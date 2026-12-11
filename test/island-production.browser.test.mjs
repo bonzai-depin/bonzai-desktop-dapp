@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -41,7 +42,7 @@ const instant=`setObjectInfo({title:'Island',description:'Island, medium'});
  root.add(await H.world({v:1,theme:'island',size:'medium',seed:11,title:'Island'},MAT));`;
 
 test('an island written with stand-ins has an open sea, boulders and worked ground, as a level and a game; an object and a drawn style keep to their own rules',{skip:!url,timeout:240000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
@@ -122,7 +123,7 @@ test('an island written with stand-ins has an open sea, boulders and worked grou
 });
 
 test('the scene can be shown on the whole screen and brought back',{skip:!url,timeout:120000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
@@ -154,7 +155,7 @@ test('the scene can be shown on the whole screen and brought back',{skip:!url,ti
 });
 
 test('Explore is a walk on the ground in first person: the mouse looks, the keys walk, and the shore is where it ends',{skip:!url,timeout:180000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());

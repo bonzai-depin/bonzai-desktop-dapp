@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -28,7 +29,7 @@ const diorama=`setObjectInfo({title:'Diorama',description:'A tree on a patch of 
  root.add(H.trees('broadleaf',[[0,0,0]],{height:3}));`;
 
 test('ground is shown as land, rock as rock and a street as a road: in a level, in a game and on an object',{skip:!url,timeout:240000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&/shader|GLSL|WebGL/i.test(m.text()))errors.push(m.text().slice(0,400));});
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());

@@ -2,6 +2,7 @@
 // BONZAI_UI_URL=http://localhost:5173 node --test --test-concurrency=1 test/gpu-rendering.browser.test.mjs
 // Tests that need a WebGPU adapter are skipped, with a note, on a machine that has none.
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -146,7 +147,7 @@ function apart(a, b) {
   const mean = [0, 1, 2].map(c => Math.abs(a.filter((_, i) => i % 3 === c).reduce((s, x) => s + x, 0) - b.filter((_, i) => i % 3 === c).reduce((s, x) => s + x, 0)) / 64);
   return { overall: Math.max(...mean), cell: Math.max(...a.map((value, i) => Math.abs(value - b[i]))) };
 }
-const launch = () => chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu'] });
+const launch = () => chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu'] }).then((browser) => guardLocalServers(browser));
 
 const CALLED = { object: 'an object', level: 'a level', village: 'a village with water and trees' };
 for (const [name, props] of [['object', {}], ['object', { presentation: 'studio' }], ['level', {}], ['village', {}]]) {

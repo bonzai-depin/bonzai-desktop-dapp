@@ -1,10 +1,11 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const url=process.env.BONZAI_UI_URL;
 test('detached async construction waits for scanned textures, and failures reach recovery without disposed-library rejections',{skip:!url,timeout:120000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
   const page=await browser.newPage({viewport:{width:1000,height:800}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));

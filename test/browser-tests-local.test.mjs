@@ -140,9 +140,9 @@ function reachesCaller(text) {
   return null;
 }
 const guardsServers = (text) => /^import [^;\n]*\bguardLocalServers\b[^;\n]*["']\.\/helpers\/local-servers\.mjs["']/m.test(text) && /\bguardLocalServers\(/.test(text.replace(/^import [^\n]*\n/gm, ''));
-// The tests that reached a caller without a guard on the day the rule followed the callers (2026-12-11). The list is
-// what is still to guard: a test leaves it when it guards, none joins it, and it never grows.
-const OWED_AT_MOST = 26;
+// The tests that reached a caller without a guard on the day the rule followed the callers (2026-12-11): 114 then, and
+// none since the same day, when each was guarded. The list stays as the ratchet: no test joins it, and it never grows.
+const OWED_AT_MOST = 0;
 const owed = JSON.parse(readFileSync(join(dir, 'fixtures/servers-guard-owed.json'), 'utf8'));
 /** What the rule holds against one test: the way from its page to a caller, where it has no guard and is owed none. */
 const unguardedWay = (name, text) => { const path = reachesCaller(text); return path && !guardsServers(text) && !owed.includes(name) ? `${name}: ${path.join(' > ')}` : null; };

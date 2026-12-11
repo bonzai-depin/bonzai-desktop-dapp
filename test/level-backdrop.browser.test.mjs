@@ -1,6 +1,7 @@
 // A level and what surrounds it, in a real browser: the level is finished as it was before it had surroundings.
 // BONZAI_UI_URL=http://localhost:5173 node --test --test-concurrency=1 test/level-backdrop.browser.test.mjs
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -63,7 +64,7 @@ async function open(browser) {
 }
 
 test('a level surrounded with a coral reef atoll keeps its ground, its grass and its animals, and stands in a sea', { skip: !url, timeout: 420000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
     const page = await open(browser);
     const alone = await page.evaluate(code => window.built(code), CLEARING);

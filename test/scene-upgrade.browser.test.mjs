@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -30,7 +31,7 @@ const garden=`setObjectInfo({title:'Garden diorama',description:'A tabletop gard
  }`;
 
 test('a scene written with stand-ins is shown with the engine\'s water, trees and ground, as a level, a game and an object',{skip:!url,timeout:180000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
@@ -104,7 +105,7 @@ const boxGame=`${boxIsland}
  session.actor('shell',shell,{tags:['shell']});session.trigger('pick',shell,{radius:.6,onEnter:g=>g.collect('shell',1,'shell')});session.start();`;
 
 test('nothing natural is shown as a perfect square, unless a square was asked for',{skip:!url,timeout:180000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
@@ -188,7 +189,7 @@ const fallGame=`${cliffFall}
  session.actor('shell',shell,{tags:['shell']});session.trigger('pick',shell,{radius:.6,onEnter:g=>g.collect('shell',1,'shell')});session.start();`;
 
 test('a sea laid in tiles, a river down a hillside and a fall over a cliff are shown as water, in a level and in a game',{skip:!url,timeout:180000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(/shader|GLSL|WebGL: INVALID/i.test(m.text()))errors.push(m.text().slice(0,400));});
@@ -254,7 +255,7 @@ const streetGame=`${boxStreet('Street')}
  const session=GAME.create({title:'Street',objectives:[{id:'far',type:'survive',target:30,label:'Stay on the street'}]});session.player(hero,{speed:5,camera:false});session.start();`;
 
 test('a car stacked from boxes is shown as a car, where it stood and facing as it faced, in a level, a game and a diorama',{skip:!url,timeout:180000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());

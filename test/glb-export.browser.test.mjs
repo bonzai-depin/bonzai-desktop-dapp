@@ -1,10 +1,11 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const url = process.env.BONZAI_UI_URL;
 test('history GLB export round-trips materials and instances without replacing the visible scene', {skip:!url,timeout:120000}, async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try {
   const page=await browser.newPage({viewport:{width:1200,height:900}});
   await page.goto(`${url}/src/assets/tokens.css`);
@@ -39,7 +40,7 @@ test('history GLB export round-trips materials and instances without replacing t
 });
 
 test('reported gimbal errors recover through the production renderer', {skip:!url,timeout:120000},async()=>{
- const browser=await chromium.launch({headless:true,channel:'chrome'});
+ const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
  try{
   const page=await browser.newPage({viewport:{width:1100,height:800}});
   await page.goto(`${url}/src/assets/tokens.css`);

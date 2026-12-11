@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -36,7 +37,7 @@ const cave=`setObjectInfo({title:'Cavern',description:'A cave'});root.userData.w
  const pool=new THREE.Mesh(new THREE.CircleGeometry(5,32),new THREE.MeshStandardMaterial({color:0x2a5f7a,roughness:.15,transparent:true,opacity:.8}));pool.name='pool';pool.rotation.x=-Math.PI/2;pool.position.set(10,.05,0);root.add(pool);
  const wall=new THREE.Mesh(new THREE.BoxGeometry(60,12,2),${M('0x555049')});wall.name='wall';wall.position.set(0,6,-30);root.add(wall);`;
 
-const launch=()=>chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-webgpu']});
+const launch=()=>chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-webgpu']}).then((browser) => guardLocalServers(browser));
 async function open(browser,graphics){
  const page=await browser.newPage({viewport:{width:1280,height:800}});page.problems=[];
  page.on('pageerror',e=>page.problems.push(e.message));page.on('console',m=>{if((m.type()==='error'&&/shader|GLSL|WebGL|WGSL|NaN/i.test(m.text()))||/update callback disabled/.test(m.text()))page.problems.push(m.text().slice(0,400));});

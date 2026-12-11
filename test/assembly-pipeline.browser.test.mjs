@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -6,7 +7,7 @@ const url=process.env.BONZAI_UI_URL;
 // Exercise the public Submit action, real renderer and history store. Only local
 // inference responses are simulated; this does not benchmark model aesthetics.
 test('fresh generation survives overlapping envelopes, malformed plans and unsuccessful rebuilds',{skip:!url,timeout:180000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:900}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));

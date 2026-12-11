@@ -4,12 +4,13 @@ import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { resolveAtmosphere, levelLightBalance, weatherAir } from '../src/components/gen3d/atmosphere.js';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 // Controlled scenes exercise the production renderer; they are not model-output
 // benchmarks. Use several scales and surfaces instead of one favoured example.
 test('production surfaces, bevels and fitted shadows work for objects and world-sized levels', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];

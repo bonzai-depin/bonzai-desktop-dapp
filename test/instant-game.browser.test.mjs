@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -24,7 +25,7 @@ async function mount(browser,viewport){
 const game=page=>page.evaluate(()=>{const g=window.vm.threeViewer._activeEngine?.GAME?.active;if(!g)return null;const p=g.actors.get('player').object.position;return{phase:g.phase,score:g.state.score,health:g.state.health,solids:g.solids.size,x:p.x,y:p.y,z:p.z,level:g.activeLevelId};});
 
 test('one click builds a playable game without a model, and it can then be edited and extended by hand',{skip:!url,timeout:240000},async t=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try{
   const {page,errors}=await mount(browser,{width:1440,height:1000});
   await page.getByRole('button',{name:'Game',exact:true}).click();
@@ -131,7 +132,7 @@ test('one click builds a playable game without a model, and it can then be edite
 });
 
 test('an instant level is built from the brief, saved to history and fits a narrow window',{skip:!url,timeout:120000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try{
   const {page,errors}=await mount(browser,{width:720,height:1000});
   await page.getByRole('button',{name:'Level',exact:true}).click();

@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -6,7 +7,7 @@ const url=process.env.BONZAI_UI_URL;
 // Real GPU frames with simulated local model responses test orchestration,
 // persistence and conservative status handling, not aesthetic model capability.
 test('local visual suggestions are saved but an unqualified judge cannot rewrite or certify the asset',{skip:!url,timeout:120000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
  try{
   const page=await browser.newPage({viewport:{width:1280,height:900}});
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());

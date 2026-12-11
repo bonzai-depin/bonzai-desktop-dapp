@@ -1,11 +1,12 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
 const url = process.env.BONZAI_UI_URL;
 test('bundled photographic materials render offline, keep independent tiling and embed in GLB', {skip:!url,timeout:120000}, async()=>{
-  const browser=await chromium.launch({channel:'chrome',headless:true});
+  const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}));
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900}}), errors=[], external=[];
     page.on('pageerror',e=>errors.push(e.message));

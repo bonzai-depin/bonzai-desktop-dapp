@@ -1,4 +1,5 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -20,7 +21,7 @@ const game=`setObjectInfo({title:'Market day',description:'A calm stroll to the 
  session.actor('loaf',loaf,{tags:['loaf']});session.trigger('pick',loaf,{radius:.7,onEnter:g=>g.collect('loaf',1,'loaf')});session.start();`;
 
 test('what a 3D mint publishes is used with no BonzAI: the model is whole glTF and the page plays in a locked frame on another site',{skip:!url,timeout:600000},async t=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required']}));
  let html='';
  // Two addresses: where the page is kept (a gateway, to a visitor) and the site that shows it.
  const gateway=http.createServer((request,response)=>{response.writeHead(200,{'content-type':'text/html; charset=utf-8'});response.end(html);});
@@ -116,7 +117,7 @@ const tower=`const shaft=new THREE.Mesh(new THREE.BoxGeometry(2,7,2),new THREE.M
 const range=`const peak=new THREE.Mesh(new THREE.ConeGeometry(40,30,8),new THREE.MeshStandardMaterial({color:0x6f7f6a,roughness:1}));peak.name='mountain';peak.position.set(0,15,-120);root.add(peak);`;
 
 test('an edited level is minted as it was left: the thing built again, the new surroundings and the surface painted again',{skip:!url,timeout:600000},async t=>{
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']}));
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());

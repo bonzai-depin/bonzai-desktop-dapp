@@ -1,10 +1,11 @@
 import './helpers/local-host.mjs';
+import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const url = process.env.BONZAI_UI_URL;
 test('fountain rendering preserves physical water, animation and authored material choices', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = [];
@@ -93,7 +94,7 @@ test('local model output compiles through the production normalizer and renders'
   const { readFileSync } = await import('node:fs');
   const code = readFileSync(process.env.BONZAI_GENERATED_3D, 'utf8');
   const kind = process.env.BONZAI_GENERATED_3D_KIND || 'object';
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }));
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = [];
@@ -128,7 +129,7 @@ test('local model output compiles through the production normalizer and renders'
 });
 
 test('the same renderer supports organic, mechanical, architectural, soft and shader-based assets', { skip: !url, timeout: 120000 }, async () => {
-  const browser = await chromium.launch({headless:true,channel:'chrome'});
+  const browser = await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
   try {
     const page = await browser.newPage({viewport:{width:1100,height:800}});
     const errors=[]; page.on('pageerror',e=>errors.push(e.message));
