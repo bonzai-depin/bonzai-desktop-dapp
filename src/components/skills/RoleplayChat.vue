@@ -115,6 +115,12 @@
             <p class="bz-notice__body">{{ $t('agentScreen.companionBreaksRule', { name: featuredCompanion.name, rule: featuredRuleBreak }) }}</p>
             <button class="bz-btn bz-btn--secondary bz-btn--sm bz-notice__cta" v-tip="$t('agentScreen.companionFixTip', { name: featuredCompanion.name })" @click="fixCompanion(featuredCompanion)">{{ $t('agentScreen.companionFix') }}</button>
           </div>
+          <!-- A companion the rules no longer keep is removed when chosen: its name and the rule, in the owner's language. -->
+          <div v-if="removedCompanion" class="bz-notice bz-notice--danger roleplay-card-notice" role="alert">
+            <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span>
+            <p class="bz-notice__body">{{ removedText(removedCompanion) }}</p>
+            <BzCloseButton size="sm" @click="removedCompanion = null" />
+          </div>
           <div class="companion-grid companion-selector__featured">
           <div
             v-for="companion in featuredCompanions"
@@ -232,11 +238,7 @@
                   :disabled="
                     isGeneratingVoice && generatingVoiceId === companion.id
                   "
-                  :title="
-                    companion.voiceSample
-                      ? 'Regenerate voice'
-                      : 'Generate voice'
-                  "
+                  v-tip="{ name: companion.voiceSample ? $t('roleplayChat.voiceAgain') : $t('roleplayChat.voice'), text: $t('roleplayChat.voiceTip', { name: companion.name }) }"
                 >
                   <span
                     v-if="
@@ -338,7 +340,7 @@
                   v-if="isCompanionMinted(companion)"
                   class="bz-btn bz-btn--ghost skill-fullwidth mb-3"
                   :class="getMintedBadgeClass(companion)"
-                  :title="getMintedBadgeTitle(companion)"
+                  v-tip="{ name: getMintedBadgeTitle(companion), text: companion.agentWallet ? $t('roleplayChat.revenueWallet') : '' }"
                   @click.stop="openExternal(getMintedExplorerUrl(companion))"
                 >
                   <span class="material-symbols-outlined mr-1">
@@ -359,7 +361,7 @@
                   <span
                     v-if="companion.agentWallet"
                     class="skill-chip skill-chip--success ml-2"
-                    title="Companion revenue wallet"
+                    aria-hidden="true"
                   >
                     <span
                       class="material-symbols-outlined"
@@ -374,35 +376,26 @@
                 <div v-if="companion.universalProfile" class="up-tag mt-1">
                   <a
                     class="skill-chip skill-chip--brand is-small"
-                    style="cursor: pointer"
-                    @click.stop="
-                      openExternal(
-                        'https://universaleverything.io/' +
-                          companion.universalProfile,
-                      )
-                    "
+                    :href="'https://universaleverything.io/' + companion.universalProfile"
+                    v-tip="$t('roleplayChat.upLinkTip', { name: companion.name })"
+                    @click.prevent.stop="openExternal('https://universaleverything.io/' + companion.universalProfile)"
                   >
-                    UP: {{ companion.universalProfile.slice(0, 8) }}...{{
-                      companion.universalProfile.slice(-6)
-                    }}
+                    {{ $t('roleplayChat.upLink', { address: companion.universalProfile.slice(0, 8) + '…' + companion.universalProfile.slice(-6) }) }}
                   </a>
                 </div>
                 <button
                   v-else-if="isCompanionMinted(companion) && !managementOnly"
                   class="bz-btn bz-btn--sm is-link bz-btn--ghost mt-1"
                   @click.stop="deployUPForCompanion(companion)"
-                  :disabled="deployingUPForCompanionId === companion.id"
+                  :disabled="deployingUPForCompanionId === companion.id || !isConnected"
+                  v-tip="isConnected ? $t('roleplayChat.deployUpTip', { name: companion.name }) : $t('roleplayChat.upWalletFirst')"
                 >
-                  {{
-                    deployingUPForCompanionId === companion.id
-                      ? "Deploying..."
-                      : "Deploy UP on LUKSO"
-                  }}
+                  {{ deployingUPForCompanionId === companion.id ? $t('roleplayChat.deploying') : $t('roleplayChat.deployUp') }}
                 </button>
 
                 <div v-if="companion.tokenLaunchStatus === 'pending'" class="companion-launch-status">
-                  <p role="status">Token issuance submitted.</p>
-                  <button class="bz-btn bz-btn--secondary" @click.stop="refreshTokenIssuance(companion)">Check issuance</button>
+                  <p role="status">{{ $t('roleplayChat.issuanceSubmitted') }}</p>
+                  <button class="bz-btn bz-btn--secondary" v-tip="$t('agentScreen.launchCheckIssuanceTip')" @click.stop="refreshTokenIssuance(companion)">{{ $t('agentScreen.launchCheckIssuance') }}</button>
                 </div>
                 <!-- Issuance is available only for verified minted companions. -->
                 <div
@@ -424,7 +417,7 @@
                             companion.firstName?.toUpperCase()
                           }}
                         </span>
-                        <span class="is-size-7 ml-2">Token Live</span>
+                        <span class="is-size-7 ml-2">{{ $t('roleplayChat.tokenLive') }}</span>
                       </div>
                       <div class="buttons are-small mb-0">
                         <button
@@ -434,7 +427,7 @@
                               getUniswapTradeUrl(verifiedAgentToken(companion)),
                             )
                           "
-                          title="Trade on Uniswap"
+                          v-tip="{ name: $t('roleplayChat.trade'), text: $t('roleplayChat.tradeTip', { symbol: companion.tokenSymbol || companion.firstName?.toUpperCase() }) }"
                         >
                           <span
                             class="material-symbols-outlined"
@@ -448,7 +441,7 @@
                           @click.stop="
                             openExternal(getBaseScanUrl(verifiedAgentToken(companion)))
                           "
-                          :title="`View on ${economyNetwork.name} explorer`"
+                          v-tip="$t('roleplayChat.explorer', { network: economyNetwork.name })"
                         >
                           <span
                             class="material-symbols-outlined"
@@ -463,7 +456,7 @@
 
                   <!-- Token not launched - show launch button -->
                   <div v-else-if="companion.tokenLaunchStatus === 'pending'">
-                    <button class="bz-btn bz-btn--secondary" @click.stop="refreshTokenIssuance(companion)">Check issuance</button>
+                    <button class="bz-btn bz-btn--secondary" v-tip="$t('agentScreen.launchCheckIssuanceTip')" @click.stop="refreshTokenIssuance(companion)">{{ $t('agentScreen.launchCheckIssuance') }}</button>
                   </div>
                   <div v-else class="field has-addons">
                     <div class="control is-expanded">
@@ -476,7 +469,7 @@
                         }"
                         @click.stop="agentNeedsPersonalization(companion) ? publishAgentIdentity(companion) : launchCompanionToken(companion)"
                         :disabled="isLaunchingToken || !canIssueAgentToken(companion)"
-                        :title="`Issue $${companion.firstName?.toUpperCase() || 'TOKEN'} with Uniswap V4 liquidity`"
+                        v-tip="$t('roleplayChat.issueTip', { symbol: companion.firstName?.toUpperCase() || 'TOKEN' })"
                       >
                         <span
                           v-if="
@@ -490,7 +483,7 @@
                         >
                           rocket_launch
                         </span>
-                        {{ agentNeedsPersonalization(companion) ? "Publish agent metadata" : "Review token issuance" }}
+                        {{ agentNeedsPersonalization(companion) ? $t('roleplayChat.publishMetadata') : $t('roleplayChat.reviewIssuance') }}
                       </button>
                     </div>
                   </div>
@@ -498,22 +491,30 @@
                     v-if="!verifiedAgentToken(companion)"
                     class="help has-text-grey-light mt-1"
                   >
-                    Social token with permanent Uniswap V4 liquidity.
+                    {{ $t('roleplayChat.tokenNote') }}
                   </p>
                 </div>
 
                 <div v-else-if="companion.launchStatus === 'pending'" class="companion-launch-status">
-                  <p class="help">Issuance submitted. Check its status before trying again.</p>
-                  <button class="bz-btn bz-btn--ghost skill-fullwidth mt-2" :disabled="refreshingLaunchId === companion.id" @click.stop="refreshCompanionLaunch(companion)">
-                    {{ refreshingLaunchId === companion.id ? "Checking…" : "Check issuance" }}
+                  <p class="help">{{ $t('roleplayChat.launchSubmitted') }}</p>
+                  <button class="bz-btn bz-btn--ghost skill-fullwidth mt-2" :disabled="refreshingLaunchId === companion.id" v-tip="$t('agentScreen.launchCheckIssuanceTip')" @click.stop="refreshCompanionLaunch(companion)">
+                    {{ refreshingLaunchId === companion.id ? $t('roleplayChat.checking') : $t('agentScreen.launchCheckIssuance') }}
                   </button>
-                  <button class="bz-btn bz-btn--ghost skill-fullwidth mt-2" @click.stop="openExternal(getMintedExplorerUrl(companion))">View transaction</button>
+                  <button class="bz-btn bz-btn--ghost skill-fullwidth mt-2" v-tip="$t('roleplayChat.viewTransactionTip')" @click.stop="openExternal(getMintedExplorerUrl(companion))">{{ $t('roleplayChat.viewTransaction') }}</button>
                 </div>
-                <p v-else-if="isCompanionMinted(companion)" class="help">Agent wallet unavailable. Restore the agent wallet to manage token issuance.</p>
+                <p v-else-if="isCompanionMinted(companion)" class="help">{{ $t('roleplayChat.walletUnavailable') }}</p>
                 <!-- Not minted - mint button or connect wallet -->
                 <div v-else>
-                  <p class="help">Mint an agent slot through the scheduled drop before issuing a social token. Local chat and company workflows remain available.</p>
+                  <p class="help">{{ $t('roleplayChat.mintFirst') }}</p>
                 </div>
+              </div>
+              <!-- What the card's voice, Universal Profile or issuance check could not do: the catalog's sentence, and what
+                   the wallet, network or voice service said in its tip. -->
+              <div v-if="cardNotice?.id === companion.id" class="bz-notice bz-notice--danger roleplay-card-notice" role="alert">
+                <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span>
+                <p class="bz-notice__body" :tabindex="cardNotice.detail ? 0 : undefined"
+                  v-tip="cardNotice.detail ? { name: $t('agentScreen.errorDetail'), text: cardNotice.detail } : ''">{{ said(cardNotice) }}</p>
+                <BzCloseButton size="sm" @click="cardNotice = null" />
               </div>
             </div>
           </div>
@@ -537,7 +538,7 @@
       <AgentTeamServices v-if="!managementOnly && sessionAudience === 'workflows' && selectedCompanion" :agent="selectedCompanion" :catalog="availableWorkflows" />
       <HeartbeatStudio v-if="!managementOnly && sessionAudience === 'away' && selectedCompanion" :companion="selectedCompanion" section="away" v-model:config="settings.autonomous" />
       <template v-if="!managementOnly && sessionAudience === 'social' && selectedCompanion">
-        <HeartbeatStudio :companion="selectedCompanion" section="social" v-model:config="settings.autonomous"><template #connections><details v-if="isCustomCompanion" class="roleplay-moltbook-connection"><summary>Moltbook · {{ socialConnected.moltbook ? 'Connected' : 'API key connection' }}</summary><p class="help">Account connection only. Out of Office does not publish posts or engage with feeds.</p><button v-if="socialConnected.moltbook" class="bz-btn bz-btn--sm" @click="disconnectMoltbook">Disconnect Moltbook</button><form v-else @submit.prevent="saveMoltbookCredentials"><label>Moltbook API key<input v-model="moltbookApiKey" type="password" class="input" autocomplete="off" /></label><button class="bz-btn bz-btn--sm" :disabled="!moltbookApiKey || isSavingMoltbook">{{ isSavingMoltbook ? 'Connecting…' : 'Connect Moltbook' }}</button></form></details></template></HeartbeatStudio>
+        <HeartbeatStudio :companion="selectedCompanion" section="social" v-model:config="settings.autonomous"><template #connections><details v-if="isCustomCompanion" class="roleplay-moltbook-connection"><summary>{{ $t('roleplayChat.moltbook', { state: socialConnected.moltbook ? $t('roleplayChat.moltbookConnected') : $t('roleplayChat.moltbookByKey') }) }}</summary><p class="help">{{ $t('roleplayChat.moltbookHelp') }}</p><button v-if="socialConnected.moltbook" class="bz-btn bz-btn--sm" v-tip="$t('roleplayChat.moltbookDisconnectTip', { name: selectedCompanion?.name })" @click="disconnectMoltbook">{{ $t('roleplayChat.moltbookDisconnect') }}</button><form v-else @submit.prevent="saveMoltbookCredentials"><label>{{ $t('roleplayChat.moltbookKey') }}<input v-model="moltbookApiKey" type="password" class="input" autocomplete="off" v-tip="$t('roleplayChat.moltbookKeyTip')" /></label><button class="bz-btn bz-btn--sm" :disabled="!moltbookApiKey || isSavingMoltbook" v-tip="moltbookApiKey ? $t('roleplayChat.moltbookConnectTip', { name: selectedCompanion?.name }) : $t('roleplayChat.moltbookKeyFirst')">{{ isSavingMoltbook ? $t('roleplayChat.moltbookConnecting') : $t('roleplayChat.moltbookConnect') }}</button></form><div v-if="moltbookFailure" class="bz-notice bz-notice--danger roleplay-card-notice" role="alert"><span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span><p class="bz-notice__body" :tabindex="moltbookFailure.detail ? 0 : undefined" v-tip="moltbookFailure.detail ? { name: $t('agentScreen.errorDetail'), text: moltbookFailure.detail } : ''">{{ said(moltbookFailure) }}</p><BzCloseButton size="sm" @click="moltbookFailure = null" /></div></details></template></HeartbeatStudio>
         <PublicAgentSession :agent="selectedCompanion" :catalog="availableWorkflows" />
       </template>
       <template v-if="!managementOnly">
@@ -1180,7 +1181,8 @@
             </label>
           </div>
           <p class="role-profile-note">Saved on this device and shared across your roleplay sessions. You can use a fictional identity.</p>
-          <p v-if="profileSaveError" class="bz-notice bz-notice--danger" role="alert">{{ profileSaveError }}</p>
+          <p v-if="profileSaveError" class="bz-notice bz-notice--danger" role="alert" :tabindex="profileSaveError.detail ? 0 : undefined"
+            v-tip="profileSaveError.detail ? { name: $t('agentScreen.errorDetail'), text: profileSaveError.detail } : ''">{{ said(profileSaveError) }}</p>
         </div>
       </div>
 
@@ -1666,7 +1668,7 @@
 
       <details class="roleplay-activity-settings"><summary>Out of Office</summary><HeartbeatStudio section="away" :companion="selectedCompanion" v-model:config="settings.autonomous" :active="autonomousModeDisplay" :count="skillStore.autonomousMessageCount" :generating="skillStore.isGeneratingAutonomous" in-session :busy="isInitializingSession || autonomousPending" @toggle="toggleAutonomousMode"></HeartbeatStudio></details>
       <details class="roleplay-activity-settings"><summary>Smart Workflows</summary><AgentTeamServices :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
-      <details class="roleplay-activity-settings"><summary>Social Networks</summary><HeartbeatStudio section="social" :companion="selectedCompanion" v-model:config="settings.autonomous"><template #connections><details v-if="isCustomCompanion" class="roleplay-moltbook-connection"><summary>Moltbook · {{ socialConnected.moltbook ? 'Connected' : 'API key connection' }}</summary><p class="help">Account connection only. Out of Office does not publish posts or engage with feeds.</p><button v-if="socialConnected.moltbook" class="bz-btn bz-btn--sm" @click="disconnectMoltbook">Disconnect Moltbook</button><form v-else @submit.prevent="saveMoltbookCredentials"><label>Moltbook API key<input v-model="moltbookApiKey" type="password" class="input" autocomplete="off" /></label><button class="bz-btn bz-btn--sm" :disabled="!moltbookApiKey || isSavingMoltbook">{{ isSavingMoltbook ? 'Connecting…' : 'Connect Moltbook' }}</button></form></details></template></HeartbeatStudio><PublicAgentSession :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
+      <details class="roleplay-activity-settings"><summary>{{ $t('roleplayStudio.social') }}</summary><HeartbeatStudio section="social" :companion="selectedCompanion" v-model:config="settings.autonomous"><template #connections><details v-if="isCustomCompanion" class="roleplay-moltbook-connection"><summary>{{ $t('roleplayChat.moltbook', { state: socialConnected.moltbook ? $t('roleplayChat.moltbookConnected') : $t('roleplayChat.moltbookByKey') }) }}</summary><p class="help">{{ $t('roleplayChat.moltbookHelp') }}</p><button v-if="socialConnected.moltbook" class="bz-btn bz-btn--sm" v-tip="$t('roleplayChat.moltbookDisconnectTip', { name: selectedCompanion?.name })" @click="disconnectMoltbook">{{ $t('roleplayChat.moltbookDisconnect') }}</button><form v-else @submit.prevent="saveMoltbookCredentials"><label>{{ $t('roleplayChat.moltbookKey') }}<input v-model="moltbookApiKey" type="password" class="input" autocomplete="off" v-tip="$t('roleplayChat.moltbookKeyTip')" /></label><button class="bz-btn bz-btn--sm" :disabled="!moltbookApiKey || isSavingMoltbook" v-tip="moltbookApiKey ? $t('roleplayChat.moltbookConnectTip', { name: selectedCompanion?.name }) : $t('roleplayChat.moltbookKeyFirst')">{{ isSavingMoltbook ? $t('roleplayChat.moltbookConnecting') : $t('roleplayChat.moltbookConnect') }}</button></form><div v-if="moltbookFailure" class="bz-notice bz-notice--danger roleplay-card-notice" role="alert"><span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span><p class="bz-notice__body" :tabindex="moltbookFailure.detail ? 0 : undefined" v-tip="moltbookFailure.detail ? { name: $t('agentScreen.errorDetail'), text: moltbookFailure.detail } : ''">{{ said(moltbookFailure) }}</p><BzCloseButton size="sm" @click="moltbookFailure = null" /></div></details></template></HeartbeatStudio><PublicAgentSession :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
 
       <RelationshipJourney v-if="selectedCompanion && selectedScenario" ref="journeyPanel" :companion="selectedCompanion" :scene="selectedScenario" :track-id="settings.journeyTrackId" :disabled="isTyping || isProcessingMessage || isInitializingSession" @action="sendStoryAction($event)" />
       <!-- Chat Messages Container -->
@@ -3279,12 +3281,10 @@ export default {
     const moltbookUsername = ref("");
     const moltbookBio = ref("");
     const isSavingMoltbook = ref(false);
-    const isRegisteringMoltbook = ref(false);
-    const isUpdatingMoltbookBio = ref(false);
-    const isUpdatingMoltbookUsername = ref(false);
     const isFetchingMoltbookProfile = ref(false);
     const moltbookMode = ref("register"); // 'register' or 'existing'
-    const moltbookRegistrationResult = ref(null); // { claimUrl, verificationCode, apiKey }
+    // A failure of the Moltbook connection: { key, detail }, said in the panel.
+    const moltbookFailure = ref(null);
     const moltbookActivityLog = computed(
       () => skillStore.moltbookState.activityLog || [],
     );
@@ -3314,7 +3314,6 @@ export default {
       x: false,
       moltbook: false,
     });
-    const isConnectingSocial = ref(null); // Platform currently connecting
     const socialPostHistory = ref([]);
     const showMoltbookKeyInput = ref(false);
 
@@ -3338,56 +3337,6 @@ export default {
       } catch (e) {
         console.error("[Social] Failed to refresh connections:", e);
       }
-    }
-
-    async function connectSocialPlatform(platform) {
-      if (!selectedCompanion.value?.id) return;
-
-      // Moltbook uses API key, not OAuth
-      if (platform === "moltbook") {
-        if (!isCustomCompanion.value) {
-          alert("Only custom companions can connect to Moltbook.");
-          return;
-        }
-        showMoltbookKeyInput.value = true;
-        return;
-      }
-
-      // OAuth flow for Instagram, TikTok, X
-      if (!window.electronAPI?.social?.oauthStart) return;
-      isConnectingSocial.value = platform;
-      try {
-        const result = await window.electronAPI.social.oauthStart({
-          platform,
-          companionId: selectedCompanion.value.id,
-        });
-        if (result.success) {
-          socialConnected.value[platform] = true;
-          settings.value.social[platform].enabled = true;
-        } else {
-          console.error(`[Social] ${platform} auth failed:`, result.error);
-        }
-      } catch (e) {
-        console.error(`[Social] ${platform} connect error:`, e);
-      }
-      isConnectingSocial.value = null;
-    }
-
-    async function disconnectSocialPlatform(platform) {
-      if (!selectedCompanion.value?.id) return;
-
-      if (platform === "moltbook") {
-        await disconnectMoltbook();
-        return;
-      }
-
-      if (!window.electronAPI?.social?.disconnect) return;
-      await window.electronAPI.social.disconnect({
-        platform,
-        companionId: selectedCompanion.value.id,
-      });
-      socialConnected.value[platform] = false;
-      settings.value.social[platform].enabled = false;
     }
 
     function toggleContentMix(type, event) {
@@ -3538,15 +3487,15 @@ export default {
     const getMintedBadgeTitle = (companion) => {
       switch (companion.network) {
         case "ethereum":
-          return "View on Etherscan";
+          return i18n.t("roleplayChat.viewOn", { explorer: "Etherscan" });
         case "arbitrum":
-          return "View on Arbiscan";
+          return i18n.t("roleplayChat.viewOn", { explorer: "Arbiscan" });
         case "base":
-          return "View on BaseScan";
+          return i18n.t("roleplayChat.viewOn", { explorer: "BaseScan" });
         case "lukso":
-          return "View on LUKSO Explorer";
+          return i18n.t("roleplayChat.viewOn", { explorer: "LUKSO Explorer" });
         default:
-          return "View on explorer";
+          return i18n.t("roleplayChat.viewTransaction");
       }
     };
 
@@ -3620,7 +3569,15 @@ export default {
     // Global user profile (shared across all companions and sessions)
     const USER_PROFILE_KEY = "roleplayUserProfile";
     const userProfile = ref(normalizeRoleplayProfile());
-    const profileSaveError = ref('');
+    // A role profile that could not be read or written: { key, detail }.
+    const profileSaveError = ref(null);
+    // What a companion card's voice, Universal Profile or issuance check could not do: { id, key, params, detail }.
+    const cardNotice = ref(null);
+    // A companion the rules no longer keep, removed when chosen: { name, verdict }.
+    const removedCompanion = ref(null);
+    /** A notice's sentence, from its catalog key: read at render, so it follows the owner's language. */
+    const said = (notice) => i18n.t(notice.key, notice.params);
+    const removedText = (removed) => i18n.t("roleplayChat.companionRemoved", { name: removed.name, rule: companionRuleText(removed.verdict) });
     const profileLoaded = ref(false);
 
     // Session persistence
@@ -3806,7 +3763,7 @@ export default {
           }
         }
       } catch (error) {
-        profileSaveError.value = 'Your saved profile could not be loaded. Reload before editing it.';
+        profileSaveError.value = { key: 'roleplayChat.profileLoadFailed', detail: error?.message || '' };
         console.error('[Roleplay] Failed to load user profile:', error);
       }
     };
@@ -3817,9 +3774,9 @@ export default {
         const plain = normalizeRoleplayProfile(toRaw(userProfile.value));
         if (window.electronAPI?.store?.set) await window.electronAPI.store.set(USER_PROFILE_KEY, plain);
         else localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(plain));
-        profileSaveError.value = '';
+        profileSaveError.value = null;
       } catch (error) {
-        profileSaveError.value = 'Your profile could not be saved. Your edits are still here; try again.';
+        profileSaveError.value = { key: 'roleplayChat.profileSaveFailed', detail: error?.message || '' };
         console.error('[Roleplay] Failed to save user profile:', error);
       }
     };
@@ -4489,145 +4446,6 @@ export default {
     };
 
     /**
-     * Update companion's Moltbook username
-     */
-    const updateMoltbookUsername = async () => {
-      if (!selectedCompanion.value?.id || !moltbookUsername.value.trim())
-        return;
-
-      const newUsername = moltbookUsername.value.trim().replace(/^@/, "");
-
-      isUpdatingMoltbookUsername.value = true;
-      try {
-        await moltbookService.updateProfile(selectedCompanion.value.id, {
-          name: newUsername,
-        });
-
-        // Update stored credentials with new username
-        const creds = await moltbookService.loadCredentials(
-          selectedCompanion.value.id,
-        );
-        if (creds) {
-          await moltbookService.storeCredentials(selectedCompanion.value.id, {
-            ...creds,
-            username: newUsername,
-          });
-        }
-
-        moltbookUsername.value = newUsername;
-        console.log(
-          `[Roleplay] Updated Moltbook username for ${selectedCompanion.value.name} to @${newUsername}`,
-        );
-        alert("Username updated successfully!");
-      } catch (e) {
-        console.error(
-          "[Roleplay] Failed to update Moltbook username:",
-          e.message,
-        );
-        alert(`Failed to update username: ${e.message}`);
-        // Refresh to get the actual username
-        await refreshMoltbookProfile();
-      } finally {
-        isUpdatingMoltbookUsername.value = false;
-      }
-    };
-
-    /**
-     * Update companion's Moltbook bio/description
-     */
-    const updateMoltbookBio = async () => {
-      if (!selectedCompanion.value?.id || !moltbookBio.value.trim()) return;
-
-      const newDescription = moltbookBio.value.trim().substring(0, 160);
-      console.log(
-        `[Roleplay] Updating Moltbook bio for ${selectedCompanion.value.name}:`,
-        { description: newDescription, length: newDescription.length },
-      );
-
-      isUpdatingMoltbookBio.value = true;
-      try {
-        const result = await moltbookService.updateProfile(
-          selectedCompanion.value.id,
-          {
-            description: newDescription,
-          },
-        );
-        console.log("[Roleplay] Update result:", result);
-        console.log(
-          `[Roleplay] Updated Moltbook bio for ${selectedCompanion.value.name}`,
-        );
-        alert("Bio updated successfully!");
-      } catch (e) {
-        console.error(
-          "[Roleplay] Failed to update Moltbook bio:",
-          e.message,
-          e,
-        );
-        alert(`Failed to update bio: ${e.message}`);
-      } finally {
-        isUpdatingMoltbookBio.value = false;
-      }
-    };
-
-    /**
-     * Register a new Moltbook account for the current companion
-     * Only custom companions (user-created) can be registered on Moltbook
-     */
-    const registerMoltbookAccount = async () => {
-      if (!selectedCompanion.value) return;
-
-      // Only custom companions can be registered on Moltbook
-      if (!selectedCompanion.value.isCustom) {
-        alert(
-          `${selectedCompanion.value.name} is a built-in companion and cannot be registered on Moltbook. Create a custom companion to unlock this feature.`,
-        );
-        return;
-      }
-
-      isRegisteringMoltbook.value = true;
-      moltbookRegistrationResult.value = null;
-
-      try {
-        const result = await moltbookService.registerCompanion(
-          selectedCompanion.value,
-        );
-
-        if (result.apiKey) {
-          moltbookRegistrationResult.value = {
-            claimUrl: result.claimUrl,
-            verificationCode: result.verificationCode,
-            apiKey: result.apiKey,
-            username: result.username, // The unique username generated
-          };
-
-          // Enable Moltbook since we now have credentials
-          settings.value.moltbook.enabled = true;
-          socialConnected.value.moltbook = true;
-          showMoltbookKeyInput.value = false;
-
-          console.log(
-            `[Roleplay] ${selectedCompanion.value.name} registered on Moltbook`,
-            { claimUrl: result.claimUrl },
-          );
-
-          // Auto-subscribe to relevant communities
-          try {
-            await moltbookService.autoSubscribeToSubmolts(
-              selectedCompanion.value.id,
-            );
-          } catch (e) {
-            console.warn("[Roleplay] Auto-subscribe failed:", e.message);
-          }
-        }
-      } catch (e) {
-        console.error("[Roleplay] Moltbook registration failed:", e.message);
-        alert(`Failed to register on Moltbook: ${e.message}`);
-      } finally {
-        isRegisteringMoltbook.value = false;
-      }
-    };
-
-    /**
      * Save manually entered Moltbook credentials for the current companion
      */
     const saveMoltbookCredentials = async () => {
@@ -4664,12 +4482,13 @@ export default {
         // Clear input fields after saving
         moltbookApiKey.value = "";
         moltbookUsername.value = "";
+        moltbookFailure.value = null;
       } catch (e) {
         console.error(
           "[Roleplay] Failed to save Moltbook credentials:",
           e.message,
         );
-        alert(`Failed to save Moltbook credentials: ${e.message}`);
+        moltbookFailure.value = { key: "roleplayChat.moltbookSaveFailed", detail: e?.message || "" };
       } finally {
         isSavingMoltbook.value = false;
       }
@@ -4681,7 +4500,7 @@ export default {
     const disconnectMoltbook = async () => {
       if (!selectedCompanion.value?.id) return;
 
-      if (!confirm(`Disconnect ${selectedCompanion.value.name} from Moltbook?`))
+      if (!confirm(i18n.t("roleplayChat.moltbookDisconnectConfirm", { name: selectedCompanion.value.name })))
         return;
 
       try {
@@ -4692,6 +4511,7 @@ export default {
         );
         settings.value.moltbook.enabled = false;
         socialConnected.value.moltbook = false;
+        moltbookFailure.value = null;
         console.log(
           `[Roleplay] ${selectedCompanion.value.name} disconnected from Moltbook`,
         );
@@ -4700,6 +4520,7 @@ export default {
           "[Roleplay] Failed to disconnect from Moltbook:",
           e.message,
         );
+        moltbookFailure.value = { key: "roleplayChat.moltbookDisconnectFailed", detail: e?.message || "" };
       }
     };
 
@@ -4726,9 +4547,11 @@ export default {
       try {
         const result = await companionService.getLaunchResult(companion.txHash, companion.contractAddress);
         await recordCompanionLaunch(companion, result);
-        if (result.error) alert(result.error);
+        cardNotice.value = result.error
+          ? { id: companion.id, key: result.reverted ? "roleplayChat.launchReverted" : result.pending ? "roleplayChat.launchUnverified" : "roleplayChat.launchCheckFailed", detail: result.error }
+          : null;
       } catch (error) {
-        alert(error.message || "Unable to check issuance.");
+        cardNotice.value = { id: companion.id, key: "roleplayChat.launchCheckFailed", detail: error?.message || "" };
       } finally {
         refreshingLaunchId.value = null;
       }
@@ -4739,21 +4562,19 @@ export default {
      */
     const deployUPForCompanion = async (companion) => {
       if (!isConnected.value) {
-        alert("Please connect your wallet first.");
+        cardNotice.value = { id: companion.id, key: "roleplayChat.upWalletFirst" };
         return;
       }
       if (web3Service.state.currentChainId !== 42) {
-        const ok = confirm(
-          "Deploying a Universal Profile requires the LUKSO network. Switch to LUKSO now?",
-        );
-        if (!ok) return;
+        if (!confirm(i18n.t("roleplayChat.upSwitchConfirm"))) return;
         try {
           await switchNetwork("lukso");
         } catch (e) {
-          alert("Failed to switch to LUKSO: " + e.message);
+          cardNotice.value = { id: companion.id, key: "roleplayChat.upSwitchFailed", detail: e?.message || "" };
           return;
         }
       }
+      cardNotice.value = null;
       deployingUPForCompanionId.value = companion.id;
       try {
         const result = await companionService.deployCompanionUP(
@@ -4768,7 +4589,7 @@ export default {
         await saveCompanions();
         openExternal("https://universaleverything.io/" + result.upAddress);
       } catch (e) {
-        alert("UP deployment failed: " + e.message);
+        cardNotice.value = { id: companion.id, key: "roleplayChat.upFailed", detail: e?.message || "" };
       } finally {
         deployingUPForCompanionId.value = null;
       }
@@ -5603,7 +5424,7 @@ export default {
       // Age validation safeguard
       const ageValidation = validateCompanionAge(companion);
       if (!ageValidation.valid) {
-        alert(`Cannot select companion: ${ageValidation.reason}`);
+        removedCompanion.value = { name: companion.name || "", verdict: ageValidation };
         // Remove invalid companion from the list
         const idx = companions.value.findIndex((c) => c.id === companion.id);
         if (idx >= 0) {
@@ -5612,6 +5433,7 @@ export default {
         }
         return;
       }
+      removedCompanion.value = null;
 
       if (selectedCompanion.value?.id !== companion.id) settings.value.journeyTrackId = undefined;
       selectedCompanion.value = companion;
@@ -5621,7 +5443,7 @@ export default {
       // Sessions are now shown via companionSessions computed property
 
       // Reset Moltbook/social state when switching companions
-      moltbookRegistrationResult.value = null;
+      moltbookFailure.value = null;
       moltbookMode.value = "register";
       showMoltbookKeyInput.value = false;
 
@@ -6009,6 +5831,7 @@ export default {
      */
     const generateCompanionVoice = async (companion) => {
       if (!companion || isGeneratingVoice.value) return;
+      if (cardNotice.value?.id === companion.id) cardNotice.value = null;
       isGeneratingVoice.value = true;
       generatingVoiceId.value = companion.id;
 
@@ -6120,7 +5943,7 @@ export default {
         }
       } catch (e) {
         console.error("[Roleplay] Failed to generate companion voice:", e);
-        alert(`Failed to generate voice: ${e.message}`);
+        cardNotice.value = { id: companion.id, key: "roleplayChat.voiceFailed", params: { name: companion.name }, detail: e?.message || "" };
       } finally {
         isGeneratingVoice.value = false;
         generatingVoiceId.value = null;
@@ -8083,7 +7906,7 @@ export default {
       sceneState,
       rebuildSceneState,
       // Global user profile
-      roleProfileFields, profileSaveError, profileLoaded, userProfile,
+      roleProfileFields, profileSaveError, profileLoaded, userProfile, cardNotice, removedCompanion, said, removedText,
       saveUserProfile,
       // Session persistence
       savedSessions,
@@ -8152,24 +7975,20 @@ export default {
       moltbookUsername,
       moltbookBio,
       isSavingMoltbook,
-      isRegisteringMoltbook,
       isCustomCompanion,
       companionMoltbookRegistered,
       companionMoltbookUrl,
-      registerMoltbookAccount,
       saveMoltbookCredentials,
+      moltbookFailure,
       refreshMoltbookProfile,
       disconnectMoltbook,
       loadMoltbookCredentials,
       // Social platforms
       socialPlatforms,
       socialConnected,
-      isConnectingSocial,
       socialPostHistory,
       showMoltbookKeyInput,
       anyPlatformConnected,
-      connectSocialPlatform,
-      disconnectSocialPlatform,
       refreshSocialConnections,
       toggleContentMix,
       // NFT minting
@@ -11244,6 +11063,9 @@ button:is(.card-action-btn,
 .companion-selector__portrait:focus-visible { outline:2px solid var(--bz-fg); outline-offset:2px; }
 .companion-selector__portrait > .companion-selector__chosen { position:absolute; top:4px; right:4px; font-size:18px; background:var(--bz-panel); border-radius:50%; color:var(--bz-accent); }
 .companion-selector__stage { border:1px solid var(--bz-border-strong); border-radius:var(--bz-r-md); background:var(--bz-panel); padding:24px; }
+/* A notice on the stage keeps the card's corner buttons clear of it. */
+.companion-selector__stage > .bz-notice { margin-block-end: var(--bz-space-5); }
+.roleplay-moltbook-connection > .bz-notice { margin-block-start: var(--bz-space-3); }
 .companion-selector__selection { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-bottom:20px; margin-bottom:12px; border-bottom:1px solid var(--bz-border); color:var(--bz-fg-mid); font-size:12px; }
 .companion-selector__featured.companion-grid { display:block; margin:0; padding:0; }
 .companion-selector__featured .companion-card { width:100%; padding:16px 0 0; margin:0; border:0; background:transparent; box-shadow:none; cursor:default; }
