@@ -10,6 +10,7 @@ import { messages } from '../src/i18n/messages.js';
 import { routeModuleStub } from './helpers/module-stub.mjs';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 
 // What a companion's card, its Moltbook connection and the owner's role profile could not do is said in the view, in
 // the owner's language, never in a native alert: the catalog's sentence, and what the wallet, network, voice service
@@ -43,7 +44,7 @@ const isConnected = ref(false);
 globalThis.__wallet = { isConnected };
 export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected, walletAddress: ref(null), connect: async () => {}, highestLevel: ref(4) });`);
   await page.goto(new URL('/src/assets/tokens.css', url).href);
-  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="test"></div>');
+  await page.setContent('<link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="test"></div>');
   await page.evaluate(async ({ companion, saved }) => {
     localStorage.clear();
     // The device's store, holding the roster and what else the test gives. It can refuse the role profile, as a full
@@ -83,6 +84,8 @@ export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected, walletA
     createApp({ render: () => h(Roleplay, { skill: roleplayCompanion, ref: (vm) => { if (vm) window.chat = vm.$; } }) })
       .use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
   }, { companion, saved });
+  // The icon font, as the app has it: an icon drawn before it is its ligature word ("female" before her name).
+  await waitForFonts(page);
 }
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
 
@@ -218,7 +221,7 @@ test('a companion card, its Moltbook connection and the role profile say what fa
 // The demo conversation, mounted in the owner's language: a scene, three messages and the composer.
 async function mountDemoChat(page, locale) {
   await page.goto(new URL('/src/assets/tokens.css?demo=companion-chat', url).href);
-  await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="test"></div>');
+  await page.setContent('<link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><div id="test"></div>');
   await page.evaluate(async (locale) => {
     const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
     const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
@@ -234,6 +237,7 @@ async function mountDemoChat(page, locale) {
     createApp({ render: () => h(Roleplay, { skill: roleplayCompanion, ref: (vm) => { if (vm) window.chat = vm.$; } }) })
       .use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
   }, locale);
+  await waitForFonts(page);
 }
 
 // An owner who reads French finds every control of the roster, the scenarios, the conversation and the composer

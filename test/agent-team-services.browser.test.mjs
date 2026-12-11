@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
+import { guardLocalServers } from './helpers/local-servers.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
+// The app's own servers are stopped here, as with BonzAI closed: a task's brief asks the planner which models it still
+// needs, and that call is refused; any other fails the test (test/helpers/local-servers.mjs). Unguarded, it reached
+// whatever BonzAI was running on this machine.
+const STOPPED = { stopped: ['/pipelines/plan'] };
 const url=process.env.BONZAI_UI_URL;
 const [en,fr]=['en','fr'].map(locale=>roleplayPanelMessages[locale].teamServices);
 const fill=(line,values)=>Object.entries(values).reduce((text,[key,value])=>text.replaceAll(`{${key}}`,value),line);
 test('roleplay offers only member teams and opens their real workflow brief',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await guardLocalServers(await chromium.launch({channel:'chrome',headless:true}),STOPPED);
  try{
- const page=await browser.newPage({viewport:{width:1280,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${url}/src/assets/tokens.css`);
  await page.setContent('<html data-theme="amber"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;padding:24px;background:var(--bz-canvas);font-family:var(--bz-font-body)"><div id="app"></div></body></html>');
  await page.evaluate(async(servedDeps)=>{
@@ -28,12 +34,11 @@ test('roleplay offers only member teams and opens their real workflow brief',{sk
  }, await servedDepsVersion(url));
  await page.getByRole('button',{name:'New customer task'}).waitFor();
  assert.equal(await page.getByText('Private team',{exact:true}).count(),0);
- await page.locator('.agent-team-services').first().screenshot({path:'/tmp/bonzai-agent-workflows.png'});
+ // An icon drawn before its font is its ligature word, as wide as a phrase: the fonts first, then the narrow width.
+ await waitForFonts(page);
  await page.setViewportSize({width:480,height:900});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
- await page.locator('.agent-team-services').first().screenshot({path:'/tmp/bonzai-agent-workflows-narrow.png'});
  await page.evaluate(()=>document.documentElement.dataset.theme='light');
- await page.locator('.agent-team-services').first().screenshot({path:'/tmp/bonzai-agent-workflows-light.png'});
  await page.getByRole('button',{name:'New customer task'}).click();
  await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/Manga Panels/);
  await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'detached'});

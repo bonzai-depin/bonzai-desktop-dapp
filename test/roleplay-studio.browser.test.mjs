@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 // Out of Office carries a scene on while the owner is away; Social Networks prepares a post the owner reviews before
@@ -14,7 +15,7 @@ test('Out of Office and Social Networks expose bounded controls, review and erro
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(url + '/src/assets/tokens.css');
-    await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="fixture"></div>');
+    await page.setContent('<link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="fixture"></div>');
     await page.route('**/src/services/social/content-pipeline.js*', r => r.fulfill({ contentType: 'application/javascript', body: 'export class ContentPipeline {async generateBaseContent(c,t,x){return {text:x.topic.title}} async _adaptAndPost(){window.publishCount=(window.publishCount||0)+1;throw new Error("Connection lost")}}' }));
     await page.route('**/src/services/social/scheduler.js*', r => r.fulfill({ contentType: 'application/javascript', body: 'export const socialScheduler={getAdapter:()=>({isAuthenticated:async()=>true,adaptContent:x=>x})}' }));
     await page.evaluate(async (servedDeps) => {
@@ -59,6 +60,8 @@ test('Out of Office and Social Networks expose bounded controls, review and erro
     assert.equal(await publishButton().isDisabled(), true);
     assert.equal(await described(publishButton()), 'Connect X above to publish.');
     assert.deepEqual(await bare(), [], 'every control of the draft says what it does');
+    // An icon drawn before its font is its ligature word, as wide as a phrase: the fonts first, then the widths.
+    await waitForFonts(page);
     for (const theme of ['default', 'light']) {
       await page.evaluate(t => document.documentElement.dataset.theme = t, theme);
       for (const width of [1280, 600, 390]) {

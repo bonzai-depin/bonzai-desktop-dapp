@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
 const url = process.env.BONZAI_UI_URL;
 const [en, fr] = ['en', 'fr'].map((locale) => roleplayPanelMessages[locale].publicSession);
@@ -62,12 +63,13 @@ test('public session renders review, failures and opt-in controls across themes 
     assert.equal(await request('123').getByRole('link', { name: enResult.saveAudio }).count(), 1);
     const publish = page.getByRole('button', { name: en.publish });
     assert.equal(await tipOf(publish), en.publishListening);
+    // An icon drawn before its font is its ligature word, as wide as a phrase: the fonts first, then the widths.
+    await waitForFonts(page);
     for (const theme of ['default', 'light', 'terminal', 'warm', 'trackline']) {
       await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
       for (const width of [1440, 800, 360]) {
         await page.setViewportSize({ width, height: 1100 });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width} fits`);
-        if (width === 1440 && ['default','light'].includes(theme)) await page.screenshot({ path: `/tmp/bonzai-public-${theme}.png` });
       }
     }
     await page.setViewportSize({ width: 1440, height: 1100 });
@@ -99,7 +101,6 @@ test('public session renders review, failures and opt-in controls across themes 
     const alert = page.getByRole('alert').filter({ hasText: fr.runFailed });
     await alert.waitFor();
     assert.deepEqual(await tipOf(alert), { name: 'Détails', text: 'X rate limit reached' });
-    await page.screenshot({ path: '/tmp/bonzai-public-fr.png', fullPage: true });
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
   } finally { await browser.close(); }
 });

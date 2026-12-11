@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 const url=process.env.BONZAI_UI_URL;
 test('roleplay suggestions remain readable and creation controls use compact menus',{skip:!url,timeout:60000},async()=>{
  const browser=await guardLocalServers(await chromium.launch({headless:true,channel:'chrome'}));
@@ -31,9 +32,10 @@ test('roleplay suggestions remain readable and creation controls use compact men
  assert.match(await page.locator('.chat-creation-selection').innerText(), /Describe what you want/);
  await page.locator('.chat-creation-selection button').click();
  assert.equal(await page.locator('.chat-creation-selection').count(),0);
+ // An icon drawn before its font is its ligature word, as wide as a phrase: the fonts first, then the widths.
+ await waitForFonts(page);
  await page.setViewportSize({width:390,height:900});
  assert.ok(await page.locator('.chat-messages-container').evaluate(el=>el.getBoundingClientRect().height>=260));
  assert.ok(await page.locator('.chat-input').evaluate(el=>el.getBoundingClientRect().width<=innerWidth));
- await page.screenshot({path:'/tmp/bonzai-roleplay-composer.png'});
  }finally{await browser.close();}
 });

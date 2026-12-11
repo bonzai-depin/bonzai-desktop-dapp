@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
 const url = process.env.BONZAI_UI_URL;
 const [en, fr] = ['en', 'fr'].map((locale) => roleplayPanelMessages[locale].roleplayJourney);
@@ -31,8 +32,9 @@ test('relationship journal persists tracks, bond, quest evidence and scene conti
   await page.getByRole('button',{name:'Start a new track'}).click();await page.getByLabel('New track name').fill('A different story');await page.getByRole('button',{name:'Create track',exact:true}).click();await page.getByText('Your shared experiences and completed quests will appear here, across every scene on this track.').waitFor();
   assert.notEqual(await page.evaluate(()=>window.state.trackId),first);
   await page.getByLabel('Relationship track').selectOption(first);await page.getByText('We found a place for the sculpture.',{exact:true}).waitFor();
+  // An icon drawn before its font is its ligature word, as wide as a phrase: the fonts first, then the widths.
+  await waitForFonts(page);
   for(const width of [1280,600,390]){await page.setViewportSize({width,height:950});await page.getByRole('button',{name:'Activities',exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${width}`);}
-  await page.screenshot({path:'/tmp/bonzai-journey-mobile.png',fullPage:true});
   await page.setViewportSize({width:1280,height:950});await page.getByRole('button',{name:'Quests',exact:true}).click();await page.evaluate(()=>window.failStory=true);await page.getByRole('button',{name:'Personalize story'}).click();
   // The chapter the model could not write says so in the panel's sentence; the model's own words are in its tip.
   const alert=page.getByRole('alert').filter({hasText:en.personalizeFailed});await alert.waitFor();
