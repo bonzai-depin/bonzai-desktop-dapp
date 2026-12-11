@@ -53,7 +53,7 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
         'function totalStaked() view returns(uint256)', 'function rewardActive(address) view returns(bool)',
         'function rewardExitAt(address) view returns(uint256)', 'function REWARD_EXIT_DELAY() view returns(uint256)',
       ]);
-      window.basketFixture = { broken: false, empty: false, offline: false, financialCalls: 0, reads: [], currentEpoch: 1 };
+      window.basketFixture = { broken: false, empty: false, offline: false, financialCalls: 0, reads: [], currentEpoch: 1, staked: 33000n, tier: 5 };
       const fixture = window.basketFixture;
       const currencies = () => [ethers.ZeroAddress, usdc, social, ...(fixture.broken ? [broken] : [])];
       const provider = { call: async ({ data, to }) => {
@@ -76,7 +76,7 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
             : args[1].toLowerCase() === social ? 123456789012345678901234567890123456789n : 1250000000000000000n;
           return encode([fixture.empty ? 0n : amount]);
         }
-        if (fn.name === 'positionOf') return encode([33000n * 10n ** 18n, 0, 0, 10000, 10000, 5, 33000n * 10n ** 18n]);
+        if (fn.name === 'positionOf') return encode([fixture.staked * 10n ** 18n, 0, 0, 10000, 10000, fixture.tier, fixture.staked * 10n ** 18n]);
         if (fn.name === 'totalStaked') return encode([100000n * 10n ** 18n]);
         if (fn.name === 'rewardActive') return encode([true]);
         if (fn.name === 'rewardExitAt') return encode([0]);
@@ -104,10 +104,14 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
       throw new Error(`${failure.message}\n${await modal.innerText()}\nReads: ${JSON.stringify(await page.evaluate(() => window.basketFixture.reads))}`);
     });
     const row = symbol => modal.locator('.basket-currency').filter({ has: page.locator('strong', { hasText: new RegExp(`^${symbol}$`) }) });
-    assert.equal(await row('USDC').locator('.basket-amount').innerText(), '123456789012345678901.234567');
-    assert.equal(await row('AVALON').locator('.basket-amount').innerText(), '123456789012345678901.234567890123456789');
+    // Every digit of a claimable balance, in the owner's number format.
+    assert.equal(await row('USDC').locator('.basket-amount').innerText(), '123,456,789,012,345,678,901.234567');
+    assert.equal(await row('AVALON').locator('.basket-amount').innerText(), '123,456,789,012,345,678,901.234567890123456789');
     assert.equal(await row('ETH').locator('.basket-amount').innerText(), '1.25');
     assert.match(await modal.innerText(), /LVL5/);
+    // At LVL5, the level offered is the next one, with the stake that reaches it.
+    assert.equal(await modal.getByRole('button', { name: /^LVL6/ }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await modal.getByLabel('Add to your stake').inputValue(), '17000');
     assert.doesNotMatch(await modal.innerText(), /\[object Object\]/);
     // Every control says what it does, or why it is off; the page's one filled button is the next step.
     for (const control of await modal.locator('button, a[href]').all()) assert.ok(await described(control), `${await control.innerText()} has a tooltip`);
@@ -116,7 +120,7 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
     await page.evaluate(() => { window.basketFixture.broken = true; });
     await modal.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.basket-currency').length === 4);
-    assert.equal(await row('USDC').locator('.basket-amount').innerText(), '123456789012345678901.234567');
+    assert.equal(await row('USDC').locator('.basket-amount').innerText(), '123,456,789,012,345,678,901.234567');
     const unreadable = modal.locator('.basket-currency').last();
     assert.equal(await unreadable.getByRole('button').isDisabled(), true);
     // The currency's failure in the view's words; the network's own stay in its tooltip, still there to read.
@@ -133,13 +137,12 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
         for (const button of await modal.locator('.basket-currency button').all()) {
           assert.ok(await button.evaluate(element => { const a = element.getBoundingClientRect(); const b = element.closest('.rewards-view').getBoundingClientRect(); return a.left >= b.left && a.right <= b.right; }), `${theme}/${width}: claim control stays inside page`);
         }
-        if (width === 360) await page.screenshot({ path: `/tmp/bonzai-basket-${theme === 'default' ? 'dark' : theme}.png` });
       }
     }
     await page.evaluate(() => { window.basketFixture.broken = false; window.basketFixture.empty = true; });
     await modal.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.basket-currency').length === 3 && [...document.querySelectorAll('.basket-currency button')].every(button => button.disabled));
-    assert.equal(await row('USDC').locator('.basket-amount').innerText(), '0.0');
+    assert.equal(await row('USDC').locator('.basket-amount').innerText(), '0');
 
     await page.evaluate(() => { window.basketFixture.offline = true; });
     await modal.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -155,11 +158,12 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
     // Exploring levels and reviewing a stake must not invoke the wallet.
     await page.setViewportSize({ width: 1440, height: 1000 });
     await modal.getByRole('button', { name: /^LVL6/ }).click();
-    assert.equal(await modal.getByLabel('Add to your stake').inputValue(), '17000.0');
+    assert.equal(await modal.getByLabel('Add to your stake').inputValue(), '17000');
     await modal.getByRole('button', { name: 'Review stake', exact: true }).click();
     const review = modal.getByRole('region', { name: 'Review membership action' });
     await review.waitFor();
-    assert.match(await review.innerText(), /50000.0 BONZAI/);
+    assert.match(await review.innerText(), /Stake 17,000 BONZAI/);
+    assert.match(await review.innerText(), /total 50,000 BONZAI/);
     assert.equal(await page.evaluate(() => window.basketFixture.financialCalls), 0);
     // While a review is open, its Confirm is the one filled button, and the controls it holds say so.
     assert.deepEqual(await filled(), ['Confirm in wallet']);
@@ -174,6 +178,11 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
     await page.evaluate(() => window.rewardsCatalog.setLocale('fr'));
     await panelAlert.filter({ hasText: 'Vous l’avez refusé dans le portefeuille ; rien n’a été envoyé.' }).waitFor();
     await modal.getByRole('heading', { name: 'Votre adhésion' }).waitFor();
+    // French groups with narrow spaces and writes a decimal comma, every digit kept.
+    const spaced = text => text.replace(/[\u202f\u00a0]/g, ' ');
+    assert.equal(spaced(await row('AVALON').locator('.basket-amount').innerText()), '123 456 789 012 345 678 901,234567890123456789');
+    assert.equal(spaced(await modal.locator('.stake-review strong').innerText()), 'Staker 17 000 BONZAI');
+    assert.match(spaced(await modal.locator('.stake-review p').first().innerText()), /atteindra 50 000 BONZAI/);
     for (const english of ['Your membership', 'Every level builds on the last.', 'One stake. Many rewards.', 'Inference Provider Rewards', 'Review stake', 'Payments & Royalties'])
       assert.equal(await modal.getByText(english, { exact: true }).count(), 0, `${english} is said in French`);
     // The review stays open after a decline, to confirm again: its Confirm says what it does in French too.
@@ -185,6 +194,12 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
     await page.evaluate(() => { window.basketWeb3.state.walletAddress = ''; });
     await modal.getByRole('button', { name: 'Connect to get started' }).waitFor();
     assert.equal(await modal.locator('.basket-currency').count(), 0, 'disconnect removes prior wallet rewards');
+    // With no stake to read, LVL1 is offered; at the top level, the owner's own.
+    assert.equal(await modal.getByRole('button', { name: /^LVL1/ }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await modal.getByLabel('Choose your stake').inputValue(), '1000');
+    await page.evaluate(() => { window.basketFixture.staked = 60000n; window.basketFixture.tier = 6; window.basketWeb3.state.walletAddress = '0x0000000000000000000000000000000000000001'; });
+    await page.waitForFunction(() => document.querySelector('.level-option[aria-pressed="true"]')?.textContent.trim().startsWith('LVL6'));
+    assert.equal(await modal.getByLabel('Add to your stake').inputValue(), '');
     assert.equal(await page.evaluate(() => window.basketFixture.financialCalls), 0);
     assert.deepEqual(external, [], 'the fixture never requests an external service');
   } finally { await browser.close(); }

@@ -59,7 +59,8 @@ test(
       await page
         .getByRole("button", { name: "Check Onchain Balances" })
         .click();
-      await page.getByText("25.0 AGENT").waitFor();
+      // The amount in the owner's number format: the service's "25.0" reads 25.
+      await page.getByText("25 AGENT", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Review Claim" }).click();
       assert.equal(await page.evaluate(() => window.claims.length), 0);
       await page

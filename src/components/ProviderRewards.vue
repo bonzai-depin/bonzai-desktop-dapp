@@ -8,7 +8,7 @@
     <template v-else>
       <div class="provider-rewards__tools"><label>{{ i18n.t('rewards.rewardPeriod') }}<input v-model="period" v-tip="i18n.t('rewards.periodTip')" type="number" min="0" step="1" :max="data?.current" :placeholder="i18n.t('rewards.latestClosed')" :disabled="busy" /></label><button v-tip="busy ? i18n.t('rewards.offProviderBusy') : i18n.t('rewards.checkProviderTip')" class="bz-btn bz-btn--ghost" :disabled="busy" @click="refresh">{{ busy ? i18n.t('rewards.providerLoading') : i18n.t('rewards.checkProvider') }}</button></div>
       <template v-if="data"><p v-if="data.paused">{{ i18n.t('rewards.providerPaused') }}</p><p v-else-if="!data.finalized">{{ i18n.t('rewards.providerNotFinal') }}</p><p v-else>{{ i18n.t('rewards.providerPeriod', { epoch: data.epoch }) }}</p>
-        <div v-for="row in data.rows" :key="row.pool" class="provider-rewards__row"><strong>{{ poolName(row) }}</strong><span>{{ i18n.t('rewards.verifiedSeconds', { seconds: i18n.number(Number(row.seconds)) }) }}</span><span>{{ row.claimed ? i18n.t('rewards.claimed') : `${row.amount} ${network.currency.symbol}` }}</span><button v-tip="claimTip(row)" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !row.canClaim || pending" @click="claim(row)">{{ i18n.t('rewards.claim') }}</button></div>
+        <div v-for="row in data.rows" :key="row.pool" class="provider-rewards__row"><strong>{{ poolName(row) }}</strong><span>{{ i18n.t('rewards.verifiedSeconds', { seconds: i18n.number(Number(row.seconds)) }) }}</span><span>{{ row.claimed ? i18n.t('rewards.claimed') : `${amountText(row.amount, i18n.locale.value)} ${network.currency.symbol}` }}</span><button v-tip="claimTip(row)" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !row.canClaim || pending" @click="claim(row)">{{ i18n.t('rewards.claim') }}</button></div>
       </template>
     </template>
     <div v-if="failed" v-tip="failed.detail ? { name: i18n.t('rewards.errorDetail'), text: failed.detail } : ''" class="bz-notice bz-notice--danger provider-rewards__notice" role="alert" :tabindex="failed.detail ? 0 : undefined">{{ failedText }}</div>
@@ -22,6 +22,7 @@ import { web3Service } from '../services/web3.service.js';
 import { fetchProviderRewards, claimProviderRewards, isConfigured } from '../services/serviceTime.service.js';
 import { openProtocolGuide } from '../services/protocolNavigation.js';
 import { walletFailure } from '../services/walletFailure.js';
+import { amountText } from '../i18n/amountText.js';
 import { useI18n } from '../i18n/index.js';
 const i18n = useI18n();
 const network = CONFIG.networks[ECONOMY_NETWORK_KEY], configured = isConfigured() && Boolean(CONFIG.mintPool?.contractAddress);

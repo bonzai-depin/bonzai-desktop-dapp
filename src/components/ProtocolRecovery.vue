@@ -28,7 +28,7 @@
       <div>
         <strong>{{ kindLabel(row.kind) }}</strong><small v-if="row.assetId">{{ row.assetId }}</small>
       </div>
-      <span>{{ row.amount }} {{ row.symbol }}</span>
+      <span>{{ amount(row.amount) }} {{ row.symbol }}</span>
       <!-- Each row opens a review; the one filled button is the review's Confirm. -->
       <button
         class="bz-btn bz-btn--sm"
@@ -46,8 +46,8 @@
       <p>
         {{
           selected.kind === 'basket'
-            ? t('protocolRecovery.depositText', { amount: selected.amount, symbol: selected.symbol })
-            : t('protocolRecovery.claimText', { amount: selected.amount, symbol: selected.symbol })
+            ? t('protocolRecovery.depositText', { amount: amount(selected.amount), symbol: selected.symbol })
+            : t('protocolRecovery.claimText', { amount: amount(selected.amount), symbol: selected.symbol })
         }}
       </p>
       <label v-if="selected.kind !== 'basket'">{{ t('protocolRecovery.receivingWallet') }}<input v-model="recipient" required placeholder="0x…" /></label>
@@ -122,15 +122,15 @@
         </button>
       </form>
       <div v-if="settlement" class="recovery-review">
-        <p>{{ t('protocolRecovery.originalPayment', { amount: settlement.amount, symbol: settlement.symbol }) }}</p>
+        <p>{{ t('protocolRecovery.originalPayment', { amount: amount(settlement.amount), symbol: settlement.symbol }) }}</p>
         <p class="bz-mono">{{ settlement.id }}</p>
         <div v-if="settlement.hasPendingRoyalties || settlement.hasPendingHolderRewards">
           <p>{{ t('protocolRecovery.routingIntro') }}</p>
           <p v-if="settlement.hasPendingRoyalties">
-            {{ t('protocolRecovery.pendingRoyalties', { amount: settlement.pendingRoyalties, symbol: settlement.symbol, date: date(settlement.fallbackAt * 1000) }) }}
+            {{ t('protocolRecovery.pendingRoyalties', { amount: amount(settlement.pendingRoyalties), symbol: settlement.symbol, date: date(settlement.fallbackAt * 1000) }) }}
           </p>
           <p v-if="settlement.hasPendingHolderRewards">
-            {{ t('protocolRecovery.pendingHolder', { amount: settlement.pendingHolderRewards, symbol: settlement.symbol }) }}
+            {{ t('protocolRecovery.pendingHolder', { amount: amount(settlement.pendingHolderRewards), symbol: settlement.symbol }) }}
           </p>
           <div class="recovery-tools">
             <button
@@ -266,6 +266,7 @@ import { CONFIG, ECONOMY_NETWORK_KEY } from "../config/web3.config.js";
 import { web3Service } from "../services/web3.service.js";
 import { useI18n } from "../i18n/index.js";
 import { walletFailure } from "../services/walletFailure.js";
+import { amountText } from "../i18n/amountText.js";
 import {
   discoverPayments,
   discoverRoyalties,
@@ -282,7 +283,9 @@ import {
   listTransactions,
   refreshTransaction,
 } from "../services/transactionJournal.js";
-const { t, date, number } = useI18n();
+const { t, date, number, locale } = useI18n();
+// Amounts in the owner's number format, every digit kept (src/i18n/amountText.js).
+const amount = (value) => amountText(value, locale.value);
 const network = CONFIG.networks[ECONOMY_NETWORK_KEY],
   wallet = computed(() => web3Service.state.walletAddress);
 const settlementDetails = ref(null);

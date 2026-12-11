@@ -27,13 +27,13 @@
               <path v-for="(offset, index) in [0, 13, 26, 39, 52, 65]" :key="offset" :class="{ 'is-active': index < (wallet ? position?.tier || 0 : 1) }" :d="`M 15 ${28 + offset} L 60 ${8 + offset} L 105 ${28 + offset} L 60 ${48 + offset} Z`" />
             </svg>
           </div>
-          <div class="membership-position"><span>{{ wallet ? i18n.t('rewards.staked') : i18n.t('rewards.forFirstLevel') }}</span><strong class="bz-metric">{{ wallet ? stakeDisplay : formatNumber(tiers[0]?.amount || 0) }}</strong></div>
+          <div class="membership-position"><span>{{ wallet ? i18n.t('rewards.staked') : i18n.t('rewards.forFirstLevel') }}</span><strong class="bz-metric">{{ wallet ? stakeDisplay : amountOf(tiers[0]?.amount || 0) }}</strong></div>
           <div class="membership-entry">
             <label for="rewards-stake-amount">{{ position?.amount ? i18n.t('rewards.addStake') : i18n.t('rewards.chooseStake') }}</label>
-            <div class="stake-input"><input id="rewards-stake-amount" v-model="amount" type="text" inputmode="decimal" autocomplete="off" :placeholder="formatNumber(1000)" :disabled="busy || !!review" aria-describedby="stake-preview" /><span>{{ tokenSymbol }}</span></div>
+            <div class="stake-input"><input id="rewards-stake-amount" v-model="amount" @input="keepChoice" type="text" inputmode="decimal" autocomplete="off" :placeholder="amountOf(1000)" :disabled="busy || !!review" aria-describedby="stake-preview" /><span>{{ tokenSymbol }}</span></div>
             <p id="stake-preview" class="stake-preview" aria-live="polite">
               <template v-if="preview?.tier">{{ i18n.t('rewards.afterStaking') }} <strong class="bz-metric">{{ i18n.t('rewards.level', { n: preview.tier }) }}</strong><span> · {{ cumulativeText }}</span></template>
-              <template v-else-if="amount">{{ preview ? i18n.t('rewards.reachFirst', { amount: formatNumber(tiers[0]?.amount || 0) }) : i18n.t('rewards.amountInvalid') }}</template>
+              <template v-else-if="amount">{{ preview ? i18n.t('rewards.reachFirst', { amount: amountOf(tiers[0]?.amount || 0) }) : i18n.t('rewards.amountInvalid') }}</template>
               <template v-else>{{ i18n.t('rewards.chooseLevelHint') }}</template>
             </p>
             <button v-if="!wallet" v-tip="i18n.t('rewards.connectTip')" class="bz-btn bz-btn--primary stake-primary" @click="requestConnection">{{ i18n.t('rewards.connectStart') }} <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
@@ -75,7 +75,7 @@
         <div class="level-grid" role="group" :aria-label="i18n.t('rewards.levelsGroup')">
           <button v-for="(tier, index) in tiers" :key="tier.tier" v-tip="offReason() || i18n.t('rewards.levelTip', { n: tier.tier })" class="level-option" :class="{ 'is-selected': selectedLevel === tier.tier }" :aria-pressed="selectedLevel === tier.tier" :disabled="busy || !!review" @click="chooseLevel(tier)">
             <div class="level-option-top"><span class="bz-metric">{{ i18n.t('rewards.level', { n: tier.tier }) }}</span><span class="material-symbols-outlined" aria-hidden="true">{{ position?.tier === tier.tier && wallet ? 'verified' : levelIcons[index] }}</span></div>
-            <strong class="level-threshold bz-metric">{{ formatNumber(tier.amount) }}</strong><span class="level-unit">{{ i18n.t('rewards.staked') }}</span>
+            <strong class="level-threshold bz-metric">{{ amountOf(tier.amount) }}</strong><span class="level-unit">{{ i18n.t('rewards.staked') }}</span>
             <div class="level-allocation" aria-hidden="true"><span v-for="n in 6" :key="n" :class="{ 'is-filled': n <= tier.tier }"></span></div>
             <span class="level-grant">{{ levelRights[index] }}</span>
             <small>{{ allocationsText(tier.tier) }} <span v-if="wallet && position?.tier === tier.tier">· {{ i18n.t('rewards.yourLevel') }}</span></small>
@@ -98,7 +98,7 @@
             <article v-for="row in data.rows" :key="row.address" class="basket-currency">
               <span class="currency-icon material-symbols-outlined" aria-hidden="true">{{ row.address === zeroAddress ? 'language' : 'token' }}</span>
               <div class="currency-identity"><strong>{{ row.symbol }}</strong><small v-tip="i18n.t('rewards.addressTip', { address: row.address })" class="bz-mono" tabindex="0">{{ row.address === zeroAddress ? network.name : shortAddress(row.address) }}</small></div>
-              <div class="currency-value"><span v-if="!row.error" class="basket-amount bz-metric">{{ row.amount }}</span><span v-else v-tip="{ name: i18n.t('rewards.errorDetail'), text: row.error }" class="currency-error" role="status" tabindex="0">{{ i18n.t('rewards.failCurrency') }}</span><small v-if="!row.error">{{ i18n.t('rewards.availableToClaim') }}</small></div>
+              <div class="currency-value"><span v-if="!row.error" class="basket-amount bz-metric">{{ amountOf(row.amount) }}</span><span v-else v-tip="{ name: i18n.t('rewards.errorDetail'), text: row.error }" class="currency-error" role="status" tabindex="0">{{ i18n.t('rewards.failCurrency') }}</span><small v-if="!row.error">{{ i18n.t('rewards.availableToClaim') }}</small></div>
               <button v-tip="claimTip(row)" class="bz-btn bz-btn--sm" :disabled="busy || !!row.error || !row.claimEpochs.length" @click="claim(row)">{{ claiming === row.address ? i18n.t('rewards.confirming') : i18n.t('basket.claim', { symbol: row.symbol }) }}</button>
             </article>
           </div>
@@ -124,6 +124,7 @@ import { basketRewardsConfigured, fetchRewardBasket, claimBasketCurrency } from 
 import { rewardStakePreview, amountToReachLevel, rewardWithdrawalReady } from '../services/rewardMembership.js';
 import { requestConnection } from '../services/connectionDialog.service.js';
 import { walletFailure } from '../services/walletFailure.js';
+import { amountText } from '../i18n/amountText.js';
 import { useI18n } from '../i18n/index.js';
 import { withTimeout } from '../utils/withTimeout.js';
 import { openProtocolGuide } from '../services/protocolNavigation.js';
@@ -182,11 +183,11 @@ const preview = computed(() => rewardStakePreview(amount.value, currentAmount.va
 const canStake = computed(() => wallet.value && configured.value && stakingConfigured.value && !busy.value && !staking.isLoading && !positionUnread.value && !review.value && preview.value?.tier > 0);
 const canWithdraw = computed(() => !staking.isLoading && !positionUnread.value && rewardWithdrawalReady(staking, now.value));
 const exitDays = computed(() => Math.ceil(staking.rewardExitDelay / 86400));
-const stakeDisplay = computed(() => staking.isLoading ? '…' : positionUnread.value ? '—' : formatNumber(position.value?.amount || 0));
+const stakeDisplay = computed(() => staking.isLoading ? '…' : positionUnread.value ? '—' : amountOf(currentAmount.value));
 const membershipStatus = computed(() => i18n.t(!wallet.value ? 'rewards.statusOpen' : staking.isLoading ? 'rewards.statusLoading' : positionUnread.value ? 'rewards.statusUnavailable' : staking.rewardActive ? 'rewards.statusEarning' : staking.rewardExitAt ? 'rewards.statusExitRequested' : 'rewards.statusNotEarning'));
 const withdrawalDate = computed(() => i18n.date(Math.max(staking.rewardExitAt, position.value?.lockedUntil || 0) * 1000, { dateStyle: 'medium' }));
-const reviewTitle = computed(() => review.value && i18n.t({ stake: 'rewards.titleStake', activate: 'rewards.titleActivate', exit: 'rewards.titleExit', withdraw: 'rewards.titleWithdraw' }[review.value.type], { amount: review.value.amount }));
-const reviewDescription = computed(() => review.value && i18n.t({ stake: 'rewards.descStake', activate: 'rewards.descActivate', exit: 'rewards.descExit', withdraw: 'rewards.descWithdraw' }[review.value.type], { total: review.value.total, days: exitDays.value }));
+const reviewTitle = computed(() => review.value && i18n.t({ stake: 'rewards.titleStake', activate: 'rewards.titleActivate', exit: 'rewards.titleExit', withdraw: 'rewards.titleWithdraw' }[review.value.type], { amount: amountOf(review.value.amount) }));
+const reviewDescription = computed(() => review.value && i18n.t({ stake: 'rewards.descStake', activate: 'rewards.descActivate', exit: 'rewards.descExit', withdraw: 'rewards.descWithdraw' }[review.value.type], { total: amountOf(review.value.total), days: exitDays.value }));
 const cumulativeText = computed(() => i18n.tc('rewards.cumulative', preview.value?.tier || 0));
 const allocationsText = count => i18n.tc('rewards.allocations', count);
 const panelNotice = computed(() => failed.value || (positionUnread.value ? { key: 'rewards.failPosition', detail: staking.error } : null));
@@ -217,10 +218,22 @@ function claimTip(row) {
   return i18n.t('rewards.claimTip');
 }
 
-function formatNumber(value) { return i18n.number(value, { maximumFractionDigits: 4 }); }
+// Amounts in the owner's number format, every digit kept (src/i18n/amountText.js).
+const amountOf = value => amountText(value, i18n.locale.value);
 const shortAddress = value => value ? `${value.slice(0, 6)}…${value.slice(-4)}` : '';
 function scrollTo(id) { document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' }); }
-function chooseLevel(tier) { selectedLevel.value = tier.tier; amount.value = amountToReachLevel(currentAmount.value, tier.amount); }
+function selectLevel(tier) { selectedLevel.value = tier.tier; amount.value = amountToReachLevel(currentAmount.value, tier.amount).replace(/\.0$/, ''); }
+// The level offered first: the lowest above the owner's, their own at the top, LVL1 while there is no stake to read.
+// A level the owner picked, or an amount they typed, stays theirs until the wallet changes or reconnects.
+let chosen = false;
+const suggestedLevel = computed(() => {
+  const known = wallet.value && !staking.isLoading && !positionUnread.value && position.value;
+  const current = known ? position.value.tier || 0 : 0;
+  return tiers.value.find(tier => tier.tier > current) || tiers.value.find(tier => tier.tier === current) || tiers.value[0];
+});
+function keepChoice() { chosen = true; }
+function chooseLevel(tier) { keepChoice(); selectLevel(tier); }
+watch([suggestedLevel, currentAmount], ([tier]) => { if (tier && !chosen) selectLevel(tier); }, { immediate: true });
 function prepare(type) {
   if (busy.value || !wallet.value || (type === 'stake' && !canStake.value) || (type === 'withdraw' && !canWithdraw.value)) return;
   failed.value = null; note.value = null;
@@ -270,7 +283,7 @@ async function claim(row) {
   finally { claiming.value = ''; }
 }
 function changeCurrencies(delta) { currencyOffset.value = Math.max(0, currencyOffset.value + delta); load(data.value?.end); }
-watch(wallet, () => { transactionHash.value = ''; pendingTransaction.value = false; data.value = null; currencyOffset.value = 0; review.value = null; failed.value = null; note.value = null; load(); refreshPosition(); }, { immediate: true });
+watch(wallet, () => { chosen = false; selectLevel(suggestedLevel.value); transactionHash.value = ''; pendingTransaction.value = false; data.value = null; currencyOffset.value = 0; review.value = null; failed.value = null; note.value = null; load(); refreshPosition(); }, { immediate: true });
 onMounted(() => { clock = setInterval(() => { now.value = Date.now() / 1000; }, 1000); });
 onBeforeUnmount(() => { requestId++; clearInterval(clock); });
 </script>
