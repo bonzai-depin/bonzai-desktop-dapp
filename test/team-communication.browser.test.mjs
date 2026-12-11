@@ -263,7 +263,9 @@ test(
       await page.locator('#company-business-name').fill('Ateliers Martin');
       await page.locator('.wiz__actions-right button').click();
       assert.match(await page.locator('.review-details .role-preview').textContent(),/Responsable achats/);
-      assert.equal(await page.locator('.demo-row input').isChecked(),false);
+      // A new team never starts on sample data. fa31b103 took the sample-data switch out of the wizard altogether,
+      // so there is nothing left to find unticked: the review step offers none.
+      assert.equal(await page.locator('.demo-row').count(),0);
       assert.doesNotMatch(await page.locator('.wiz').textContent(),/under control|sous contrôle|jusqu’au bout/);
       assert.deepEqual(errors, []);
     } finally {
