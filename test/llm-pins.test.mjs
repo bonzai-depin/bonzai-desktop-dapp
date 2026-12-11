@@ -88,12 +88,19 @@ test('every tier and projector names files its repository holds at the pinned co
 });
 
 // The size is what the space check and the memory fit read: a catalog figure under the real one lets a download start
-// on a disk that cannot hold it. Each stays within 2% of its parts' sum, so a drift cannot come back.
-test('every tier says its size within 2% of the published bytes of all its parts', () => {
-  for (const [key, model] of Object.entries(LLM_BASE_MODELS)) for (const [tier, spec] of Object.entries(model.tiers)) {
-    const bytes = partsOf(spec.file).reduce((sum, part) => sum + listing[spec.repo].files[part], 0);
-    const drift = Math.abs(resolveLLM(key, tier).filesizeBytes - bytes) / bytes;
-    assert.ok(drift <= 0.02, `${key}.${tier}: ${spec.size} GB in the catalog, ${(bytes / 1e9).toFixed(2)} GB published`);
+// on a disk that cannot hold it, and 2% of a 246 GB model is 5 GB (review 36). Each tier and projector says its parts'
+// published bytes rounded up to the next hundredth of a GB: never below them, and less than 0.01 GB above.
+test('every tier and projector says the published bytes of all its parts, rounded up to 0.01 GB', () => {
+  for (const [key, model] of Object.entries(LLM_BASE_MODELS)) {
+    const specs = [...Object.keys(model.tiers).map((tier) => [tier, model.tiers[tier], resolveLLM(key, tier).filesizeBytes]),
+      ...(model.mmprojSpec ? [['projector', model.mmprojSpec, resolveLLM(key, Object.keys(model.tiers)[0]).mmprojBytes]] : [])];
+    for (const [tier, spec, said] of specs) {
+      const bytes = partsOf(spec.file).reduce((sum, part) => sum + listing[spec.repo].files[part], 0);
+      const where = `${key}.${tier}: ${spec.size} GB in the catalog, ${bytes} bytes published`;
+      assert.ok(said >= bytes, `${where}: never below`);
+      assert.ok(said < bytes + 0.01e9, `${where}: less than 0.01 GB above`);
+      assert.equal(spec.size, Math.round(spec.size * 100) / 100, `${where}: two decimals`);
+    }
   }
 });
 

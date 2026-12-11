@@ -315,7 +315,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/gemma-3-1b-it-GGUF",
         file: "gemma-3-1b-it-Q4_K_M.gguf",
-        size: 0.806,
+        size: 0.81,
       },
     },
   },
@@ -328,7 +328,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/gemma-3-12b-it-GGUF",
         file: "gemma-3-12b-it-UD-Q4_K_XL.gguf",
-        size: 7.43,
+        size: 7.44,
       },
     },
   },
@@ -341,7 +341,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Qwen3.5-0.8B-MTP-GGUF",
         file: "Qwen3.5-0.8B-UD-Q2_K_XL.gguf",
-        size: 0.45,
+        size: 0.46,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -350,7 +350,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3.5-0.8B-MTP-GGUF",
         file: "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
-        size: 0.57,
+        size: 0.58,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -359,7 +359,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "unsloth/Qwen3.5-0.8B-MTP-GGUF",
         file: "Qwen3.5-0.8B-UD-Q8_K_XL.gguf",
-        size: 1.2,
+        size: 1.21,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -377,7 +377,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Qwen3.5-2B-MTP-GGUF",
         file: "Qwen3.5-2B-UD-Q2_K_XL.gguf",
-        size: 1.05,
+        size: 1.06,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -386,7 +386,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3.5-2B-MTP-GGUF",
         file: "Qwen3.5-2B-UD-Q4_K_XL.gguf",
-        size: 1.38,
+        size: 1.39,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -395,7 +395,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "unsloth/Qwen3.5-2B-MTP-GGUF",
         file: "Qwen3.5-2B-UD-Q8_K_XL.gguf",
-        size: 2.89,
+        size: 2.9,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -413,7 +413,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Qwen3.5-4B-MTP-GGUF",
         file: "Qwen3.5-4B-UD-Q2_K_XL.gguf",
-        size: 2.12,
+        size: 2.13,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -422,7 +422,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3.5-4B-MTP-GGUF",
         file: "Qwen3.5-4B-UD-Q4_K_XL.gguf",
-        size: 2.99,
+        size: 3,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -449,19 +449,19 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Phi-4-mini-instruct-GGUF",
         file: "Phi-4-mini-instruct-Q2_K.gguf",
-        size: 1.68,
+        size: 1.69,
         displayName: "Phi-4 Mini Q2_K",
       },
       q4: {
         repo: "unsloth/Phi-4-mini-instruct-GGUF",
         file: "Phi-4-mini-instruct-Q4_K_M.gguf",
-        size: 2.49,
+        size: 2.5,
         displayName: "Phi-4 Mini Q4_K_M",
       },
       q8: {
         repo: "unsloth/Phi-4-mini-instruct-GGUF",
         file: "Phi-4-mini-instruct.Q8_0.gguf",
-        size: 4.1,
+        size: 4.09,
         displayName: "Phi-4 Mini Q8_0",
       },
     },
@@ -477,13 +477,13 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/NVIDIA-Nemotron-3-Nano-4B-GGUF",
         file: "NVIDIA-Nemotron-3-Nano-4B-UD-Q2_K_XL.gguf",
-        size: 2.5,
+        size: 2.51,
         displayName: "Nemotron 3 Nano 4B Q2_K_XL",
       },
       q4: {
         repo: "unsloth/NVIDIA-Nemotron-3-Nano-4B-GGUF",
         file: "NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
-        size: 3.13,
+        size: 3.14,
         displayName: "Nemotron 3 Nano 4B Q4_K_XL",
       },
       q8: {
@@ -504,7 +504,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "Edge-Quant/Nanbeige4.1-3B-Q4_K_M-GGUF",
         file: "nanbeige4.1-3b-q4_k_m.gguf",
-        size: 2.44,
+        size: 2.45,
       },
     },
   },
@@ -524,7 +524,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "mistralai/Ministral-3-3B-Instruct-2512-GGUF",
         file: "Ministral-3-3B-Instruct-2512-Q8_0.gguf",
-        size: 3.65,
+        size: 3.66,
         displayName: "Ministral 3 3B Q8_0",
       },
     },
@@ -544,7 +544,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3-1.7B-GGUF",
         file: "Qwen3-1.7B-UD-Q4_K_XL.gguf",
-        size: 1.13,
+        size: 1.14,
       },
     },
   },
@@ -562,13 +562,13 @@ export const LLM_BASE_MODELS = {
     mmprojSpec: {
       repo: "unsloth/Qwen2.5-VL-7B-Instruct-GGUF",
       file: "mmproj-F16.gguf",
-      size: 1.3,
+      size: 1.36,
     },
     tiers: {
       q4: {
         repo: "unsloth/Qwen2.5-VL-7B-Instruct-GGUF",
         file: "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
-        size: 4.7,
+        size: 4.69,
       },
       q8: {
         repo: "unsloth/Qwen2.5-VL-7B-Instruct-GGUF",
@@ -587,13 +587,13 @@ export const LLM_BASE_MODELS = {
     mmprojSpec: {
       repo: "unsloth/Qwen2.5-VL-32B-Instruct-GGUF",
       file: "mmproj-F16.gguf",
-      size: 2.8,
+      size: 1.38,
     },
     tiers: {
       q4: {
         repo: "unsloth/Qwen2.5-VL-32B-Instruct-GGUF",
         file: "Qwen2.5-VL-32B-Instruct-Q4_K_M.gguf",
-        size: 19.9,
+        size: 19.86,
       },
     },
   },
@@ -608,7 +608,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF",
         file: "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
-        size: 4.92,
+        size: 4.93,
       },
     },
   },
@@ -636,7 +636,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Qwen3.5-9B-MTP-GGUF",
         file: "Qwen3.5-9B-UD-Q2_K_XL.gguf",
-        size: 4.44,
+        size: 4.45,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -675,19 +675,19 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "Jackrong/Qwen3.5-9B-DeepSeek-V4-Flash-GGUF",
         file: "Qwen3.5-9B-DeepSeek-V4-Flash-Q3_K_M.gguf",
-        size: 4.62,
+        size: 4.63,
         displayName: "Qwen3.5 9B DeepSeek V4 Flash Q3_K_M",
       },
       q4: {
         repo: "Jackrong/Qwen3.5-9B-DeepSeek-V4-Flash-GGUF",
         file: "Qwen3.5-9B-DeepSeek-V4-Flash-Q4_K_M.gguf",
-        size: 5.6,
+        size: 5.63,
         displayName: "Qwen3.5 9B DeepSeek V4 Flash Q4_K_M",
       },
       q8: {
         repo: "Jackrong/Qwen3.5-9B-DeepSeek-V4-Flash-GGUF",
         file: "Qwen3.5-9B-DeepSeek-V4-Flash-Q8_0.gguf",
-        size: 9.5,
+        size: 9.53,
         displayName: "Qwen3.5 9B DeepSeek V4 Flash Q8_0",
       },
     },
@@ -716,7 +716,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "bartowski/NousResearch_Hermes-4-14B-GGUF",
         file: "NousResearch_Hermes-4-14B-Q4_K_M.gguf",
-        size: 8.99,
+        size: 9.01,
       },
     },
   },
@@ -753,7 +753,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/gpt-oss-20b-GGUF",
         file: "gpt-oss-20b-Q4_K_M.gguf",
-        size: 11.6,
+        size: 11.63,
       },
     },
   },
@@ -767,19 +767,19 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF",
         file: "Mistral-Small-3.2-24B-Instruct-2506-UD-Q2_K_XL.gguf",
-        size: 9.2,
+        size: 9.3,
         displayName: "Mistral Small 3.2 24B Q2_K_XL",
       },
       q4: {
         repo: "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF",
         file: "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf",
-        size: 14.5,
+        size: 14.55,
         displayName: "Mistral Small 3.2 24B Q4_K_XL",
       },
       q8: {
         repo: "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF",
         file: "Mistral-Small-3.2-24B-Instruct-2506-UD-Q8_K_XL.gguf",
-        size: 28.99,
+        size: 29,
         displayName: "Mistral Small 3.2 24B Q8_K_XL",
       },
     },
@@ -794,13 +794,13 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF",
         file: "Devstral-Small-2-24B-Instruct-2512-UD-Q2_K_XL.gguf",
-        size: 9.29,
+        size: 9.3,
         displayName: "Devstral Small 2 24B Q2_K_XL",
       },
       q4: {
         repo: "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF",
         file: "Devstral-Small-2-24B-Instruct-2512-UD-Q4_K_XL.gguf",
-        size: 14.5,
+        size: 14.51,
         displayName: "Devstral Small 2 24B Q4_K_XL",
       },
       q8: {
@@ -831,7 +831,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3.5-27B-MTP-GGUF",
         file: "Qwen3.5-27B-UD-Q4_K_XL.gguf",
-        size: 17.9,
+        size: 17.91,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -840,7 +840,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "unsloth/Qwen3.5-27B-MTP-GGUF",
         file: "Qwen3.5-27B-UD-Q8_K_XL.gguf",
-        size: 35.71,
+        size: 35.72,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -909,8 +909,8 @@ export const LLM_BASE_MODELS = {
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF",
     tiers: {
-      q4: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-LOW-MTP-IQ4_XS.gguf", size: 15.3, displayName: "Qwen3.8 27B LOW MTP IQ4_XS · 32K", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
-      q6: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-LOW-MTP-Q6_K.gguf", size: 22.4, displayName: "Qwen3.8 27B LOW MTP Q6_K · 32K", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
+      q4: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-LOW-MTP-IQ4_XS.gguf", size: 15.31, displayName: "Qwen3.8 27B LOW MTP IQ4_XS · 32K", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
+      q6: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-LOW-MTP-Q6_K.gguf", size: 22.44, displayName: "Qwen3.8 27B LOW MTP Q6_K · 32K", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
     },
   },
   qwen3_8_27b: {
@@ -925,12 +925,12 @@ export const LLM_BASE_MODELS = {
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF",
     tiers: {
-      q2: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ2_M.gguf", size: 12.1, displayName: "Qwen3.8 27B Turbo Fable MTP IQ2_M", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
-      q3: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ3_M.gguf", size: 14.5, displayName: "Qwen3.8 27B Turbo Fable MTP IQ3_M", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
+      q2: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ2_M.gguf", size: 12.13, displayName: "Qwen3.8 27B Turbo Fable MTP IQ2_M", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
+      q3: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ3_M.gguf", size: 14.54, displayName: "Qwen3.8 27B Turbo Fable MTP IQ3_M", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
       q4: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf", size: 18.5, displayName: "Qwen3.8 27B Turbo Fable MTP Q4_K_M", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
-      q5: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q5_K_M.gguf", size: 21.2, displayName: "Qwen3.8 27B Turbo Fable MTP Q5_K_M", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
-      q6: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q6_K.gguf", size: 24, displayName: "Qwen3.8 27B Turbo Fable MTP Q6_K", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
-      q8: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q8_0.gguf", size: 30.2, displayName: "Qwen3.8 27B Turbo Fable MTP Q8_0", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
+      q5: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q5_K_M.gguf", size: 21.19, displayName: "Qwen3.8 27B Turbo Fable MTP Q5_K_M", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
+      q6: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q6_K.gguf", size: 24.04, displayName: "Qwen3.8 27B Turbo Fable MTP Q6_K", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
+      q8: { repo: "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF", file: "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q8_0.gguf", size: 30.24, displayName: "Qwen3.8 27B Turbo Fable MTP Q8_0", specType: "draft-mtp", specDraftNMax: 2, mtp: true },
     },
   },
   qwen_3_6_27b: {
@@ -943,7 +943,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Qwen3.6-27B-MTP-GGUF",
         file: "Qwen3.6-27B-UD-Q2_K_XL.gguf",
-        size: 12.04,
+        size: 12.05,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -980,17 +980,17 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/gemma-4-31B-it-GGUF",
         file: "gemma-4-31B-it-UD-Q2_K_XL.gguf",
-        size: 11.8,
+        size: 11.78,
       },
       q4: {
         repo: "unsloth/gemma-4-31B-it-GGUF",
         file: "gemma-4-31B-it-Q4_K_M.gguf",
-        size: 18.3,
+        size: 18.33,
       },
       q8: {
         repo: "unsloth/gemma-4-31B-it-GGUF",
         file: "gemma-4-31B-it-Q8_0.gguf",
-        size: 32.6,
+        size: 32.64,
       },
     },
   },
@@ -1011,17 +1011,17 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/GLM-4.7-Flash-GGUF",
         file: "GLM-4.7-Flash-UD-Q2_K_XL.gguf",
-        size: 11.9,
+        size: 11.89,
       },
       q4: {
         repo: "unsloth/GLM-4.7-Flash-GGUF",
         file: "GLM-4.7-Flash-UD-Q4_K_XL.gguf",
-        size: 17.5,
+        size: 17.53,
       },
       q8: {
         repo: "unsloth/GLM-4.7-Flash-GGUF",
         file: "GLM-4.7-Flash-UD-Q8_K_XL.gguf",
-        size: 35.6,
+        size: 35.63,
       },
     },
   },
@@ -1044,7 +1044,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Nemotron-3-Nano-30B-A3B-GGUF",
         file: "Nemotron-3-Nano-30B-A3B-UD-Q4_K_XL.gguf",
-        size: 22.83,
+        size: 22.84,
         displayName: "Nemotron 3 Nano 30B A3B Q4_K_XL",
       },
       q8: {
@@ -1068,7 +1068,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "barozp/gemma-4-21b-a4b-it-REAP-GGUF",
         file: "gemma-4-21b-a4b-it-REAP-Q4_K_M.gguf",
-        size: 13.83,
+        size: 13.84,
       },
     },
   },
@@ -1084,7 +1084,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Qwen3.5-35B-A3B-MTP-GGUF",
         file: "Qwen3.5-35B-A3B-UD-Q2_K_XL.gguf",
-        size: 12.57,
+        size: 12.58,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -1093,7 +1093,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3.5-35B-A3B-MTP-GGUF",
         file: "Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf",
-        size: 22.85,
+        size: 22.86,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -1102,7 +1102,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "unsloth/Qwen3.5-35B-A3B-MTP-GGUF",
         file: "Qwen3.5-35B-A3B-UD-Q8_K_XL.gguf",
-        size: 38.7,
+        size: 39.1,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -1123,7 +1123,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Qwen3.6-35B-A3B-MTP-GGUF",
         file: "Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf",
-        size: 12.57,
+        size: 12.58,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -1132,7 +1132,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3.6-35B-A3B-MTP-GGUF",
         file: "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
-        size: 22.85,
+        size: 22.86,
         specType: "draft-mtp",
         specDraftNMax: 2,
         mtp: true,
@@ -1161,7 +1161,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3-Coder-Next-GGUF",
         file: "Qwen3-Coder-Next-Q4_K_M.gguf",
-        size: 48.5,
+        size: 48.53,
       },
     },
   },
@@ -1178,21 +1178,21 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/GLM-5.1-GGUF",
         file: "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00001-of-00007.gguf",
-        size: 252.4,
+        size: 252.39,
         shards: 7,
         displayName: "GLM 5.1 Q2_K_XL",
       },
       q4: {
         repo: "unsloth/GLM-5.1-GGUF",
         file: "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00001-of-00011.gguf",
-        size: 466.0,
+        size: 465.97,
         shards: 11,
         displayName: "GLM 5.1 Q4_K_XL",
       },
       q8: {
         repo: "unsloth/GLM-5.1-GGUF",
         file: "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00001-of-00018.gguf",
-        size: 810.6,
+        size: 810.65,
         shards: 18,
         displayName: "GLM 5.1 Q8_K_XL",
       },
@@ -1213,21 +1213,21 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/GLM-5.2-GGUF",
         file: "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00001-of-00007.gguf",
-        size: 253.9,
+        size: 253.88,
         shards: 7,
         displayName: "GLM 5.2 Q2_K_XL",
       },
       q4: {
         repo: "unsloth/GLM-5.2-GGUF",
         file: "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00001-of-00011.gguf",
-        size: 465.8,
+        size: 465.83,
         shards: 11,
         displayName: "GLM 5.2 Q4_K_M",
       },
       q8: {
         repo: "unsloth/GLM-5.2-GGUF",
         file: "Q8_0/GLM-5.2-Q8_0-00001-of-00017.gguf",
-        size: 801.4,
+        size: 801.36,
         shards: 17,
         displayName: "GLM 5.2 Q8_0",
       },
@@ -1248,7 +1248,7 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/gpt-oss-120b-GGUF",
         file: "Q2_K/gpt-oss-120b-Q2_K-00001-of-00002.gguf",
-        size: 62.57,
+        size: 62.58,
         shards: 2,
         displayName: "GPT-OSS 120B Q2_K",
       },
@@ -1262,7 +1262,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "unsloth/gpt-oss-120b-GGUF",
         file: "UD-Q8_K_XL/gpt-oss-120b-UD-Q8_K_XL-00001-of-00002.gguf",
-        size: 64.47,
+        size: 64.48,
         shards: 2,
         displayName: "GPT-OSS 120B Q8_K_XL",
       },
@@ -1286,14 +1286,14 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF",
         file: "UD-Q4_K_XL/Llama-4-Scout-17B-16E-Instruct-UD-Q4_K_XL-00001-of-00002.gguf",
-        size: 62.0,
+        size: 62,
         shards: 2,
         displayName: "Llama 4 Scout Q4_K_XL",
       },
       q8: {
         repo: "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF",
         file: "UD-Q8_K_XL/Llama-4-Scout-17B-16E-Instruct-UD-Q8_K_XL-00001-of-00003.gguf",
-        size: 128.2,
+        size: 128.18,
         shards: 3,
         displayName: "Llama 4 Scout Q8_K_XL",
       },
@@ -1330,7 +1330,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "unsloth/Qwen3.5-122B-A10B-MTP-GGUF",
         file: "UD-Q8_K_XL/Qwen3.5-122B-A10B-UD-Q8_K_XL-00001-of-00004.gguf",
-        size: 134.9,
+        size: 134.93,
         shards: 4,
         specType: "draft-mtp",
         specDraftNMax: 2,
@@ -1352,7 +1352,7 @@ export const LLM_BASE_MODELS = {
         repo: "unsloth/MiniMax-M2.5-GGUF",
         // The repository keeps these parts in a folder; the file on disk keeps its own name.
         file: "UD-Q4_K_XL/MiniMax-M2.5-UD-Q4_K_XL-00001-of-00004.gguf",
-        size: 131,
+        size: 131.33,
         shards: 4,
       },
     },
@@ -1370,21 +1370,21 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/MiniMax-M2.7-GGUF",
         file: "UD-Q2_K_XL/MiniMax-M2.7-UD-Q2_K_XL-00001-of-00003.gguf",
-        size: 75.28,
+        size: 75.29,
         shards: 3,
         displayName: "MiniMax M2.7 Q2_K_XL",
       },
       q4: {
         repo: "unsloth/MiniMax-M2.7-GGUF",
         file: "UD-Q4_K_XL/MiniMax-M2.7-UD-Q4_K_XL-00001-of-00004.gguf",
-        size: 140.8,
+        size: 140.79,
         shards: 4,
         displayName: "MiniMax M2.7 Q4_K_XL",
       },
       q8: {
         repo: "unsloth/MiniMax-M2.7-GGUF",
         file: "UD-Q8_K_XL/MiniMax-M2.7-UD-Q8_K_XL-00001-of-00006.gguf",
-        size: 245,
+        size: 246.58,
         shards: 6,
         displayName: "MiniMax M2.7 Q8_K_XL",
       },
@@ -1405,21 +1405,21 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/MiniMax-M3-GGUF",
         file: "UD-Q2_K_XL/MiniMax-M3-UD-Q2_K_XL-00001-of-00004.gguf",
-        size: 143.9,
+        size: 143.87,
         shards: 4,
         displayName: "MiniMax M3 Q2_K_XL",
       },
       q4: {
         repo: "unsloth/MiniMax-M3-GGUF",
         file: "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00001-of-00007.gguf",
-        size: 264.9,
+        size: 264.93,
         shards: 7,
         displayName: "MiniMax M3 Q4_K_M",
       },
       q8: {
         repo: "unsloth/MiniMax-M3-GGUF",
         file: "Q8_0/MiniMax-M3-Q8_0-00001-of-00011.gguf",
-        size: 453.6,
+        size: 453.62,
         shards: 11,
         displayName: "MiniMax M3 Q8_0",
       },
@@ -1469,19 +1469,19 @@ export const LLM_BASE_MODELS = {
       q5: {
         repo: "ornith-ai/Ornith-1.0-9B-GGUF",
         file: "ornith-1.0-9b-Q5_K_M.gguf",
-        size: 6.5,
+        size: 6.47,
         displayName: "Ornith 1.0 9B Q5_K_M",
       },
       q6: {
         repo: "ornith-ai/Ornith-1.0-9B-GGUF",
         file: "ornith-1.0-9b-Q6_K.gguf",
-        size: 7.4,
+        size: 7.36,
         displayName: "Ornith 1.0 9B Q6_K",
       },
       q8: {
         repo: "ornith-ai/Ornith-1.0-9B-GGUF",
         file: "ornith-1.0-9b-Q8_0.gguf",
-        size: 9.6,
+        size: 9.53,
         displayName: "Ornith 1.0 9B Q8_0",
       },
     },
@@ -1513,13 +1513,13 @@ export const LLM_BASE_MODELS = {
       q6: {
         repo: "ornith-ai/Ornith-1.0-35B-GGUF",
         file: "ornith-1.0-35b-Q6_K.gguf",
-        size: 28.51,
+        size: 28.52,
         displayName: "Ornith 1.0 35B Q6_K",
       },
       q8: {
         repo: "ornith-ai/Ornith-1.0-35B-GGUF",
         file: "ornith-1.0-35b-Q8_0.gguf",
-        size: 37,
+        size: 36.91,
         displayName: "Ornith 1.0 35B Q8_0",
       },
     },
@@ -1536,14 +1536,14 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Llama-4-Maverick-17B-128E-Instruct-GGUF",
         file: "UD-Q2_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q2_K_XL-00001-of-00004.gguf",
-        size: 152.7,
+        size: 152.66,
         shards: 4,
         displayName: "Llama 4 Maverick Q2_K_XL",
       },
       q4: {
         repo: "unsloth/Llama-4-Maverick-17B-128E-Instruct-GGUF",
         file: "UD-Q4_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q4_K_XL-00001-of-00005.gguf",
-        size: 232.1,
+        size: 232.14,
         shards: 5,
         displayName: "Llama 4 Maverick Q4_K_XL",
       },
@@ -1578,7 +1578,7 @@ export const LLM_BASE_MODELS = {
       q4: {
         repo: "unsloth/Qwen3.5-397B-A17B-MTP-GGUF",
         file: "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00001-of-00007.gguf",
-        size: 249.6,
+        size: 249.58,
         shards: 7,
         specType: "draft-mtp",
         specDraftNMax: 2,
@@ -1588,7 +1588,7 @@ export const LLM_BASE_MODELS = {
       q8: {
         repo: "unsloth/Qwen3.5-397B-A17B-MTP-GGUF",
         file: "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00001-of-00010.gguf",
-        size: 436.7,
+        size: 436.73,
         shards: 10,
         specType: "draft-mtp",
         specDraftNMax: 2,
@@ -1610,7 +1610,7 @@ export const LLM_BASE_MODELS = {
         repo: "unsloth/Kimi-K2.5-GGUF",
         // The repository keeps these parts in a folder; the file on disk keeps its own name.
         file: "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00001-of-00013.gguf",
-        size: 622,
+        size: 622.01,
         shards: 13,
       },
     },
@@ -1628,21 +1628,21 @@ export const LLM_BASE_MODELS = {
       q2: {
         repo: "unsloth/Kimi-K2.6-GGUF",
         file: "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00001-of-00008.gguf",
-        size: 340.5,
+        size: 340.48,
         shards: 8,
         displayName: "Kimi K2.6 Q2_K_XL",
       },
       q4: {
         repo: "unsloth/Kimi-K2.6-GGUF",
         file: "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00001-of-00014.gguf",
-        size: 583.7,
+        size: 583.72,
         shards: 14,
         displayName: "Kimi K2.6 Q4_K_XL",
       },
       q8: {
         repo: "unsloth/Kimi-K2.6-GGUF",
         file: "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00001-of-00014.gguf",
-        size: 594.5,
+        size: 594.55,
         shards: 14,
         displayName: "Kimi K2.6 Q8_K_XL",
       },

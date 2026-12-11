@@ -22,7 +22,8 @@ test('the LOW model keeps embedded MTP and its 32K ceiling', () => {
     const model = resolveLLM(id, tier);
     assert.equal(model.filename, LOW_FILENAME);
     assert.match(model.url, /DavidAU\/.*\/resolve\/[0-9a-f]{40}\/.*-LOW-MTP-IQ4_XS.gguf$/);
-    assert.equal(model.filesizeBytes, 15.3e9);
+    // Its published bytes rounded up to the next hundredth of a GB, never below them (review 36).
+    assert.equal(model.filesizeBytes, 15.31e9);
     assert.equal(model.mtp, true);
     assert.equal(model.context, 32768);
     const args = buildArgs({ ...model, ctxSize: model.context, modelPath: '/models/' + model.filename, port: 8080, parallelSlots: 4 });
@@ -52,7 +53,7 @@ test('all offered tiers include MTP and legacy preferences migrate without chang
 test('new Q4 weight size is accounted for on 32 GiB Apple Silicon', () => {
   const model = { ...resolveLLM(LOW_ID, LOW_TIER), kvCacheTypeK: 'q8_0', kvCacheTypeV: 'q8_0' };
   const plan = qwen38ContextPlan(model, { ram: 32 * 1024 ** 3 }, { platform: 'darwin', arch: 'arm64' });
-  assert.equal(plan.weights, 15.3e9);
+  assert.equal(plan.weights, 15.31e9);
   assert.ok(plan.context === 32768);
 });
 
