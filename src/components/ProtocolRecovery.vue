@@ -265,6 +265,7 @@ import { ZeroAddress } from "ethers";
 import { CONFIG, ECONOMY_NETWORK_KEY } from "../config/web3.config.js";
 import { web3Service } from "../services/web3.service.js";
 import { useI18n } from "../i18n/index.js";
+import { walletFailure } from "../services/walletFailure.js";
 import {
   discoverPayments,
   discoverRoyalties,
@@ -299,8 +300,8 @@ const jobs = ref([]),
 const rows = ref([]),
   transactions = ref([]),
   busy = ref(false),
-  error = ref(""),
-  errorDetail = ref(null),
+  // What failed, as catalog keys translated when drawn, so the notice follows a change of language.
+  failed = ref(null),
   checked = ref(false),
   more = ref(false),
   offset = ref(0),
@@ -344,27 +345,19 @@ const statusText = (status) => ({
   replaced: t("protocolRecovery.statusReplaced"),
   cancelled: t("protocolRecovery.statusCancelled"),
 })[status] ?? status;
-// What a step that failed says: a request declined in the wallet says so; a refusal the recovery service wrote for
-// the owner is said in the owner's language; anything else is the step's own sentence, with the network's or the
-// wallet's words kept for the tooltip, never shown.
-const declined = (e) => e?.code === "ACTION_REJECTED" || e?.code === 4001 || e?.info?.error?.code === 4001;
-function failure(e, fallbackKey) {
-  if (declined(e)) return { text: t("protocolRecovery.walletDeclined"), detail: null };
-  if (e?.recoveryKey) return { text: t(e.recoveryKey), detail: null };
-  return { text: t(fallbackKey), detail: String(e?.shortMessage || e?.message || "").trim() || null };
-}
+// A failed step's notice (src/services/walletFailure.js): its sentence on screen, the network's or the wallet's words
+// in its tooltip. Two reads may fail at once: each sentence once, every detail kept.
+const error = computed(() => (failed.value ? [...new Set(failed.value.keys)].map((key) => t(key)).join(" ") : ""));
+const errorDetail = computed(() => failed.value?.detail || null);
 function fail(e, fallbackKey) {
-  const said = failure(e, fallbackKey);
-  error.value = said.text;
-  errorDetail.value = said.detail;
+  const { key, detail } = walletFailure(e, fallbackKey);
+  failed.value = { keys: [key], detail };
 }
 function say(key) {
-  error.value = t(key);
-  errorDetail.value = null;
+  failed.value = { keys: [key], detail: null };
 }
 function clear() {
-  error.value = "";
-  errorDetail.value = null;
+  failed.value = null;
 }
 function receipts() {
   transactions.value = listTransactions(
@@ -400,12 +393,9 @@ async function load(next) {
       offset.value = results[1].value.next;
       more.value = results[1].value.hasMore;
     }
-    // Either read may fail on its own: one sentence for each kind of failure, every detail in the tooltip.
-    const failed = results.filter((r) => r.status === "rejected").map((r) => failure(r.reason, "protocolRecovery.failCheck"));
-    if (failed.length) {
-      error.value = [...new Set(failed.map((f) => f.text))].join(" ");
-      errorDetail.value = failed.map((f) => f.detail).filter(Boolean).join(" ") || null;
-    }
+    // Either read may fail on its own.
+    const reasons = results.filter((r) => r.status === "rejected").map((r) => walletFailure(r.reason, "protocolRecovery.failCheck"));
+    if (reasons.length) failed.value = { keys: reasons.map((r) => r.key), detail: reasons.map((r) => r.detail).filter(Boolean).join(" ") || null };
     rows.value = [
       ...new Map([...rows.value, ...found].map((r) => [key(r), r])).values(),
     ];

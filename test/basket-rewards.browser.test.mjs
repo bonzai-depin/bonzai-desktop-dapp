@@ -29,7 +29,11 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
       const { web3Service } = await import('/src/services/web3.service.js');
       const { default: RewardsView } = await import('/src/components/RewardsView.vue');
       const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      const { bonzaiStakingService } = await import('/src/services/bonzaiStaking.service.js');
       i18n.setLocale('en');
+      window.rewardsCatalog = i18n;
+      window.rewardsStaking = bonzaiStakingService;
       const wallet = '0x0000000000000000000000000000000000000001';
       const usdc = '0x0000000000000000000000000000000000000002';
       const social = '0x0000000000000000000000000000000000000003';
@@ -88,9 +92,12 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
       // than attempting to mutate the real connection state or open a wallet.
       web3Service.state = reactive({ ...web3Service.state, walletAddress: wallet, currentChainId: Number(CONFIG.basketRewards.chainId) });
       window.basketWeb3 = web3Service;
-      createApp({ render: () => h(RewardsView) }).use(createI18nPlugin()).mount('#basket-test');
+      createApp({ render: () => h(RewardsView) }).use(createI18nPlugin()).directive('tip', vTip).mount('#basket-test');
     }, await servedDepsVersion(url));
     const modal = page.locator('.rewards-view');
+    // A tooltip is read the way a screen reader reads it: the text of what aria-describedby names.
+    const described = (locator) => locator.evaluate((element) => (element.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim());
+    const filled = () => modal.locator('.bz-btn--primary').evaluateAll((buttons) => buttons.map((button) => button.textContent.replace(/arrow_forward/, '').trim()));
     assert.equal(await page.getByRole('dialog').count(), 0, 'rewards is a page, not a dialog');
     await modal.waitFor();
     await page.waitForFunction(() => document.querySelectorAll('.basket-currency').length === 3, null, { timeout: 10000 }).catch(async failure => {
@@ -102,13 +109,20 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
     assert.equal(await row('ETH').locator('.basket-amount').innerText(), '1.25');
     assert.match(await modal.innerText(), /LVL5/);
     assert.doesNotMatch(await modal.innerText(), /\[object Object\]/);
+    // Every control says what it does, or why it is off; the page's one filled button is the next step.
+    for (const control of await modal.locator('button, a[href]').all()) assert.ok(await described(control), `${await control.innerText()} has a tooltip`);
+    assert.deepEqual(await filled(), ['Review stake']);
 
     await page.evaluate(() => { window.basketFixture.broken = true; });
     await modal.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.basket-currency').length === 4);
     assert.equal(await row('USDC').locator('.basket-amount').innerText(), '123456789012345678901.234567');
-    assert.equal(await modal.locator('.basket-currency').last().getByRole('button').isDisabled(), true);
-    assert.match(await modal.locator('.basket-currency').last().innerText(), /temporarily unavailable/);
+    const unreadable = modal.locator('.basket-currency').last();
+    assert.equal(await unreadable.getByRole('button').isDisabled(), true);
+    // The currency's failure in the view's words; the network's own stay in its tooltip, still there to read.
+    assert.match(await unreadable.innerText(), /This currency could not be read\./);
+    assert.doesNotMatch(await unreadable.innerText(), /temporarily unavailable/);
+    assert.match(await described(unreadable.locator('.currency-error')), /temporarily unavailable/);
 
     for (const theme of ['default', 'light', 'terminal', 'sunset']) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
@@ -129,8 +143,10 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
 
     await page.evaluate(() => { window.basketFixture.offline = true; });
     await modal.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await modal.locator('.rewards-basket').getByRole('alert').waitFor();
-    assert.match(await modal.locator('.rewards-basket').getByRole('alert').innerText(), /RPC unavailable/);
+    const basketAlert = modal.locator('.rewards-basket').getByRole('alert');
+    await basketAlert.waitFor();
+    assert.equal(await basketAlert.innerText(), 'Your rewards could not be read.');
+    assert.match(await described(basketAlert), /RPC unavailable/);
     assert.equal(await modal.getByRole('button', { name: 'Refresh', exact: true }).isEnabled(), true);
     await page.evaluate(() => { window.basketFixture.offline = false; window.basketFixture.empty = false; });
     await modal.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -145,6 +161,25 @@ test('currency basket keeps exact balances, isolated failures and usable layouts
     await review.waitFor();
     assert.match(await review.innerText(), /50000.0 BONZAI/);
     assert.equal(await page.evaluate(() => window.basketFixture.financialCalls), 0);
+    // While a review is open, its Confirm is the one filled button, and the controls it holds say so.
+    assert.deepEqual(await filled(), ['Confirm in wallet']);
+    assert.equal(await described(modal.getByRole('button', { name: /^LVL1/ })), 'Confirm or cancel the review above first.');
+
+    // Declined in the wallet: said so, as in every view, with nothing behind it; a change of language says it again.
+    await page.evaluate(() => { window.rewardsStaking.stakeForRewards = async () => ({ success: false, error: 'user rejected action (action="sendTransaction")', cause: Object.assign(new Error('user rejected action'), { code: 'ACTION_REJECTED' }) }); });
+    await review.getByRole('button', { name: 'Confirm in wallet', exact: true }).click();
+    const panelAlert = modal.locator('.membership-panel').getByRole('alert');
+    await panelAlert.filter({ hasText: 'You declined it in the wallet; nothing was sent.' }).waitFor();
+    assert.equal(await described(panelAlert), '');
+    await page.evaluate(() => window.rewardsCatalog.setLocale('fr'));
+    await panelAlert.filter({ hasText: 'Vous l’avez refusé dans le portefeuille ; rien n’a été envoyé.' }).waitFor();
+    await modal.getByRole('heading', { name: 'Votre adhésion' }).waitFor();
+    for (const english of ['Your membership', 'Every level builds on the last.', 'One stake. Many rewards.', 'Inference Provider Rewards', 'Review stake', 'Payments & Royalties'])
+      assert.equal(await modal.getByText(english, { exact: true }).count(), 0, `${english} is said in French`);
+    // The review stays open after a decline, to confirm again: its Confirm says what it does in French too.
+    assert.match(await described(modal.getByRole('region', { name: 'Examiner l’action d’adhésion' }).getByRole('button', { name: 'Confirmer dans le portefeuille' })), /^Ouvre votre portefeuille pour le signer/);
+    assert.equal(await described(modal.getByRole('button', { name: 'Examiner le stake' })), 'Confirmez ou annulez d’abord l’examen ci-dessus.');
+    await page.evaluate(() => window.rewardsCatalog.setLocale('en'));
     await review.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(await review.count(), 0);
     await page.evaluate(() => { window.basketWeb3.state.walletAddress = ''; });

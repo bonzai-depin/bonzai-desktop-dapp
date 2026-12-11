@@ -11,8 +11,9 @@ const tokenAbi = [
 ];
 const config = () => CONFIG.contributionEconomy;
 // A refusal written for the owner: its words here, and the key of the same sentence in the owner's language
-// (src/i18n/protocol-recovery.js), which the recovery view shows. Other errors are the network's or the wallet's own.
-const said = (key, text) => Object.assign(new Error(text), { recoveryKey: `protocolRecovery.${key}` });
+// (src/i18n/protocol-recovery.js), which the recovery view shows (src/services/walletFailure.js). Other errors are
+// the network's or the wallet's own.
+const said = (key, text) => Object.assign(new Error(text), { catalogKey: `protocolRecovery.${key}` });
 async function client(kind, write = false, expected) {
   const address =
     kind === "pool"

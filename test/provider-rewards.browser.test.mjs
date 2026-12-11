@@ -59,19 +59,36 @@ test(
         );
         const { default: View } =
           await import("/src/components/ProviderRewards.vue");
-        createApp(View).mount("#app");
+        const { vTip } = await import("/src/services/guide/tooltip.js");
+        createApp(View).directive("tip", vTip).mount("#app");
       });
       assert.equal(await page.evaluate(() => window.reads), 0);
       await page
         .getByRole("button", { name: "Check Provider Rewards" })
         .click();
       await page
-        .getByText("Claims are paused pending verified service receipts.")
+        .locator(".provider-rewards > p", { hasText: "Claims are paused pending verified service receipts." })
         .waitFor();
       assert.ok(
         await page
           .getByRole("button", { name: "Claim", exact: true })
           .isDisabled(),
+      );
+      // Every control says what it does; a claim that is off says why, not only that it is off.
+      const described = (locator) =>
+        locator.evaluate((element) =>
+          (element.getAttribute("aria-describedby") || "")
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((id) => document.getElementById(id)?.textContent || "")
+            .join(" ")
+            .trim(),
+        );
+      for (const control of await page.locator("button").all())
+        assert.ok(await described(control), `${await control.innerText()} has a tooltip`);
+      assert.equal(
+        await described(page.getByRole("button", { name: "Claim", exact: true })),
+        "Claims are paused pending verified service receipts.",
       );
       await page.evaluate(() => (window.paused = false));
       await page

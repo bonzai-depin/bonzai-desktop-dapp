@@ -38,7 +38,8 @@ export const VIEWS = [
   // C. Ownership and markets
   { id: "ownership", kind: "view", name: "Ownership", files: at("ContributionOwnershipDashboard.vue", "ProtocolGuide.vue"), state: "pending", reason: PENDING },
   { id: "markets", kind: "view", name: "Markets", files: at("Markets.vue", "markets/LiquidityFees.vue", "markets/MarketPriceChart.vue"), state: "pending", reason: PENDING },
-  { id: "rewards", kind: "view", name: "Rewards", files: at("RewardsView.vue", "ProviderRewards.vue", "ProtocolRecovery.vue", "LegacyRewardsModal.vue"), state: "pending", reason: PENDING },
+  { id: "rewards", kind: "view", name: "Rewards", files: at("RewardsView.vue", "ProviderRewards.vue", "ProtocolRecovery.vue"), state: "swept", tour: "rewards" },
+  { id: "legacy-rewards", kind: "part", name: "Epoch pool rewards", files: at("LegacyRewardsModal.vue"), state: "pending", reason: `drawn inside Rewards, behind its epoch pool details; ${PENDING}` },
 
   // D. Smart Agents and their workflows
   { id: "smart-agents", kind: "view", name: "Smart Agents: create, my agents and the workflow runner", files: at("SmartAgent.vue", "AgentCreator.vue", "AgentLaunchStep.vue", "skills/SkillRunner.vue", "skills/SkillDownloader.vue", "MyAgents.vue", "AgentServiceOfferEditor.vue"), state: "swept", tours: ["agent", "agent-mine"] },

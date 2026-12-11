@@ -262,22 +262,22 @@
       "bulma": 0
     },
     "src/components/ProviderRewards.vue": {
-      "untipped": 2,
+      "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 19,
+      "uncatalogued": 0,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0
     },
     "src/components/RewardsView.vue": {
-      "untipped": 13,
-      "titles": 1,
+      "untipped": 0,
+      "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 77,
+      "uncatalogued": 0,
       "dynamic": 0,
       "legacy": 0,
-      "bulma": 1
+      "bulma": 0
     },
     "src/components/RobinhoodCouncil.vue": {
       "untipped": 0,

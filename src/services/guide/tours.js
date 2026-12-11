@@ -92,6 +92,17 @@ export const APP_TOURS = Object.freeze({
       { target: "agent-mine", key: "mine" },
     ],
   },
+  // RewardsView.vue, with ProviderRewards.vue and ProtocolRecovery.vue below it: membership first, the levels it
+  // can reach, the basket it pays into, then what a provider and a worker claim apart.
+  rewards: {
+    steps: [
+      { target: "rewards-membership", key: "membership" },
+      { target: "rewards-levels", key: "levels" },
+      { target: "rewards-basket", key: "basket" },
+      { target: "rewards-provider", key: "provider" },
+      { target: "rewards-recovery", key: "recovery" },
+    ],
+  },
 });
 
 /**
@@ -101,7 +112,7 @@ export const APP_TOURS = Object.freeze({
  */
 // Keyed by App.vue's modes: the Audio view is the "music" mode.
 export const VIEW_TOURS = Object.freeze({
-  chat: "chat", image: "image", music: "audio", video: "video",
+  chat: "chat", image: "image", music: "audio", video: "video", rewards: "rewards",
   agent: Object.freeze({ create: "agent", mine: "agent-mine", default: "agent" }),
 });
 

@@ -150,6 +150,8 @@ async function fetchPosition(wallet = web3Service.state?.walletAddress) {
   }
 }
 
+// A failed action returns the error itself as `cause` beside its words, so a view can tell a request the owner
+// declined in the wallet from one that failed (src/services/walletFailure.js).
 async function rewardStakeAction(method, amount) {
   state.isStaking = true
   state.error = ''
@@ -171,7 +173,7 @@ async function rewardStakeAction(method, amount) {
     return { success: true, txHash: receipt.hash }
   } catch (err) {
     state.error = err.shortMessage || err.message
-    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending }
+    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending, cause: err }
   } finally { state.isStaking = false }
 }
 
@@ -200,7 +202,7 @@ async function stake(amount, lockSeconds = 0) {
     return { success: true, txHash: receipt.hash }
   } catch (err) {
     state.error = err.message || 'BONZAI staking failed.'
-    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending }
+    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending, cause: err }
   } finally {
     state.isStaking = false
   }
@@ -222,7 +224,7 @@ async function unstake(amount) {
     return { success: true, txHash: receipt.hash }
   } catch (err) {
     state.error = err.message || 'BONZAI unstaking failed.'
-    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending }
+    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending, cause: err }
   } finally {
     state.isStaking = false
   }
@@ -242,7 +244,7 @@ async function extendLock(lockSeconds) {
     return { success: true, txHash: receipt.hash }
   } catch (err) {
     state.error = err.message || 'Lock extension failed.'
-    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending }
+    return { success: false, error: state.error, transactionHash: err.transactionHash, confirmationPending: err.confirmationPending, cause: err }
   } finally {
     state.isStaking = false
   }

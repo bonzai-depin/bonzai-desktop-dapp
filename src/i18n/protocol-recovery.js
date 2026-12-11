@@ -114,7 +114,6 @@ const rows = {
 
   // What went wrong: the view's own sentence for each step; the network's or wallet's words go in its tooltip only.
   errorDetail: ['Details', '详情', '세부 정보', '詳細', 'Detalles', 'Détails', 'Подробности'],
-  walletDeclined: ['You declined it in the wallet; nothing was sent.', '你已在钱包中拒绝；未发送任何内容。', '지갑에서 거부했습니다. 아무것도 보내지 않았습니다.', 'ウォレットで拒否しました。何も送信されていません。', 'Lo rechazaste en el monedero; no se envió nada.', 'Vous l’avez refusé dans le portefeuille ; rien n’a été envoyé.', 'Вы отклонили это в кошельке; ничего не отправлено.'],
   notConfigured: ['Payment and royalty contracts are not configured on this network.', '此网络上未配置付款和版税合约。', '이 네트워크에는 결제 및 로열티 계약이 설정되어 있지 않습니다.', 'このネットワークでは支払いとロイヤリティのコントラクトが設定されていません。', 'Los contratos de pagos y regalías no están configurados en esta red.', 'Les contrats de paiements et de redevances ne sont pas configurés sur ce réseau.', 'Контракты платежей и роялти не настроены в этой сети.'],
   confirmationUnknown: ['Confirmation is still unknown. Check the explorer; do not repeat the payment.', '确认状态仍未知。请查看区块浏览器；不要重复付款。', '확인 여부를 아직 알 수 없습니다. 탐색기를 확인하고 결제를 반복하지 마세요.', '確認状況はまだ不明です。エクスプローラーを確認し、支払いを繰り返さないでください。', 'La confirmación sigue sin conocerse. Consulta el explorador; no repitas el pago.', 'La confirmation est encore inconnue. Consultez l’explorateur ; ne refaites pas le paiement.', 'Подтверждение пока неизвестно. Проверьте обозреватель и не повторяйте платёж.'],
   failCheck: ['Balances could not be checked.', '无法查询余额。', '잔액을 확인하지 못했습니다.', '残高を確認できませんでした。', 'No se pudieron consultar los saldos.', 'Les soldes n’ont pas pu être vérifiés.', 'Не удалось проверить балансы.'],
@@ -128,7 +127,8 @@ const rows = {
   failClaim: ['The claim could not be submitted.', '无法提交领取。', '청구를 제출하지 못했습니다.', '請求を送信できませんでした。', 'No se pudo enviar la reclamación.', 'La réclamation n’a pas pu être envoyée.', 'Не удалось отправить запрос на получение.'],
   failDeposit: ['The deposit could not be submitted.', '无法提交存入。', '예치를 제출하지 못했습니다.', '入金を送信できませんでした。', 'No se pudo enviar el depósito.', 'Le dépôt n’a pas pu être envoyé.', 'Не удалось отправить внесение.'],
   failConfirmation: ['The confirmation could not be checked.', '无法检查确认状态。', '확인 상태를 확인하지 못했습니다.', '確認状況を調べられませんでした。', 'No se pudo comprobar la confirmación.', 'La confirmation n’a pas pu être vérifiée.', 'Не удалось проверить подтверждение.'],
-  // Refusals the recovery service writes for the owner (src/services/protocolRecovery.js, its `said`).
+  // Refusals the recovery service writes for the owner (src/services/protocolRecovery.js, its `said`, which sets
+  // the `catalogKey` src/services/walletFailure.js reads).
   errContract: ['This contract is not configured.', '此合约未配置。', '이 계약은 설정되어 있지 않습니다.', 'このコントラクトは設定されていません。', 'Este contrato no está configurado.', 'Ce contrat n’est pas configuré.', 'Этот контракт не настроен.'],
   errWalletChanged: ['Wallet changed. Refresh balances.', '钱包已更改。请刷新余额。', '지갑이 바뀌었습니다. 잔액을 새로 고치세요.', 'ウォレットが変わりました。残高を更新してください。', 'El monedero cambió. Actualiza los saldos.', 'Le portefeuille a changé. Actualisez les soldes.', 'Кошелёк изменился. Обновите балансы.'],
   errNetworkChanged: ['Network changed.', '网络已更改。', '네트워크가 바뀌었습니다.', 'ネットワークが変わりました。', 'La red cambió.', 'Le réseau a changé.', 'Сеть изменилась.'],

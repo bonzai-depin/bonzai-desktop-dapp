@@ -190,7 +190,7 @@ export const finalizeExpiredJob = async () => {};
 export const setNativeRewardRecipient = async () => {};
 export const rollEmptyRewards = async () => {};
 export const inspectRecoveryJob = async (id) => {
-  if (!id.endsWith('b')) throw Object.assign(new Error('Job not found on this network.'), { recoveryKey: 'protocolRecovery.errJobNotFound' });
+  if (!id.endsWith('b')) throw Object.assign(new Error('Job not found on this network.'), { catalogKey: 'protocolRecovery.errJobNotFound' });
   return { id, amount: '1.0', symbol: 'AGENT', status: 1, isParty: true, isArbitrator: false, canArbitrate: false, workerBps: 2500, proposer: '${other}',
     hasPendingRoyalties: true, pendingRoyalties: '0.1', fallbackAt: 1, canFallback: false, hasPendingHolderRewards: false };
 };
@@ -206,6 +206,7 @@ export const settleRecoveryJob = async () => {};`);
       const { createApp } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
       const catalog = (await import(source.match(/from ["']([^"']*\/i18n\/index\.js[^"']*)["']/)[1])).i18n;
       catalog.setLocale("fr");
+      window.recoveryCatalog = catalog;
       const { vTip } = await import("/src/services/guide/tooltip.js");
       const { default: View } = await import("/src/components/ProtocolRecovery.vue");
       createApp(View).directive("tip", vTip).mount("#app");
@@ -245,6 +246,9 @@ export const settleRecoveryJob = async () => {};`);
     await page.getByRole("button", { name: "Confirmer la réclamation" }).click();
     await alert.filter({ hasText: "Vous l’avez refusé dans le portefeuille ; rien n’a été envoyé." }).waitFor();
     assert.equal(await described(alert), "");
+    // A notice is kept as what failed, not as words: a change of language says it again in the new one.
+    await page.evaluate(() => window.recoveryCatalog.setLocale("en"));
+    await alert.filter({ hasText: "You declined it in the wallet; nothing was sent." }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
