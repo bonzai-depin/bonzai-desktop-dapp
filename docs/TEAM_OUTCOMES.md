@@ -39,7 +39,7 @@ Entries were checked against the code and the sources on 2026-12-05. Line number
 
 ## Company context, approvals, schedules and sources
 
-The bar is Ollo's platform (vendor, askollo.com/en/platform, read 2026-12-10). It offers a shared company context, a relevance filter before each model call, proactive scheduled agents, approval cards and search that cites its sources. BonzAI meets the bar when every standard below holds on this device, works offline, and sends nothing a team's privacy rule keeps. Each standard has a test anyone can run.
+The bar is Ollo's platform (vendor, askollo.com/en/platform, read 2026-12-10). It offers a shared company context, a relevance filter before each model call, proactive scheduled agents, approval cards and search that cites its sources. BonzAI meets the bar when every standard below holds on this device, works offline, and sends nothing a team's privacy rule keeps. Each standard has a test anyone can run, named in [Company standards](COMPANY_STANDARDS.md).
 
 1. **Company context.** Each company keeps one local register of its customers, sites, people, terms, and who decides what.
    - Code builds the register from records its teams already keep: maintenance, sales, purchasing, billing and intake. A model never invents an entry.
