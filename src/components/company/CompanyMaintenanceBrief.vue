@@ -5,6 +5,7 @@ import { vTip } from "../../services/company/guide/tooltip.js";
 import { vCount } from "../../services/company/countUp.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
+import { readableBrief } from "../../shared/briefShape.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import { estimateText } from "../../shared/fieldReport.js";
 import * as gmao from "../../services/company/gmao.js";
@@ -65,24 +66,28 @@ const brief = ref(null),
   opened = ref(""),
   checked = ref(""),
   busy = ref(false);
-let serial = 0, unread = false;
+// A reading that failed: with no brief to show, the heading says so instead of reading on for good.
+const unread = ref(false);
+let serial = 0;
 async function load() {
   const mine = ++serial;
   loading.value = !brief.value;
   try {
-    const next = await gmao.brief(props.companyId, { clientId: props.clientId || null });
+    // A brief the screen cannot word fails as a reading does (review 34): it threw while rendering, and stayed loading.
+    const next = readableBrief(await gmao.brief(props.companyId, { clientId: props.clientId || null }));
     if (mine !== serial) return;
     brief.value = next;
     // Only a failed reading is cleared by a good one: a refused decision stays on screen.
-    if (unread) error.value = "";
-    unread = false;
+    if (unread.value) error.value = "";
+    unread.value = false;
   } catch (e) {
-    if (mine === serial) { error.value = operationError(e, i18n.state.locale); unread = true; }
+    // The heading already says a brief could not be read; the line under it gives any other reason.
+    if (mine === serial) { error.value = e?.unreadable && !brief.value ? "" : operationError(e, i18n.state.locale); unread.value = true; }
   } finally {
     if (mine === serial) loading.value = false;
   }
 }
-watch(() => [props.companyId, props.clientId], () => { brief.value = null; opened.value = ""; load(); });
+watch(() => [props.companyId, props.clientId], () => { brief.value = null; unread.value = false; opened.value = ""; load(); });
 // Imports and reviews happen elsewhere in the app; the brief follows them without being asked.
 let stop = null;
 onMounted(() => {
@@ -533,7 +538,7 @@ async function decide(l, decision, reason) {
           <button v-tip="ui('Actualiser')" class="brief-tool" :aria-label="ui('Actualiser')" :disabled="loading" @click="load"><span class="material-symbols-outlined" aria-hidden="true">refresh</span></button>
         </div>
       </div>
-      <h3 v-if="!brief">{{ ui("Lecture de vos dossiers…") }}</h3>
+      <h3 v-if="!brief">{{ unread && !loading ? ui("Le point du jour n’a pas pu être lu.") : ui("Lecture de vos dossiers…") }}</h3>
       <h3 v-else-if="brief.empty">{{ ui("Rien à signaler.") }}</h3>
       <h3 v-else>
         {{ waiting ? ui("{count} décision(s) vous attendent.", { count: waiting }) : ui("Aucune décision en attente.") }}
