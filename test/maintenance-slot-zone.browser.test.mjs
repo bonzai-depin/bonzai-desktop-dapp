@@ -41,6 +41,9 @@ async function open(browser, timezoneId, { theme = 'dark', width = 1440, zone = 
   await head.waitFor();
   if (await head.getAttribute('aria-expanded') !== 'true') await head.click();
   await page.locator('.approval-card').waitFor();
+  // The card is measured once its fonts are in: until the icon font arrives an icon is its name written out, wider
+  // than the card, and on a busy machine the fonts arrive after the view.
+  await page.evaluate(() => document.fonts.ready);
   return { page, errors, context };
 }
 
