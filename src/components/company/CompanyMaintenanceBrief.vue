@@ -317,7 +317,7 @@ async function run(fn, done) {
     await load();
   }
 }
-const undo = (r) => run(() => window.electronAPI.db.companyIntake.undoAction(props.companyId, { actionId: r.id, confirmed: true }), ui("Classement annulé. La proposition attend de nouveau votre revue, et le classement automatique est désactivé pour cette catégorie."));
+const undo = (r) => run(() => window.electronAPI.db.companyIntake.undoAction(props.companyId, { actionId: r.id, confirmed: true, decidedBy: owner.value }), ui("Classement annulé. La proposition attend de nouveau votre revue, et le classement automatique est désactivé pour cette catégorie."));
 const enableAutonomy = (l) => run(() => window.electronAPI.db.companyIntake.setAutonomy(props.companyId, { kind: l.autonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Classement automatique activé. Chaque classement reste annulable depuis le point du jour."));
 // What the history shows: each finding is read back from its own numbers, with one prepared next step.
 const historyNote = (r) =>
@@ -739,7 +739,9 @@ async function decide(l, decision, reason) {
               <button class="bz-btn" :disabled="busy" :aria-expanded="armed === 'week'" @click="arm('week')">{{ ui("Annuler la semaine acceptée") }}</button>
               <button class="bz-btn bz-btn--ghost" @click="emit('go', 'planning')">{{ ui("Voir le planning") }}</button>
             </div>
-            <SecondStep v-if="armed === 'week'" :busy="busy" :label="ui('Retirer ces créneaux du planning')" @confirm="undoWeek" @cancel="armed = ''" />
+            <SecondStep v-if="armed === 'week'" :busy="busy" :label="ui('Retirer ces créneaux du planning')" :blocked="owner.trim() ? '' : $t('companyScreen.approvalNameFirst')" @confirm="undoWeek" @cancel="armed = ''">
+              <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+            </SecondStep>
           </div>
           <!-- Two records disagree: each fact is one question, answered here for every team. -->
           <div v-else-if="l.code === 'facts_disputed'" class="brief-questions">
@@ -884,7 +886,9 @@ async function decide(l, decision, reason) {
                 <div class="brief-actions">
                   <button v-tip="ui('La proposition revient dans votre revue, et le classement automatique s’arrête pour cette catégorie.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce classement") }}</button>
                 </div>
-                <SecondStep v-if="armed === 'undo:' + r.id" :busy="busy" :label="ui('Défaire ce classement')" :note="ui('La proposition revient dans votre revue, et le classement automatique s’arrête pour cette catégorie.')" @confirm="undo(r)" @cancel="armed = ''" />
+                <SecondStep v-if="armed === 'undo:' + r.id" :busy="busy" :label="ui('Défaire ce classement')" :note="ui('La proposition revient dans votre revue, et le classement automatique s’arrête pour cette catégorie.')" :blocked="owner.trim() ? '' : $t('companyScreen.approvalNameFirst')" @confirm="undo(r)" @cancel="armed = ''">
+                  <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </SecondStep>
               </div>
               <div v-else-if="r.type === 'repeat'" class="brief-action">
                 <ul class="brief-cited"><li v-for="o in r.orders" :key="o.id"><button class="brief-link" @click="emit('open-order', o.id)">{{ o.label }}</button></li></ul>

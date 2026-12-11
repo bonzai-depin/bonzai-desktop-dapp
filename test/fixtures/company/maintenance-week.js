@@ -76,9 +76,19 @@ assert.equal(line(brief(id, { now }), "week_accepted").count, 3);
 // ── Taking it back leaves alone what was changed since ───────────────────────
 db.prepare("UPDATE gmao_work_orders SET scheduled_at=? WHERE id=?").run(at(w.days[3], 14), noise.id);
 assert.throws(() => week.undo(id, { now }), /Confirmation/);
-assert.deepEqual(week.undo(id, { confirmed: true, now }), { undone: 2, kept: 1 });
-assert.deepEqual([row(leak).scheduled_at, row(visit).scheduled_at, row(noise).scheduled_at, row(fixed).scheduled_at], [null, null, at(w.days[3], 14), at(w.days[1], 10)]);
-assert.throws(() => week.undo(id, { confirmed: true, now }), /no accepted week/);
+// It is a person's act, like the take-back of one slot: with no name no slot is withdrawn and the week stays accepted.
+// (A week taken back by nobody left the log and the history of each visit that lost its slot unsigned.)
+const slots = () => [row(leak).scheduled_at, row(visit).scheduled_at, row(noise).scheduled_at, row(fixed).scheduled_at];
+const accepted = slots();
+for (const nobody of [undefined, "", "   "]) assert.throws(() => week.undo(id, { confirmed: true, decidedBy: nobody, now }), /Name who approves this/);
+assert.deepEqual([slots(), line(brief(id, { now }), "week_accepted").count], [accepted, 3]);
+assert.deepEqual(week.undo(id, { confirmed: true, decidedBy: "  C. Durand ", now }), { undone: 2, kept: 1 });
+assert.deepEqual(slots(), [null, null, at(w.days[3], 14), at(w.days[1], 10)]);
+// Whose act it was is in the log, and in the history of each of the two visits that lost its slot.
+assert.deepEqual(db.prepare("SELECT extra FROM audit_entries WHERE company_id=? AND action='gmao.weekUndone'").all(id).map((e) => [JSON.parse(e.extra).actor, JSON.parse(e.extra).records]), [["C. Durand", 2]]);
+const withdrawn = db.prepare("SELECT work_order_id, actor_name FROM gmao_work_order_events WHERE company_id=? AND note='Semaine acceptée, annulée'").all(id);
+assert.deepEqual([[...new Set(withdrawn.map((e) => e.work_order_id))].sort(), [...new Set(withdrawn.map((e) => e.actor_name))]], [[leak.id, visit.id].sort(), ["C. Durand"]]);
+assert.throws(() => week.undo(id, { confirmed: true, decidedBy: "C. Durand", now }), /no accepted week/);
 
 // ── Declined: not proposed again, and nothing was planned ────────────────────
 p = week.propose(id, { now });

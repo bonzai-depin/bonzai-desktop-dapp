@@ -2,6 +2,8 @@
 import { ref, reactive, computed, watch, onMounted } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
+import "./company-brief.css";
+import SecondStep from "./SecondStep.vue";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence } from "../../services/company/maintenanceCopy.js";
 import { POLICY_RULES, readInstruction } from "../../shared/maintenancePolicies.js";
@@ -22,6 +24,11 @@ const intake = () => window.electronAPI.db.companyIntake;
 const autonomy = ref([]), policies = ref([]), routes = ref([]), layouts = ref([]), actionAutonomy = ref([]);
 const digest = ref(null);
 const loading = ref(true), busy = ref(false), error = ref(""), notice = ref(""), owner = ref(""), pending = ref("");
+// Taking something back (a filing, a permission) is a second step under the owner's name, as in the brief: one is
+// open at a time, and it carries nothing out until the name is written.
+const armed = ref("");
+const arm = (key) => { armed.value = armed.value === key ? "" : key; };
+const nameFirst = computed(() => (owner.value.trim() ? "" : i18n.t("companyScreen.approvalNameFirst")));
 
 async function load() {
   try {
@@ -53,6 +60,7 @@ async function run(fn, done) {
     await fn();
     notice.value = done;
     pending.value = "";
+    armed.value = "";
     emit("changed");
   } catch (e) {
     error.value = operationError(e, i18n.state.locale);
@@ -67,8 +75,8 @@ const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "n
 const kindLabel = (kind) => ({ client: ui("Clients"), site: ui("Sites"), equipment: ui("Équipements"), work_order: ui("Demandes d’intervention reçues par une règle de tri du courrier") })[kind] || kind;
 const allow = ref("");
 const enable = (k) => run(() => intake().setAutonomy(props.companyId, { kind: k.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Classement automatique activé. Chaque classement reste annulable depuis le point du jour."));
-const disable = (k) => run(() => intake().setAutonomy(props.companyId, { kind: k.kind, enabled: false }), ui("Classement automatique désactivé. Les propositions attendent de nouveau votre revue."));
-const undo = (f) => run(() => intake().undoAction(props.companyId, { actionId: f.actionId, confirmed: true }), ui("Classement annulé. La proposition attend de nouveau votre revue, et le classement automatique est désactivé pour cette catégorie."));
+const disable = (k) => run(() => intake().setAutonomy(props.companyId, { kind: k.kind, enabled: false, approvedBy: owner.value }), ui("Classement automatique désactivé. Les propositions attendent de nouveau votre revue."));
+const undo = (f) => run(() => intake().undoAction(props.companyId, { actionId: f.actionId, confirmed: true, decidedBy: owner.value }), ui("Classement annulé. La proposition attend de nouveau votre revue, et le classement automatique est désactivé pour cette catégorie."));
 
 // ── Standing policies ────────────────────────────────────────────────────────
 const sentence = ref(""), unread = ref(false);
@@ -112,7 +120,7 @@ const enableStanding = () =>
     await gmao.actions(props.companyId, "setAutonomy", { kind: standing.kind, clientId: standing.clientId || null, enabled: true, confirmed: standing.confirmed, approvedBy: owner.value });
     standing.confirmed = false;
   }, ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
-const stopStanding = (k, s) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: k.kind, clientId: s.clientId || null, enabled: false }), ui("Arrêté. Ce type d’action attend de nouveau votre accord."));
+const stopStanding = (k, s) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: k.kind, clientId: s.clientId || null, enabled: false, approvedBy: owner.value }), ui("Arrêté. Ce type d’action attend de nouveau votre accord."));
 const removePolicy = (p) => run(() => gmao.automation(props.companyId, "removePolicy", { id: p.id, confirmed: true }), ui("Consigne supprimée."));
 
 // ── Mail routes ──────────────────────────────────────────────────────────────
@@ -175,7 +183,10 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
               <small v-if="k.enabled">{{ ui("Activé le {date} par {name}", { date: day(k.enabledAt), name: k.enabledBy }) }}</small>
               <small v-else>{{ ui("{streak} confirmation(s) de suite sur {needed}", k) }}</small>
             </div>
-            <button v-if="k.enabled" class="bz-btn bz-btn--ghost" :disabled="busy" @click="disable(k)">{{ ui("Désactiver") }}</button>
+            <button v-if="k.enabled" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="armed === 'off:' + k.kind" @click="arm('off:' + k.kind)">{{ ui("Désactiver") }}</button>
+            <SecondStep v-if="k.enabled && armed === 'off:' + k.kind" class="auto-second" :busy="busy" :label="$t('companyScreen.takeBackFilingOff')" :note="$t('companyScreen.takeBackFilingOffNote')" :blocked="nameFirst" @confirm="disable(k)" @cancel="armed = ''">
+              <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+            </SecondStep>
             <template v-else-if="k.offered">
               <label class="auto-check"><input type="checkbox" :checked="allow === k.kind" @change="allow = $event.target.checked ? k.kind : ''" /><span>{{ ui("J’autorise le classement automatique de cette catégorie.") }}</span></label>
               <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || allow !== k.kind" @click="enable(k)">{{ ui("Activer") }}</button>
@@ -183,8 +194,10 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
             <ul v-if="k.filed.length" class="auto-filed">
               <li v-for="f in k.filed" :key="f.actionId">
                 <span>{{ f.title }} <small>· {{ day(f.decidedAt) }}</small></span>
-                <button v-if="pending !== f.actionId" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="pending = f.actionId">{{ ui("Annuler ce classement") }}</button>
-                <button v-else class="bz-btn bz-btn--destructive bz-btn--sm" :disabled="busy" @click="undo(f)">{{ ui("Confirmer l’annulation") }}</button>
+                <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + f.actionId" @click="arm('undo:' + f.actionId)">{{ ui("Annuler ce classement") }}</button>
+                <SecondStep v-if="armed === 'undo:' + f.actionId" class="auto-second" :busy="busy" :label="$t('companyScreen.takeBackFiling')" :note="$t('companyScreen.takeBackFilingNote')" :blocked="nameFirst" @confirm="undo(f)" @cancel="armed = ''">
+                  <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </SecondStep>
               </li>
             </ul>
           </li>
@@ -240,7 +253,10 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
             <ul v-if="k.scopes.length" class="auto-filed">
               <li v-for="s in k.scopes" :key="s.clientId || 'all'">
                 <span>{{ s.clientId ? ui("Pour {client}", { client: s.clientName || clientName(s.clientId) }) : ui("Pour tous les clients") }} <small>· {{ ui("Activé le {date} par {name}", { date: day(s.enabledAt), name: s.enabledBy }) }}</small></span>
-                <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="stopStanding(k, s)">{{ ui("Arrêter") }}</button>
+                <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'stop:' + k.kind + ':' + (s.clientId || 'all')" @click="arm('stop:' + k.kind + ':' + (s.clientId || 'all'))">{{ ui("Arrêter") }}</button>
+                <SecondStep v-if="armed === 'stop:' + k.kind + ':' + (s.clientId || 'all')" class="auto-second" :busy="busy" :label="$t('companyScreen.takeBackStandingOff')" :note="$t('companyScreen.takeBackStandingOffNote')" :blocked="nameFirst" @confirm="stopStanding(k, s)" @cancel="armed = ''">
+                  <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </SecondStep>
               </li>
             </ul>
           </li>
@@ -308,6 +324,9 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
 .auto-row .bz-btn, .auto-form .bz-btn, .auto-inline .bz-btn { width: auto; flex: none; }
 .auto-filed { flex: 1 1 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 240px; overflow: auto; }
 .auto-filed li { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
+/* A take-back's second step opens under its row, across it; its name field keeps a field's width. */
+.auto-second { flex: 1 1 100%; }
+.auto-second .brief-field { max-width: 360px; }
 .auto-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; align-items: end; padding-top: 16px; border-top: 1px solid var(--bz-border); }
 .auto-form > .bz-btn { justify-self: start; }
 .auto-field { display: grid; gap: 4px; font-size: 13px; color: var(--bz-fg-mid); min-width: 0; }

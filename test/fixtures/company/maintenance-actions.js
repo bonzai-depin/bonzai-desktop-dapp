@@ -329,4 +329,17 @@ assert.deepEqual([tally.slot.unchanged >= 10, tally.slot.corrected, tally.slot.r
     assert.ok(again && dayOf(again.scheduledAt) !== dayOf(target.scheduledAt), "the slot moved off the day of absence");
   }
 }
+// ── A permission switched off in the settings ────────────────────────────────
+// Ending a permission is a person's act like granting it (review 64): with no name it stands, and named, the log
+// says who ended it. (Switched off by nobody, the log held an end of permission nobody had decided.)
+db.prepare("INSERT INTO gmao_action_autonomy(company_id,kind,client_id,enabled_at,enabled_by) VALUES(?,?,?,?,?) ON CONFLICT(company_id,kind,client_id) DO UPDATE SET enabled_by=excluded.enabled_by").run(id, "slot", "", Date.now(), "R. Martin");
+const standing = () => actions.autonomy(id).find((k) => k.kind === "slot").scopes.filter((s) => !s.clientId).map((s) => s.enabledBy);
+const ended = () => db.prepare("SELECT extra FROM audit_entries WHERE company_id=? AND action='gmao.actionAutonomy' AND status='disabled'").all(id).map((e) => JSON.parse(e.extra)).filter((e) => e.reason !== "undo");
+const endedBefore = ended().length;
+assert.deepEqual(standing(), ["R. Martin"]);
+for (const nobody of [undefined, "", "   "]) assert.throws(() => actions.setAutonomy(id, { kind: "slot", enabled: false, approvedBy: nobody }), /Name who approves this/);
+assert.deepEqual([standing(), ended().length], [["R. Martin"], endedBefore]);
+actions.setAutonomy(id, { kind: "slot", enabled: false, approvedBy: "  C. Durand " });
+assert.deepEqual([standing(), ended().slice(endedBefore).map((e) => e.approvedBy)], [[], ["C. Durand"]]);
+
 console.log("Maintenance actions passed");

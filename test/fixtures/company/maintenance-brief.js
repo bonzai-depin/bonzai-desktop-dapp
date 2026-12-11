@@ -133,18 +133,24 @@ assert.equal(brief(copy.id, { now: Date.now() }).sections.done.some((l) => l.cod
 const golfId = golf.actions[0].result[0].id;
 // Once the record is in use, it is corrected where it lives, not undone.
 const used = gmao.saveSite(id, { name: "SITE GOLF", trigram: "GLF", clientId: golfId });
-assert.throws(() => intake.undoAction(id, { actionId: golf.actions[0].id, confirmed: true }), /already in use/);
+assert.throws(() => intake.undoAction(id, { actionId: golf.actions[0].id, confirmed: true, decidedBy: "Camille Durand" }), /already in use/);
 assert.ok(db.prepare("SELECT 1 FROM gmao_clients WHERE id=?").get(golfId));
 db.prepare("DELETE FROM gmao_sites WHERE id=?").run(used.id);
 assert.throws(() => intake.undoAction(id, { actionId: golf.actions[0].id }), /Confirm/);
-const undone = intake.undoAction(id, { actionId: golf.actions[0].id, confirmed: true });
+// It removes a record and ends a permission: a person's act. With no name the record stays, filed, and the
+// permission stands. (An undo by nobody left the log saying nobody removed the client and nobody ended the filing.)
+for (const nobody of [undefined, "", "   "]) assert.throws(() => intake.undoAction(id, { actionId: golf.actions[0].id, confirmed: true, decidedBy: nobody }), /Name who approves this/);
+assert.ok(db.prepare("SELECT 1 FROM gmao_clients WHERE id=?").get(golfId));
+assert.deepEqual([intake.readSource(id, { id: golf.id }).actions[0].status, kindOf("client").enabled], ["applied", true]);
+const undone = intake.undoAction(id, { actionId: golf.actions[0].id, confirmed: true, decidedBy: "  Camille Durand " });
 assert.equal(db.prepare("SELECT 1 FROM gmao_clients WHERE id=?").get(golfId), undefined);
+assert.deepEqual(db.prepare("SELECT extra FROM audit_entries WHERE company_id=? AND action='intake.undo'").all(id).map((e) => JSON.parse(e.extra).approvedBy), ["Camille Durand"]);
 // The proposal is back with the owner, and automatic filing is off for that kind until earned again.
 assert.equal(intake.readSource(id, { id: golf.id }).actions[0].status, "review");
 assert.deepEqual([undone.autonomy.find((k) => k.kind === "client").enabled, kindOf("client").streak], [false, 0]);
 assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action IN ('intake.autonomy','intake.undo')").get(id).n, 2);
 // A confirmed record is not an automatic filing: it cannot be undone from here.
-assert.throws(() => intake.undoAction(id, { actionId: waiting.actions[0].id, confirmed: true }), /Only an automatic filing/);
+assert.throws(() => intake.undoAction(id, { actionId: waiting.actions[0].id, confirmed: true, decidedBy: "Camille Durand" }), /Only an automatic filing/);
 // Review 32, item 10: the undone proposal set aside, then brought back, is back as it stood: undone. The owner's undo
 // still breaks the streak, so filing that kind without asking is not offered again on the strength of older decisions.
 {
@@ -190,7 +196,12 @@ const baseOrders = ordersNow();
 for (const [title, options] of [["Demande hors règle de tri", { routed: false }], ["Demande lue avec peu d’assurance", { confidence: 0.6 }], ["Demande déjà qualifiée", { status: "triaged" }]])
   assert.equal(request(title, options).actions[0].status, "review", title);
 assert.equal(ordersNow(), baseOrders);
-intake.setAutonomy(id, { kind: "work_order", enabled: false });
+// Switching the permission off is a person's act like granting it: no name, and it stands; named, the log says who.
+for (const nobody of [undefined, "", "   "]) assert.throws(() => intake.setAutonomy(id, { kind: "work_order", enabled: false, approvedBy: nobody }), /Name who approves this/);
+assert.equal(kindOf("work_order").enabled, true);
+intake.setAutonomy(id, { kind: "work_order", enabled: false, approvedBy: "  Camille Durand " });
+assert.equal(kindOf("work_order").enabled, false);
+assert.deepEqual(db.prepare("SELECT status, extra FROM audit_entries WHERE company_id=? AND action='intake.autonomy' AND note='work_order' ORDER BY seq").all(id).map((e) => [e.status, JSON.parse(e.extra).approvedBy]).at(-1), ["disabled", "Camille Durand"]);
 dismissWaiting();
 db.prepare("INSERT INTO gmao_autonomy(company_id,kind,enabled_at,enabled_by) VALUES(?,?,?,?)").run(id, "work_order", Date.now(), "Owner");
 // A route the owner removed or disabled no longer vouches for a message.
@@ -210,10 +221,10 @@ const filedOrder = filed.actions[0].result.find((r) => r.type === "work_order").
 const second = request("Fuite sur réseau eau glacée");
 const secondOrder = second.actions[0].result.find((r) => r.type === "work_order").id;
 gmao.transitionWorkOrder(id, secondOrder, "triaged", { notifyCustomer: false });
-assert.throws(() => intake.undoAction(id, { actionId: second.actions[0].id, confirmed: true }), /already in use/);
+assert.throws(() => intake.undoAction(id, { actionId: second.actions[0].id, confirmed: true, decidedBy: "Camille Durand" }), /already in use/);
 assert.ok(db.prepare("SELECT 1 FROM gmao_work_orders WHERE id=?").get(secondOrder));
 // Untouched, it is taken back whole: no order, no planner task, no deadline exception, no notice.
-intake.undoAction(id, { actionId: filed.actions[0].id, confirmed: true });
+intake.undoAction(id, { actionId: filed.actions[0].id, confirmed: true, decidedBy: "Camille Durand" });
 assert.equal(db.prepare("SELECT 1 FROM gmao_work_orders WHERE id=?").get(filedOrder), undefined);
 assert.deepEqual([ordersNow(), count("gmao_outbox"), count("gmao_customer_notifications")], [beforeOrders + 1, beforeOutbox, beforeNotices]);
 assert.equal(db.prepare("SELECT count(*) n FROM issues WHERE company_id=? AND EXISTS (SELECT 1 FROM json_each(issues.labels) WHERE value=?)").get(id, `intake-followup:work_order:${filedOrder}`).n, 0);

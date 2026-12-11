@@ -398,9 +398,11 @@ export function setAutonomy(companyId, input = {}) {
   team(companyId);
   if (!ACTION_KINDS.includes(input.kind)) throw new Error("This kind of action always waits for your decision.");
   const clientId = input.clientId ? owned("gmao_clients", companyId, input.clientId).id : "";
+  // Ending a permission is a person's act like granting it: the log names who ended it.
   if (!input.enabled) {
+    const by = who(input.approvedBy);
     db().prepare("DELETE FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id=?").run(companyId, input.kind, clientId);
-    audit.append(companyId, { kind: "gmao", action: "gmao.actionAutonomy", status: "disabled", note: input.kind, clientId: clientId || null });
+    audit.append(companyId, { kind: "gmao", action: "gmao.actionAutonomy", status: "disabled", note: input.kind, clientId: clientId || null, approvedBy: by });
     return autonomy(companyId);
   }
   if (input.confirmed !== true) throw new Error("Name who lets this kind of action go without asking and confirm it.");

@@ -895,12 +895,15 @@ export function autonomy(id) {
     return { kind, enabled: !!row, enabledAt: row?.enabled_at || null, enabledBy: row?.enabled_by || null, streak, needed: AUTONOMY_STREAK, offered: !row && streak >= AUTONOMY_STREAK, filed };
   });
 }
+const named = (value) => { const name = String(value || "").trim().slice(0, 120); if (!name) throw new Error("Name who approves this."); return name; };
 export const setAutonomy = transaction((id, input = {}) => {
   company(id);
   if (!AUTONOMY_KINDS.includes(input.kind)) throw new Error("This kind of record always waits for your review.");
+  // Switching a permission off is a person's act like granting it: the log names who ended it.
   if (!input.enabled) {
+    const by = named(input.approvedBy);
     db().prepare("DELETE FROM gmao_autonomy WHERE company_id=? AND kind=?").run(id, input.kind);
-    audit.append(id, { kind: "intake", action: "intake.autonomy", status: "disabled", note: input.kind });
+    audit.append(id, { kind: "intake", action: "intake.autonomy", status: "disabled", note: input.kind, approvedBy: by });
     return autonomy(id);
   }
   const who = String(input.approvedBy || "").trim().slice(0, 120);
@@ -915,10 +918,13 @@ export const setAutonomy = transaction((id, input = {}) => {
  * Undoes one automatic filing: the records it created are removed and the proposal returns to the
  * owner's review. It is all or nothing — once such a record is in use, it is corrected where it
  * lives. Undoing also turns automatic filing off for that kind: the trust it rested on was wrong.
+ *
+ * It removes records and ends a permission, so it is taken under a name: with none, the log said nobody did either.
  */
 export const undoAction = transaction((id, input = {}) => {
   company(id);
   if (input.confirmed !== true) throw new Error("Confirm the undo.");
+  const by = named(input.decidedBy);
   const row = db().prepare("SELECT * FROM company_intake_actions WHERE company_id=? AND id=?").get(id, input.actionId);
   if (!row) throw new Error("Intake action not found.");
   const a = actionRow(row);
@@ -956,7 +962,7 @@ export const undoAction = transaction((id, input = {}) => {
   db().prepare("DELETE FROM gmao_autonomy WHERE company_id=? AND kind=?").run(id, a.data.type);
   const s = read(id, a.source_id);
   db().prepare("UPDATE company_intake_sources SET status='review',updated_at=? WHERE id=?").run(Date.now(), s.id);
-  audit.append(id, { kind: "intake", action: "intake.undo", status: "undone", note: a.data.type, intakeActionId: a.id, sourceId: s.id, removed: created });
+  audit.append(id, { kind: "intake", action: "intake.undo", status: "undone", note: a.data.type, intakeActionId: a.id, sourceId: s.id, removed: created, approvedBy: by });
   return { ok: true, autonomy: autonomy(id) };
 });
 /** Try again the rows that were certain but could not be written (site or client added since). */

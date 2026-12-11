@@ -15,6 +15,7 @@ import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js"
  */
 const db = () => get().db;
 const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
+const who = (value) => { const name = String(value || "").trim().slice(0, 120); if (!name) throw new Error("Name who approves this."); return name; };
 const label = (o) => `${o.client_oi_number || o.work_order_number} · ${o.title}`.slice(0, 160);
 
 function context(companyId, now) {
@@ -94,10 +95,15 @@ export function decline(companyId, { decidedBy, reason: said, now = Date.now() }
   return { declined: true };
 }
 
-/** Takes an accepted week back: each visit still where the week put it loses its slot again; the others are left alone and counted. */
+/**
+ * Takes an accepted week back: each visit still where the week put it loses its slot again; the others are left alone and counted.
+ *
+ * It is a person's act, under their name like the take-back of a single slot (gmaoActions.undo): with none, the log
+ * and the history of every visit that lost its slot said nobody withdrew them.
+ */
 export function undo(companyId, { confirmed, decidedBy, now = Date.now() } = {}) {
   if (!confirmed) throw new Error("Confirmation is required.");
-  const c = context(companyId, now), old = decisionOf(companyId, c.week), actor = String(decidedBy || "").trim().slice(0, 120) || null;
+  const actor = who(decidedBy), c = context(companyId, now), old = decisionOf(companyId, c.week);
   if (old?.status !== "done") throw new Error("There is no accepted week to take back.");
   return db().transaction(() => {
     let undone = 0, kept = 0;
