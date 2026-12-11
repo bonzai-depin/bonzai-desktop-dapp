@@ -4,6 +4,7 @@ import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { widening } from './helpers/page-fits.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "maintenance cockpit, client scope, planning, dossier and approval forms work across themes and widths",
@@ -252,12 +253,9 @@ test(
         );
         for (const width of [1440, 700, 390]) {
           await page.setViewportSize({ width, height: 1000 });
-          assert.equal(
-            await page.evaluate(
-              () =>
-                document.documentElement.scrollWidth <= window.innerWidth + 1,
-            ),
-            true,
+          assert.deepEqual(
+            await widening(page, { slack: 1 }),
+            [],
             `${theme}/${width} overflow`,
           );
           if (
@@ -295,12 +293,7 @@ test(
       await page.setViewportSize({ width: 390, height: 900 });
       assert.equal(await page.getByRole("grid").isVisible(), false);
       assert.equal(await page.locator(".ops-calendar-list").isVisible(), true);
-      assert.equal(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth + 1,
-        ),
-        true,
-      );
+      assert.deepEqual(await widening(page, { slack: 1 }), []);
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page
         .getByRole("navigation")
@@ -385,11 +378,9 @@ test(
             theme,
           );
           await page.setViewportSize({ width, height: 1000 });
-          assert.equal(
-            await page.evaluate(
-              () => document.documentElement.scrollWidth <= innerWidth + 1,
-            ),
-            true,
+          assert.deepEqual(
+            await widening(page, { slack: 1 }),
+            [],
             `settings ${theme}/${width}`,
           );
           await page.screenshot({
@@ -415,11 +406,9 @@ test(
           .inputValue(),
         "6",
       );
-      assert.equal(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth + 1,
-        ),
-        true,
+      assert.deepEqual(
+        await widening(page, { slack: 1 }),
+        [],
         "settings form mobile",
       );
       await page.keyboard.press("Escape");

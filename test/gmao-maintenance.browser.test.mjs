@@ -2,6 +2,7 @@ import "./helpers/local-host.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { widening } from "./helpers/page-fits.mjs";
 const url = process.env.BONZAI_UI_URL;
 test(
   "maintenance evidence stays compact and operable across themes, languages and constrained widths",
@@ -215,10 +216,9 @@ test(
                     }),
                 );
               });
-            assert.ok(
-              await page.evaluate(
-                () => document.documentElement.scrollWidth <= innerWidth,
-              ),
+            assert.deepEqual(
+              await widening(page),
+              [],
               locale + "/" + theme + "/" + width + " overflow",
             );
             await page.evaluate(() => scrollTo(0, 0));

@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { widening } from './helpers/page-fits.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("a finding is proposed to the sales team by name, on one click, from the maintenance brief", { skip: !url, timeout: 90000 }, async () => {
@@ -174,7 +175,7 @@ test("a finding filed after the sold work came back is priced apart, here or in 
         await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
         await page.setViewportSize({ width, height: 900 });
         await page.waitForTimeout(400);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${theme} ${width}: no sideways scroll`);
+        assert.deepEqual(await widening(page), [], `${theme} ${width}: no sideways scroll`);
         await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/finding-after-sale-${theme}-${width}.png`, fullPage: true });
       }
     await item.getByRole("button", { name: "Proposer à Ventes Froid" }).click();

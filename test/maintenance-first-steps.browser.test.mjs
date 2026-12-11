@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
+import { widening } from './helpers/page-fits.mjs';
 const url = process.env.BONZAI_UI_URL;
 const shots = process.env.BONZAI_SHOTS_DIR;
 
@@ -51,7 +52,7 @@ test("a new maintenance team's first steps carry the one filled button, and a ne
         await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
         await page.setViewportSize({ width, height: 1000 });
         await page.waitForTimeout(300);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${theme} ${width}: no sideways scroll`);
+        assert.deepEqual(await widening(page), [], `${theme} ${width}: no sideways scroll`);
         await page.screenshot({ path: `${shots}/first-steps-${theme}-${width}.png` });
       }
     }

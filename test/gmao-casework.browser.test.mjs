@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
+import { widening } from "./helpers/page-fits.mjs";
 
 test(
   "CMMS scan review, evidence, pricing and aliases remain usable at desktop and narrow widths",
@@ -294,10 +295,9 @@ test(
               theme
             );
             await page.setViewportSize({ width, height: 1000 });
-            assert.ok(
-              await page.evaluate(
-                () => document.documentElement.scrollWidth <= innerWidth
-              ),
+            assert.deepEqual(
+              await widening(page),
+              [],
               `${mode}/${theme}/${width} horizontal overflow`
             );
             const invisible = await page

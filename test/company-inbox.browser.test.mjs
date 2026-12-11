@@ -3,6 +3,8 @@ import { guardLocalServers } from './helpers/local-servers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { widening } from './helpers/page-fits.mjs';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 const url=process.env.BONZAI_UI_URL;
 
 // A tab the row has no room for is in its "More" menu: one click further, never out of reach.
@@ -77,6 +79,9 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
     assert.equal(await button.getAttribute('aria-label'), label);
     assert.equal((await button.locator('.company-view-nav__label').textContent()).trim(), label, 'every dock tab carries its name');
   }
+  // The rows are measured with their fonts in: an icon whose font is still on the way is its word, and spills out of
+  // its tab (helpers/page-fits.mjs).
+  await waitForFonts(page);
   for (const locale of ['en','fr']) for (const width of [1793,1280,800,390]) {
     await page.evaluate(locale => window.fixture.i18n.setLocale(locale), locale);
     await page.setViewportSize({ width, height: 1000 });
@@ -112,7 +117,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
     assert.ok(metrics.every(metric => !metric.frame && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(metric.fill)), `${locale}/${width}: no figure is drawn as a box`);
     assert.ok(metrics.length && metrics.every(metric => metric.height >= 44), `${locale}/${width}: every metric is a comfortable click target`);
     assert.ok(metrics.every(metric => !metric.rule || metric.inset >= 12), `${locale}/${width}: no figure touches the hairline before it`);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'translations never widen the page');
+    assert.deepEqual(await widening(page), [], `${locale}/${width}: translations never widen the page`);
   }
   await page.evaluate(() => window.fixture.i18n.setLocale('en'));
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -186,7 +191,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
   await page.locator('.inbox-item').filter({hasText:'Review this message'}).click();
   for(const theme of ['default','light'])for(const width of [1440,800,390]) {
    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:1000});
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${theme}/${width}: no horizontal overflow`);
+   assert.deepEqual(await widening(page),[],`${theme}/${width}: no horizontal overflow`);
    await page.locator('.inbox-item').filter({hasText:'Customer quote.pdf'}).scrollIntoViewIfNeeded();
    assert.ok(await page.locator('.inbox-item').getByText('Customer quote.pdf',{exact:true}).isVisible());
    await page.evaluate(()=>{for(const node of document.querySelectorAll('*'))if(node.scrollTop)node.scrollTop=0;window.scrollTo(0,0);});
@@ -205,7 +210,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
      });
      assert.ok(contrast>=4.5,`Calendar event text ${theme}: contrast ${contrast}`);
     }
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${destination}/${theme}/${width}: no horizontal overflow`);
+    assert.deepEqual(await widening(page),[],`${destination}/${theme}/${width}: no horizontal overflow`);
     await page.screenshot({path:`/tmp/bonzai-daily-${destination.replaceAll(' ','-')}-${theme}-${width}.png`,fullPage:false,animations:'disabled'});
    }
    await nav.getByRole('button',{name:/Inbox/}).click();
@@ -267,7 +272,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
   assert.equal((await page.evaluate(()=>window.feed.replies)).length,1);
   for(const theme of ['default','light'])for(const width of [1440,800,390]){
    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:1000});
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Requests ${theme}/${width}`);
+   assert.deepEqual(await widening(page),[],`Requests ${theme}/${width}`);
    await page.screenshot({path:`/tmp/bonzai-requests-${theme}-${width}.png`,fullPage:false,animations:'disabled'});
   }
   await page.setViewportSize({width:1440,height:1000});
@@ -281,7 +286,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:1000});
    await settingsNav.getByRole('button',{name:/Equipment/}).click();
    assert.equal(await page.locator('.settings-row').count(),2);
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Operations settings ${theme}/${width}`);
+   assert.deepEqual(await widening(page),[],`Operations settings ${theme}/${width}`);
    await page.screenshot({path:`/tmp/bonzai-operations-settings-${theme}-${width}.png`,fullPage:false,animations:'disabled'});
   }
   await page.setViewportSize({width:1440,height:1000});
