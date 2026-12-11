@@ -47,3 +47,23 @@ export function registerWords(t, locale = "en") {
     source: (s) => [s.team || t(key("sourceTeam")), SOURCE_KEYS[s.kind] ? t(SOURCE_KEYS[s.kind]) : s.kind, date(s.at)].filter(Boolean).join(" · "),
   };
 }
+
+/**
+ * What a contract profile's new issuer SIREN does to the register (companyRegister.js registrationChange), as the
+ * sentences the owner reads: the teams it joins, the questions it closes, the register it leaves, or the change of
+ * SIREN alone. One wording for an agent's save on its approval card and for the owner's own save in the billing form
+ * (review 37). `t` and `tc` are the app's translate and plural functions.
+ */
+export function registerChangeLines(change, { t, tc, locale }) {
+  if (!change) return [];
+  const listed = (values) => new Intl.ListFormat(locale, { type: "conjunction" }).format(values);
+  const out = [];
+  if (change.joins?.length) out.push(t(key("approvalRegisterJoins"), { teams: listed(change.joins) }));
+  if (change.closes > 0) out.push(tc(key("approvalRegisterCloses"), change.closes, { count: new Intl.NumberFormat(locale).format(change.closes), teams: listed(change.leaves || []) }));
+  else if (change.leaves?.length) out.push(t(key("approvalRegisterLeaves"), { teams: listed(change.leaves) }));
+  if (!out.length) out.push(t(key("approvalRegisterSiren"), { from: change.from || t(key("approvalRegisterNone")), to: change.to || t(key("approvalRegisterNone")) }));
+  return out;
+}
+/** Whether a change reaches another team or an open question: what the owner confirms before their own save. */
+export const registerChangeAsks = (change) => Boolean(change && (change.joins?.length || change.leaves?.length || change.closes > 0));
+

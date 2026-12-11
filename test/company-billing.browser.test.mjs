@@ -311,3 +311,173 @@ test(
     }
   },
 );
+
+// Review 37, item 7. A contract profile's issuer SIREN decides which company register a team reads. The owner's own
+// change of that number closed the questions asked across the register without a word. The form now says what the
+// save does to the register before it is carried out, in the sentences an agent's approval card uses, and the owner
+// carries it out in a second step; a change that reaches no other team is saved at once, as before.
+test(
+  "the owner reads what a new SIREN does to the company register before their own save is carried out",
+  { skip: !url, timeout: 90000 },
+  async () => {
+    const { servedDepsVersion } = await import("./helpers/served-deps.mjs");
+    const { keepLocal } = await import("./helpers/local-host.mjs");
+    const shots = process.env.BONZAI_SHOTS_DIR;
+    const browser = await chromium.launch({ channel: "chrome", headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }),
+        errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.setDefaultTimeout(10000);
+      await keepLocal(page);
+      await page.goto(url + "/src/assets/tokens.css");
+      await page.setContent(
+        '<html><head><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/components/company/company-workspace.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>',
+      );
+      await page.evaluate(async (deps) => {
+        const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${deps}`);
+        const { default: View } = await import("/src/components/company/CompanyBilling.vue");
+        const { createI18nPlugin, i18n } = await import("/src/i18n/index.js");
+        i18n.setLocale("fr");
+        const SUD = "552100554", NORD = "732829320";
+        const profile = { id: "p1", name: "Conditions", cadence: "monthly", channel: "email", issuer: { name: "Sud Services SAS", registration: SUD }, recipient: { name: "Mairie du Lamentin" } };
+        window.__saved = [];
+        window.__asked = [];
+        // What the main process reads for each number: another business's SIREN, one nobody else bills as, the same business.
+        const CHANGES = {
+          [NORD]: { from: SUD, to: NORD, joins: ["Atelier Nord"], leaves: ["Maintenance Sud"], closes: 1 },
+          "404833048": { from: SUD, to: "404833048", joins: [], leaves: [], closes: 0 },
+          "": { from: SUD, to: null, joins: [], leaves: ["Maintenance Sud"], closes: 0 },
+        };
+        window.electronAPI = {
+          db: {
+            companyBilling: {
+              snapshot: async () => structuredClone({ profiles: [profile], dossiers: [], legacy: [], workOrders: [], contracts: [], subcontractors: [], events: [], invoices: [], clients: [] }),
+              saveContractProfile: async (companyId, input) => { window.__saved.push(structuredClone(input)); Object.assign(profile, structuredClone(input)); return structuredClone(profile); },
+              onChanged: () => () => {},
+            },
+            team: {
+              brief: async (companyId, method, input) => {
+                if (method !== "registerChange") return {};
+                window.__asked.push(structuredClone(input));
+                // A main process that started before this reading existed, as Electron reports its refusal.
+                if (input.input.issuer?.registration === "999999999") throw new Error("Error invoking remote method 'db:team:brief': Error: Unknown team action.");
+                return structuredClone(CHANGES[input.input.issuer?.registration ?? ""] ?? null);
+              },
+            },
+          },
+        };
+        window.__app = createApp({ render: () => h(View, { companyId: "buy" }) });
+        window.__app.use(createI18nPlugin());
+        window.__app.mount("#app");
+      }, await servedDepsVersion(url));
+      const saved = () => page.evaluate(() => window.__saved.map((p) => p.issuer.registration)),
+        asked = () => page.evaluate(() => window.__asked.length);
+      // A save has been carried out when the main process holds it and the form has closed.
+      const carriedOut = async (numbers) => {
+        await page.waitForFunction((n) => window.__saved.length >= n, numbers.length);
+        await siren.waitFor({ state: "detached" });
+        assert.deepEqual(await saved(), numbers);
+      };
+      const siren = page.locator(".billing-form fieldset").first().locator("input").nth(1),
+        ask = page.locator(".billing-register-ask"),
+        saveButton = page.getByRole("button", { name: "Enregistrer", exact: true }),
+        confirm = ask.getByRole("button", { name: "Enregistrer et modifier le registre", exact: true });
+      // The state as the owner sees it: dark and light, wide and narrow.
+      const pictures = async (name, shown) => {
+        if (!shots) return;
+        const { mkdirSync } = await import("node:fs");
+        mkdirSync(shots, { recursive: true });
+        for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {
+          await page.setViewportSize({ width, height: 1000 });
+          await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+          // An animation a new theme or width cancels rejects its promise: it has ended all the same.
+          await page.evaluate(() => Promise.all([document.fonts.ready, ...document.getAnimations().map((a) => a.finished.catch(() => {}))]));
+          await shown.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(450);
+          await page.screenshot({ path: `${shots}/${name}-${theme}-${width}.png` });
+        }
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+      };
+      const edit = async () => {
+        await page.getByRole("button", { name: "Modifier le profil", exact: true }).click();
+        await siren.waitFor();
+      };
+      await page.locator('[data-tour="billing-tab-profiles"]').click();
+      await page.locator(".billing-list").getByText("Conditions").first().click();
+      await edit();
+      assert.equal(await siren.inputValue(), "552100554");
+
+      // Another business's SIREN: the form says what the save does, and nothing is saved.
+      await siren.fill("732829320");
+      await saveButton.click();
+      await ask.waitFor();
+      assert.deepEqual(await saved(), [], "nothing is saved before the owner has read it");
+      assert.deepEqual(await page.evaluate(() => [window.__asked[0].input.id, window.__asked[0].input.issuer.registration]), ["p1", "732829320"], "the main process reads the form as it will be saved");
+      const text = (await ask.innerText()).replace(/\s+/g, " ");
+      for (const said of [
+        "Enregistrer ces conditions de facturation modifie le registre d’entreprise que lit cette équipe :",
+        "Réunit le registre d’entreprise de cette équipe avec Atelier Nord",
+        "Ferme 1 question ouverte du registre sans votre réponse",
+        "Maintenance Sud",
+      ]) assert.ok(text.includes(said), `"${said}" in "${text}"`);
+      assert.equal(await saveButton.count(), 0, "one way forward while it is asked: the second step");
+      await pictures("billing-register-ask", ask);
+      // Kept as it is: the question closes, the form stays with what the owner typed, nothing is saved.
+      await ask.getByRole("button", { name: "Garder", exact: true }).click();
+      await ask.waitFor({ state: "detached" });
+      assert.deepEqual(await saved(), []);
+      assert.equal(await siren.inputValue(), "732829320", "what the owner typed is kept");
+
+      // Asked again, and carried out in the second step: saved once, with the number typed.
+      await saveButton.click();
+      await ask.waitFor();
+      await page.waitForTimeout(500);
+      await confirm.click();
+      await carriedOut(["732829320"]);
+
+      // Back to the business it was: the main process reads no change, and it is saved at once.
+      await edit();
+      await siren.fill("552100554");
+      await saveButton.click();
+      await carriedOut(["732829320", "552100554"]);
+      // The same number a second time is a new change: what the owner agreed to before is spent.
+      await edit();
+      await siren.fill("732829320");
+      await saveButton.click();
+      await ask.waitFor();
+      assert.deepEqual(await saved(), ["732829320", "552100554"], "an earlier yes does not carry a later save");
+      // The number changes while the question is shown: what was asked no longer stands, and it is read again.
+      await siren.fill("");
+      await ask.waitFor({ state: "detached" });
+      await saveButton.click();
+      await ask.waitFor();
+      assert.ok((await ask.innerText()).includes("Sort cette équipe du registre d’entreprise qu’elle partage avec Maintenance Sud"));
+      await siren.fill("404833048");
+      await ask.waitFor({ state: "detached" });
+      // A SIREN no other team bills as reaches no other team and no question: saved at once, as before.
+      const before = await asked();
+      await saveButton.click();
+      await carriedOut(["732829320", "552100554", "404833048"]);
+      assert.equal(await asked(), before + 1, "every save of a profile is read first");
+      // A register that cannot be read cannot say a save is clear: nothing is saved, and the form says why in the owner's language.
+      await edit();
+      await siren.fill("999999999");
+      await saveButton.click();
+      const refused = page.locator(".billing-form .billing-error");
+      await refused.waitFor();
+      assert.equal((await refused.innerText()).trim(), "Le registre d’entreprise n’a pas pu être lu : rien n’a été enregistré. Redémarrez BonzAI, puis enregistrez à nouveau.");
+      assert.deepEqual(await saved(), ["732829320", "552100554", "404833048"]);
+      assert.equal(await siren.inputValue(), "999999999", "the form keeps what the owner typed");
+      // Said where the owner is looking: the form is long, and its Save button is at its foot.
+      assert.equal(await refused.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), true, "the refusal is in view");
+      await pictures("billing-register-unread", refused);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+

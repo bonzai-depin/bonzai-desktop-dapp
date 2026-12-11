@@ -694,7 +694,12 @@
       @close="editor = null"
     >
       <form class="billing-form" @submit.prevent="save">
-        <p v-if="formError" role="alert" class="billing-error">
+        <p
+          v-if="formError"
+          ref="formAlert"
+          role="alert"
+          class="billing-error"
+        >
           {{ ui(formError) }}
         </p>
         <template v-if="editor === 'customer'"
@@ -1406,6 +1411,28 @@
             }}</label
           ></template
         >
+        <!-- A profile that bills as another SIREN changes the register this team reads: the owner reads what their
+             own save does to it, and carries it out in a second step (review 37). -->
+        <div
+          v-if="editor === 'profile' && registerAsk"
+          class="billing-register-ask"
+          role="alert"
+        >
+          <p class="billing-register-ask__lead">
+            <span class="material-symbols-outlined" aria-hidden="true"
+              >account_tree</span
+            >{{ i18n.t("companyScreen.profileRegisterAsk") }}
+          </p>
+          <ul>
+            <li v-for="(line, i) in registerAskLines" :key="i">{{ line }}</li>
+          </ul>
+          <SecondStep
+            :busy="busy"
+            :label="i18n.t('companyScreen.profileRegisterConfirm')"
+            @confirm="confirmRegister"
+            @cancel="registerAsk = null"
+          />
+        </div>
         <footer class="billing-form__footer">
           <button
             type="button"
@@ -1414,7 +1441,11 @@
             @click="editor = null"
           >
             {{ ui("Annuler") }}</button
-          ><button class="bz-btn bz-btn--primary" :disabled="busy">
+          ><button
+            v-if="!(editor === 'profile' && registerAsk)"
+            class="bz-btn bz-btn--primary"
+            :disabled="busy"
+          >
             {{ ui(busy ? "Enregistrement…" : "Enregistrer") }}
           </button>
         </footer>
@@ -1430,7 +1461,14 @@ import { useCompanyDraft } from "../../services/company/viewDrafts.js";
 import CompanyRecordFlow from "./CompanyRecordFlow.vue";
 import { computed, ref, watch } from "vue";
 import GmaoDialog from "./GmaoDialog.vue";
+import SecondStep from "./SecondStep.vue";
+import "./company-brief.css";
 import * as api from "../../services/company/billing.js";
+import { registerChange } from "../../services/company/companyRegister.js";
+import {
+  registerChangeLines,
+  registerChangeAsks,
+} from "../../services/company/registerPresentation.js";
 import {
   calculateInvoice,
   INVOICE_STATES,
@@ -1474,6 +1512,44 @@ const data = ref(empty()),
   editor = ref(null),
   form = ref({}),
   formError = ref("");
+// A refusal is said where the owner is looking: a long form scrolls to it, from the buttons at its foot.
+const formAlert = ref(null);
+watch(
+  formError,
+  (said) => {
+    if (said) formAlert.value?.scrollIntoView({ block: "nearest" });
+  },
+  { flush: "post" },
+);
+// Review 37. A contract profile's issuer SIREN decides which company register this team reads. The owner's own save
+// closed the questions asked across a register without a word; it now says what it does to the register first, and
+// the owner carries it out in a second step. `registerAsk` is the change waiting for that step, for the profile and
+// the number it was read for; `registerAgreed` is the one the owner has just confirmed, spent when the form closes.
+const registerAsk = ref(null);
+let registerAgreed = "";
+const registerKey = () =>
+  `${props.companyId}|${form.value?.id || ""}|${form.value?.issuer?.registration ?? ""}`;
+const registerAskLines = computed(() =>
+  registerChangeLines(registerAsk.value?.change, {
+    t: (key, params) => i18n.t(key, params),
+    tc: (key, count, params) => i18n.tc(key, count, params),
+    locale: i18n.state.locale,
+  }),
+);
+// Another profile, another number or another form: what was asked no longer stands.
+watch(
+  () => [editor.value, registerKey()],
+  () => {
+    registerAsk.value = null;
+    registerAgreed = "";
+  },
+);
+function confirmRegister() {
+  if (!registerAsk.value) return;
+  registerAgreed = registerAsk.value.key;
+  registerAsk.value = null;
+  return save();
+}
 const modes = [
   ["invoices", "Factures clients", "receipt_long"],
   ["profiles", "Contrats de facturation", "description"],
@@ -1861,8 +1937,23 @@ async function save() {
       result = await api.saveInvoice(company, invoiceInput());
     else if (editor.value === "chorus")
       result = await api.chorusAction(company, selected.value.id, form.value);
-    else if (editor.value === "profile")
+    else if (editor.value === "profile") {
+      // The main process reads what this save does to the registers, as the save itself resolves its profile.
+      // A register that cannot be read cannot say a save is clear: nothing is saved, and the form says why.
+      if (registerAgreed !== registerKey()) {
+        let change;
+        try {
+          change = await registerChange(company, form.value);
+        } catch {
+          throw new Error(i18n.t("companyScreen.profileRegisterUnread"));
+        }
+        if (registerChangeAsks(change)) {
+          registerAsk.value = { change, key: registerKey() };
+          return;
+        }
+      }
       result = await api.saveContractProfile(company, form.value);
+    }
     else if (editor.value === "subcontractor")
       result = await api.saveSubcontractorDossier(company, form.value);
     else {
@@ -2345,6 +2436,33 @@ async function downloadDossier() {
 .billing-empty p {
   max-width: 330px;
   font-size: 13px;
+}
+/* What the owner's own save does to the company register, asked before it is carried out. */
+.billing-register-ask {
+  display: grid;
+  gap: var(--bz-space-3);
+  padding: var(--bz-space-4);
+  border: 1px solid var(--bz-warning);
+  border-radius: var(--bz-r-sm);
+  background: var(--bz-panel);
+  color: var(--bz-fg);
+}
+.billing-register-ask__lead {
+  display: flex;
+  gap: var(--bz-space-2);
+  align-items: center;
+  margin: 0;
+  font-weight: var(--bz-weight-strong);
+}
+.billing-register-ask__lead .material-symbols-outlined {
+  color: var(--bz-warning);
+}
+.billing-register-ask ul {
+  display: grid;
+  gap: var(--bz-space-2);
+  margin: 0;
+  padding-left: var(--bz-space-5);
+  overflow-wrap: anywhere;
 }
 .billing-error {
   border: 1px solid var(--bz-danger);

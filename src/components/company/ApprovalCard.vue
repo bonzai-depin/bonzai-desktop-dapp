@@ -64,7 +64,7 @@ import CompanySourced from "./CompanySourced.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
-import { FACT_KEYS } from "../../services/company/registerPresentation.js";
+import { FACT_KEYS, registerChangeLines } from "../../services/company/registerPresentation.js";
 
 const props = defineProps({
   card: { type: Object, required: true },
@@ -130,17 +130,7 @@ const disputedText = computed(() => {
   return facts.length ? t("companyScreen.approvalDisputed", { facts: facts.join(", ") }) : "";
 });
 // What a new issuer SIREN does to the register: the teams it joins, the questions it closes, the register it leaves.
-const listed = (values) => new Intl.ListFormat(i18n.state.locale, { type: "conjunction" }).format(values);
-const registerText = computed(() => {
-  const r = props.card.register;
-  if (!r) return [];
-  const out = [];
-  if (r.joins?.length) out.push(t("companyScreen.approvalRegisterJoins", { teams: listed(r.joins) }));
-  if (r.closes > 0) out.push(i18n.tc("companyScreen.approvalRegisterCloses", r.closes, { count: new Intl.NumberFormat(i18n.state.locale).format(r.closes), teams: listed(r.leaves || []) }));
-  else if (r.leaves?.length) out.push(t("companyScreen.approvalRegisterLeaves", { teams: listed(r.leaves) }));
-  if (!out.length) out.push(t("companyScreen.approvalRegisterSiren", { from: r.from || t("companyScreen.approvalRegisterNone"), to: r.to || t("companyScreen.approvalRegisterNone") }));
-  return out;
-});
+const registerText = computed(() => registerChangeLines(props.card.register, { t, tc: (key, count, params) => i18n.tc(key, count, params), locale: i18n.state.locale }));
 const leavesText = computed(() => !props.card.leaves ? t("companyScreen.approvalNothingLeaves")
   : props.card.leaves.to ? t("companyScreen.approvalLeavesTo", { to: props.card.leaves.to }) : t("companyScreen.approvalLeaves"));
 // Why Allow is not available now, as a catalog key; empty when it is.

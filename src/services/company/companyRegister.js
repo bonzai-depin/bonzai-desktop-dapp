@@ -14,6 +14,12 @@ const call = (method) => (companyId, input) => {
 };
 export const readRegister = call("register");
 export const answerRegister = (companyId, input) => call("registerAnswer")(companyId, JSON.parse(JSON.stringify(input || {})));
+/**
+ * What saving a contract profile with this input would do to the registers, read by the main process as the save
+ * resolves it: `{ from, to, joins, leaves, closes }`, or null when the SIRENs the team bills as stay the same. It
+ * writes nothing: the billing form asks it before the owner's own save (review 37).
+ */
+export const registerChange = (companyId, input) => call("registerChange")(companyId, { input: JSON.parse(JSON.stringify(input || {})) });
 /** The owner joins another team's register with this team's, or takes a team out again: each returns the register as read after it. */
 export const joinRegister = (companyId, teamId) => call("registerJoin")(companyId, { teamId: String(teamId || "") });
 export const separateRegister = (companyId, teamId) => call("registerSeparate")(companyId, { teamId: String(teamId || "") });

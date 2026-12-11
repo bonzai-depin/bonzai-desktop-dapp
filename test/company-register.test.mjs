@@ -340,3 +340,59 @@ test("a registration number names its SIREN as a SIREN, a SIRET or a French VAT 
   assert.equal(sirenOf("RCS Fort-de-France 552100554"), "552100554");
 });
 
+// Review 37, item 7. An agent's save of a contract profile says on its card what it does to the registers, and is
+// always asked. The owner's own save said nothing: a new SIREN closed the questions asked across a register without
+// a word. The billing form now reads the same consequence from the main process before it saves, says it in the
+// card's sentences, and asks only when the change reaches another team or an open question.
+test("the owner's own save of a contract profile says what it does to the registers in the card's words, and reading it writes nothing", async () => {
+  const { registerChangeLines, registerChangeAsks } = registerPresentation;
+  // Node may define both as globals without storage behind them: they are replaced, not filled in.
+  Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => "en", setItem() {} }, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { language: "en" }, configurable: true, writable: true });
+  const { i18n } = await import("../src/i18n/index.js");
+  const SUD = "552100554", NORD = "732829320", nothing = { from: SUD, to: NORD, joins: [], leaves: [], closes: 0 };
+
+  // What is asked: a change that reaches another team or an open question. A SIREN nobody else bills as is saved at once.
+  assert.equal(registerChangeAsks(null), false, "the same business: nothing to say");
+  assert.equal(registerChangeAsks(nothing), false, "a SIREN no other team bills as reaches nobody");
+  for (const reached of [{ joins: ["Atelier Nord"] }, { leaves: ["Maintenance Sud"] }, { closes: 1 }])
+    assert.equal(registerChangeAsks({ ...nothing, ...reached }), true, JSON.stringify(reached));
+
+  for (const locale of LOCALES) {
+    i18n.state.locale = locale;
+    const words = { t: i18n.t, tc: i18n.tc, locale };
+    const catalog = companyScreenMessages[locale].companyScreen;
+    const said = (change) => registerChangeLines(change, words);
+    assert.deepEqual(said(null), [], locale);
+    // Joining one register and leaving another: each is said with its teams, and the questions that close with their number.
+    const both = said({ from: SUD, to: NORD, joins: ["Atelier Nord", "Agence Est"], leaves: ["Maintenance Sud"], closes: 2 });
+    assert.equal(both.length, 2, locale);
+    assert.ok(both[0].includes("Atelier Nord") && both[0].includes("Agence Est"), `${locale}: ${both[0]}`);
+    assert.ok(both[1].includes("Maintenance Sud") && both[1].includes("2"), `${locale}: ${both[1]}`);
+    // One question is said as one: the plural form is the catalog's own.
+    const [single] = said({ ...nothing, leaves: ["Maintenance Sud"], closes: 1 }), [, plural] = both;
+    assert.equal(single, catalog.approvalRegisterCloses.split("|")[0].trim().replace("{count}", "1").replace("{teams}", "Maintenance Sud"), locale);
+    assert.equal(plural, catalog.approvalRegisterCloses.split("|").at(-1).trim().replace("{count}", "2").replace("{teams}", "Maintenance Sud"), locale);
+    // Leaving with no open question, and a change that reaches nobody, each have their own sentence.
+    assert.deepEqual(said({ ...nothing, leaves: ["Maintenance Sud"] }), [catalog.approvalRegisterLeaves.replace("{teams}", "Maintenance Sud")], locale);
+    assert.deepEqual(said({ ...nothing, to: null }), [catalog.approvalRegisterSiren.replace("{from}", SUD).replace("{to}", catalog.approvalRegisterNone)], locale);
+    for (const line of [...both, single]) assert.doesNotMatch(line, /[{}|]/, `${locale}: ${line}`);
+    // What the form says above them, and what its second step is called.
+    for (const key of ["profileRegisterAsk", "profileRegisterConfirm", "profileRegisterUnread"]) assert.ok(catalog[key] && (locale === "en" || catalog[key] !== companyScreenMessages.en.companyScreen[key]), `${locale}: ${key}`);
+  }
+
+  const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  // The card and the form say it through the one function.
+  for (const file of ["ApprovalCard.vue", "CompanyBilling.vue"]) assert.match(read(`src/components/company/${file}`), /registerChangeLines\(/, file);
+  // The main process reads it as the card's consequence is read: the profile the save writes, resolved by the save's
+  // own rule. A reading tells no window that anything changed.
+  const ipc = read("src/main/ipc/db.js");
+  assert.match(ipc, /registerChange: \(id, o\) => registerOf\(id, \{ type: "billing\.saveContractProfile", input: /);
+  const quiet = ipc.match(/if \(!\[([^\]]+)\]\.includes\(method\)\) \{ broadcast\("db:team:changed"/);
+  assert.ok(quiet && quiet[1].includes('"registerChange"'), "reading what a save would do broadcasts nothing");
+  // The form reads before it saves, and its save waits for the second step.
+  const form = read("src/components/company/CompanyBilling.vue");
+  const save = form.slice(form.indexOf("async function save()"), form.indexOf("async function action("));
+  assert.ok(save.indexOf("await registerChange(company, form.value)") > 0 && save.indexOf("await registerChange(company, form.value)") < save.indexOf("api.saveContractProfile(company, form.value)"));
+});
+

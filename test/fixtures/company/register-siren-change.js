@@ -6,7 +6,7 @@ import * as purchasing from '../../../src/main/db/repos/purchasing.js';
 import * as approvals from '../../../src/main/db/repos/approvals.js';
 import * as issues from '../../../src/main/db/repos/issues.js';
 import * as register from '../../../src/main/db/repos/companyRegister.js';
-import { consequencesOf } from '../../../src/main/db/repos/actionConsequences.js';
+import { consequencesOf, registerOf } from '../../../src/main/db/repos/actionConsequences.js';
 import { approvalCard } from '../../../src/services/company/approvalCard.js';
 import { makeCharter } from '../../../src/services/company/charter.js';
 import { requiresOwnerApproval } from '../../../src/services/company/governance.solo.js';
@@ -123,6 +123,21 @@ assert.deepEqual(consequencesOf('north', profile({ issuer: { name: 'Sud Services
   { from: null, to: SUD, joins: ['Achats', 'Maintenance Sud'], leaves: [], closes: 0 });
 // A key that does not match its SIREN names no business: one of the two was mistyped. The card says what that does.
 assert.deepEqual(consequencesOf('buy', asVat('FR40552100554')), { register: { from: SUD, to: null, joins: [], leaves: ['Maintenance Sud'], closes: 1 } });
+
+// 8. Review 37, item 7. The owner's own form asks the same reading before it saves (db:team:brief registerChange):
+// the profile as stored, with the number the owner typed. What it is told is what its save then does, a number that
+// names the same business has nothing to confirm, and asking writes nothing.
+const stored = billing.snapshot('buy').profiles.find((p) => p.id === ours.id);
+const typed = (registration) => ({ type: 'billing.saveContractProfile', input: { ...JSON.parse(JSON.stringify(stored)), issuer: { ...stored.issuer, registration } } });
+const writes = () => db.prepare('SELECT total_changes() AS n').get().n;
+for (const registration of [NORD, '', '404833048', SUD, '55210055400013', 'FR96552100554']) {
+  const before = writes(), told = registerOf('buy', typed(registration));
+  assert.equal(writes(), before, `${registration}: asking writes nothing`);
+  const said = told || { joins: [], leaves: [], closes: 0 };
+  assert.deepEqual({ joins: [...said.joins].sort(), leaves: [...said.leaves].sort(), closes: said.closes }, done('buy', typed(registration)), `the form's reading for "${registration}"`);
+}
+for (const same of [SUD, '55210055400013', 'FR96552100554']) assert.equal(registerOf('buy', typed(same)), null, `${same}: the same business`);
+assert.deepEqual(registerOf('buy', typed(NORD)), change, 'the form is told what the card says');
 
 // The check reads the registers: it changes nothing until the owner allows the save.
 assert.deepEqual(register.disputedFor('buy').map((f) => `${f.subject} · ${f.fact}`), ['Froid Express · email']);
