@@ -6,7 +6,7 @@ import { LLM_HUB_REVISIONS } from '../src/shared/hubRevisions.js';
 import { THREE_D_MODEL_OPTIONS, threeDModelOption, saved3dModelChoice, save3dModelChoice, THREE_D_MODEL_KEY } from '../src/config/modelDefaults.js';
 import { pick3dModelChoice, offers3dModel } from '../src/services/modelRecommendation.js';
 import { buildArgs } from '../src/services/llamaServer.manager.js';
-import { isQwen4, QWEN4_RUNTIME } from '../src/main/modelContext.js';
+import { isQwen4, QWEN4_RUNTIME, qwen4ContextPlan, generalContextPlan, completionBudget } from '../src/main/modelContext.js';
 
 const mac = gib => ({ platform: 'darwin', gpu: 'Apple M1 Max', memBudget: gib * 1024 ** 3 * 0.7 });
 const value = (args, flag) => args[args.indexOf(flag) + 1];
@@ -102,4 +102,30 @@ test('the selector is translated, with a hint per option', async () => {
     assert.ok(messages.model, locale);
     for (const option of THREE_D_MODEL_OPTIONS) assert.match(messages[`modelHint_${option.id}`], /\{size\}/, `${locale} ${option.id}`);
   }
+});
+
+// A 3D scene's prompt alone is about 12K tokens, and its code reply runs to thousands more.
+const SCENE_PROMPT = 12000, SCENE_REPLY = 8192;
+const qwen4On = (gib, cache = 'q8_0') => ({ filename: 'qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf', ...QWEN4_RUNTIME, context: 1048576,
+  filesizeBytes: 24719106144, kvCacheTypeK: cache, kvCacheTypeV: cache });
+const memory = gib => ({ ram: gib * 1024 ** 3, ramAvailable: gib * 1024 ** 3 * .4, vram: 0 });
+
+test('on a 32 GB Mac Qwen4 loads with room for a 3D scene, where the weight-share plan left it 512 tokens', () => {
+  // What the owner saw: the whole weight file set against 70% of memory left no cache, and 537 tokens did not fit.
+  assert.equal(generalContextPlan(qwen4On(32), memory(32), { platform: 'darwin' }).context, 512);
+  const plan = qwen4ContextPlan(qwen4On(32), memory(32));
+  assert.equal(plan.context, 65536);
+  const budget = completionBudget(plan.context, SCENE_PROMPT, SCENE_REPLY);
+  assert.equal(budget.maxTokens, SCENE_REPLY, 'the scene prompt and its full reply fit');
+  // The cache it may grow to stays a small share of memory, so the image models that texture the scene keep theirs.
+  assert.ok(plan.context * plan.kvBytesPerToken <= 32 * 1024 ** 3 / 16);
+});
+
+test('Qwen4 sizes its cache from its own layers: a 16-bit cache gets half the tokens, a smaller Mac less, never past the model', () => {
+  assert.equal(qwen4ContextPlan(qwen4On(32, 'f16'), memory(32)).context, 32768);
+  assert.equal(qwen4ContextPlan(qwen4On(16), memory(16)).context, 32768);
+  assert.equal(qwen4ContextPlan(qwen4On(128), memory(128)).context, 131072);
+  assert.equal(qwen4ContextPlan({ ...qwen4On(64), context: 8192 }, memory(64)).context, 8192);
+  // Every other model keeps its own plan.
+  assert.equal(qwen4ContextPlan({ filename: 'qwen3.8-27b-q4_k_m.gguf' }, memory(32)), null);
 });

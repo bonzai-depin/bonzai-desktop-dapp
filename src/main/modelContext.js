@@ -70,6 +70,40 @@ export function qwen38ContextPlan(model, system, { platform = process.platform, 
   return { context, capacity, kvBytesPerToken, cacheType, weights, unified };
 }
 
+// Qwen4 35B-A3B keeps a per-token cache in only 11 of its 41 layers: the full-attention
+// layer of every four (attention.recurrent_layers, full_attention_interval = 4) and the
+// MTP layer, each with 2 KV heads of 256 values plus a sparse-attention indexer of 4
+// keys of 128. The 30 recurrent layers keep a fixed state per sequence, inside the
+// compute reserve. Source: the GGUF's own qwen4exp.* metadata. The 4x KV compression
+// those layers declare is not counted, so the estimate errs on the side of memory.
+const QWEN4_CACHE_LAYERS = 11;
+const QWEN4_KV_VALUES = 2 * 2 * 256;
+const QWEN4_INDEXER_BYTES = 4 * 128 * 2;
+// The cache is the only memory a longer context adds, and it is given at most this
+// share of the device's memory, so image, audio and video models keep their room.
+const QWEN4_CACHE_SHARE = 1 / 16;
+
+/**
+ * Qwen4's context. Its weights are memory-mapped and loaded lazily (QWEN4_RUNTIME):
+ * they stay in the system's file cache, paged in as the experts are used, and are not
+ * held as a fixed share of memory. A plan that sets the whole weight file against a
+ * share of memory finds no room on a 32 GB Mac and falls to 512 tokens, less than one
+ * 3D scene's prompt. Here the context is what the cache costs inside a small share
+ * of memory: 64K tokens on a 32 GB Mac with the q8_0 cache 3D loads it with.
+ */
+export function qwen4ContextPlan(model, system) {
+  if (!isQwen4(model.filename)) return null;
+  const total = Number(system.ram) || 0;
+  const cacheType = model.kvCacheTypeK === 'q8_0' && model.kvCacheTypeV === 'q8_0' ? 'q8_0' : 'f16';
+  const bytesPerValue = cacheType === 'q8_0' ? 34 / 32 : 2;
+  const kvBytesPerToken = Math.ceil(QWEN4_CACHE_LAYERS * (QWEN4_KV_VALUES * bytesPerValue + QWEN4_INDEXER_BYTES));
+  const cacheBudget = total * QWEN4_CACHE_SHARE;
+  const capacity = Math.floor(cacheBudget / kvBytesPerToken);
+  const requested = Number(model.context) || 1048576;
+  const context = [131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512].find(size => size <= capacity && size <= requested) || 512;
+  return { context, capacity, kvBytesPerToken, cacheType, cacheBudget };
+}
+
 /**
  * What a key-value cache of the type a model is loaded with weighs next to the
  * 16-bit one the estimates below are calibrated on. llama.cpp keeps 32 values

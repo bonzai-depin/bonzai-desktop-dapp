@@ -39,7 +39,7 @@ import { VISUAL_REVIEW_FORMAT } from './components/gen3d/visualQuality.js';
 import { connectorFetch } from "./main/connectors/http.js";
 import { financeAuthHeaders } from "./main/connectors/financeAuth.js";
 import { assertBraveSearchRequest, braveSearchHeaders, braveValidationRequest } from "./main/connectors/braveSearch.js";
-import { qwen38ContextPlan, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME, isQwen4, QWEN4_RUNTIME } from './main/modelContext.js';
+import { qwen38ContextPlan, qwen4ContextPlan, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME, isQwen4, QWEN4_RUNTIME } from './main/modelContext.js';
 import { socialCredentialVault, credentialStatus } from './main/social/credentials.js';
 import { createPublicStorage } from './main/publicStorage.js';
 import { createChorusClient } from './main/connectors/chorus.js';
@@ -6269,6 +6269,8 @@ function deleteModel(_event, modelname) {
 function computeMaxContextForModel(currentModel, sysInfo) {
   const hybrid = qwen38ContextPlan(currentModel, sysInfo);
   if (hybrid) { console.log('[CTX] Qwen3.8 hybrid attention', hybrid); return hybrid.context; }
+  const qwen4 = qwen4ContextPlan(currentModel, sysInfo);
+  if (qwen4) { console.log('[CTX] Qwen4 paged weights, sparse cache', qwen4); return qwen4.context; }
   // The memory-safe size, from the weights on disk, the device's budget and the
   // cache type the model is loaded with (src/main/modelContext.js).
   const plan = generalContextPlan(currentModel, sysInfo);
