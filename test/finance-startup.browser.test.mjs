@@ -33,7 +33,8 @@ test('startup overlay preserves layout and financial evidence UI works across th
     }
     await page.locator('.finance-records select').first().selectOption('stripe1');
     await page.getByRole('button', { name: 'Import records' }).click();
-    await page.getByText('Evidence saved in Deliverables.').waitFor();
+    // The view names the place as the app does today: Results (it was Deliverables when this test was written).
+    await page.getByText('Evidence saved in Results.').waitFor();
     assert.equal(await page.evaluate(() => window.fixture.saved.length), 1);
     await page.evaluate(() => { window.fixture.status.type = 'error'; window.fixture.status.message = 'A long local engine error '.repeat(40); window.fixture.status.canRetry = true; });
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
