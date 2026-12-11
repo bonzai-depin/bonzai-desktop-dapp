@@ -544,7 +544,7 @@
           >
             <div class="session-info">
               <div class="session-header">
-                <span class="scenario-name fira-sans-condensed-black-italic">{{ session.scenario?.name || $t('roleplayChat.unknownScenario') }}</span>
+                <span class="scenario-name fira-sans-condensed-black-italic">{{ scenarioName(session.scenario) || $t('roleplayChat.unknownScenario') }}</span>
                 <span class="skill-chip skill-chip--info">{{ $tc('roleplayChat.messageCount', session.messageCount || 0, { count: session.messageCount || 0 }) }}</span>
               </div>
               <p class="session-meta">
@@ -629,10 +629,10 @@
             </div>
           </div>
           <div class="stage-selector__roster">
-            <button v-for="(stage, index) in scenarios" :key="stage.id" :ref="el => { if (el) stageButtons[stage.id] = el; }" class="stage-tile" :class="{ 'is-active': stageIndex === index }" :aria-label="stage.name" :aria-pressed="stageIndex === index" :tabindex="stageIndex === index ? 0 : -1" @click="focusStage(stage.id)" @keydown.right.prevent="moveStage(1, true)" @keydown.left.prevent="moveStage(-1, true)" @keydown.home.prevent="focusStage(scenarios[0].id, true)" @keydown.end.prevent="focusStage(scenarios[scenarios.length - 1].id, true)">
+            <button v-for="(stage, index) in scenarios" :key="stage.id" :ref="el => { if (el) stageButtons[stage.id] = el; }" class="stage-tile" :class="{ 'is-active': stageIndex === index }" :aria-label="scenarioName(stage)" :aria-pressed="stageIndex === index" :tabindex="stageIndex === index ? 0 : -1" @click="focusStage(stage.id)" @keydown.right.prevent="moveStage(1, true)" @keydown.left.prevent="moveStage(-1, true)" @keydown.home.prevent="focusStage(scenarios[0].id, true)" @keydown.end.prevent="focusStage(scenarios[scenarios.length - 1].id, true)">
               <img v-if="stage.image" :src="getImageSrc(stage.image)" alt="" loading="lazy" />
               <span v-else class="material-symbols-outlined" aria-hidden="true">landscape</span>
-              <span class="stage-tile__name">{{ stage.name }}</span>
+              <span class="stage-tile__name">{{ scenarioName(stage) }}</span>
               <span v-if="selectedScenario?.id === stage.id" class="stage-tile__selected material-symbols-outlined" aria-hidden="true">check_circle</span>
             </button>
           </div>
@@ -645,6 +645,7 @@
             :class="{
               'is-selected': selectedScenario?.id === scenario.id,
               'has-image': scenario.image,
+              'is-saved-custom': !isBuiltInScenario(scenario),
             }"
           >
             <!-- Scenario background image -->
@@ -657,9 +658,10 @@
             >
               <!-- Delete button -->
               <button
+                v-if="!isBuiltInScenario(scenario)"
                 class="delete-scenario-btn"
-                @click.stop="askDelete('scenario', scenario.id, scenario.name)"
-                v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenario.name }) }"
+                @click.stop="askDelete('scenario', scenario.id, scenarioName(scenario))"
+                v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenarioName(scenario) }) }"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">
                   close
@@ -672,7 +674,7 @@
                 :disabled="
                   isRegeneratingImage && regeneratingId === scenario.id
                 "
-                v-tip="{ name: $t('roleplayChat.sceneAgain'), text: $t('roleplayChat.sceneTip', { name: scenario.name }) }"
+                v-tip="{ name: $t('roleplayChat.sceneAgain'), text: $t('roleplayChat.sceneTip', { name: scenarioName(scenario) }) }"
               >
                 <span
                   v-if="isRegeneratingImage && regeneratingId === scenario.id"
@@ -693,7 +695,7 @@
               <button
                 class="export-single-btn"
                 @click.stop="exportScenario(scenario)"
-                v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenario.name }) }"
+                v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenarioName(scenario) }) }"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">
                   download
@@ -704,9 +706,10 @@
               <span class="material-symbols-outlined scenario-no-image__icon" aria-hidden="true">landscape</span>
               <!-- Delete button -->
               <button
+                v-if="!isBuiltInScenario(scenario)"
                 class="delete-scenario-btn"
-                @click.stop="askDelete('scenario', scenario.id, scenario.name)"
-                v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenario.name }) }"
+                @click.stop="askDelete('scenario', scenario.id, scenarioName(scenario))"
+                v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenarioName(scenario) }) }"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">
                   close
@@ -718,7 +721,7 @@
                 :disabled="
                   isRegeneratingImage && regeneratingId === scenario.id
                 "
-                v-tip="{ name: $t('roleplayChat.scene'), text: $t('roleplayChat.sceneTip', { name: scenario.name }) }"
+                v-tip="{ name: $t('roleplayChat.scene'), text: $t('roleplayChat.sceneTip', { name: scenarioName(scenario) }) }"
               >
                 <span
                   v-if="isRegeneratingImage && regeneratingId === scenario.id"
@@ -739,7 +742,7 @@
               <button
                 class="export-single-btn"
                 @click.stop="exportScenario(scenario)"
-                v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenario.name }) }"
+                v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenarioName(scenario) }) }"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">
                   download
@@ -754,20 +757,20 @@
               <h4
                 class="scenario-name fira-sans-condensed-black-italic has-text-brand is-size-4"
               >
-                {{ scenario.name }}
+                {{ scenarioName(scenario) }}
               </h4>
               <p class="scenario-desc">
-                {{ scenario.description }}
+                {{ scenarioDescription(scenario) }}
               </p>
               <button class="bz-btn bz-btn--primary stage-selector__choose" @click="selectScenario(scenario)">{{ selectedScenario?.id === scenario.id ? $t('roleplayChat.chosen') : $t('roleplayChat.chooseThisScenario') }}</button>
               <!-- Animated keyword cycling for mood -->
               <div class="keyword-cycler scenario-mood">
                 <transition name="keyword-fade" mode="out-in">
                   <span
-                    :key="getCurrentKeyword(scenario.id, scenario.mood)"
+                    :key="getCurrentKeyword(scenario.id, scenarioMood(scenario))"
                     class="keyword-item"
                   >
-                    {{ getCurrentKeyword(scenario.id, scenario.mood) }}
+                    {{ getCurrentKeyword(scenario.id, scenarioMood(scenario)) }}
                   </span>
                 </transition>
               </div>
@@ -1113,7 +1116,7 @@
               You have a saved session with
               <strong>{{ selectedCompanion?.name }}</strong>
               in
-              <strong>{{ selectedScenario?.name }}</strong>
+              <strong>{{ scenarioName(selectedScenario) }}</strong>
               ({{ contentLevels[settings.contentLevel]?.label }},
               {{ formatResponseMode(responseMode) }}).
             </p>
@@ -1174,7 +1177,7 @@
               <div>
                 <p class="bz-eyebrow">{{ $t('roleplayChat.pageTitle') }}</p>
                 <h3 class="fira-sans-condensed-black-italic">{{ selectedCompanion?.name }}</h3>
-                <p class="companion-header__scene">{{ selectedScenario?.name }}</p>
+                <p class="companion-header__scene">{{ scenarioName(selectedScenario) }}</p>
               </div>
             </div>
           </div>
@@ -1896,6 +1899,22 @@ export default {
     const scenarioSettingText = (setting) => typeof setting === "object" && setting
       ? [setting.environment, setting.atmosphere].filter(Boolean).join(" ")
       : setting;
+    // The built-in scenarios are product copy and read in the owner's language (i18n/roleplay-scenarios.js); a scenario
+    // the owner wrote, generated or imported stays as written. A saved chat keeps its own copy of its scenario: one from
+    // an older version, under another name, is shown as it was saved.
+    const BUILT_IN_SCENARIOS = new Map(DEFAULT_SCENARIOS.map((scene) => [scene.id, scene]));
+    const isBuiltInScenario = (scenario) => Boolean(scenario && BUILT_IN_SCENARIOS.has(scenario.id));
+    const builtInCopy = (scenario, field) => isBuiltInScenario(scenario) && BUILT_IN_SCENARIOS.get(scenario.id).name === scenario.name
+      ? i18n.t(`roleplayScenarios.${scenario.id}.${field}`) : null;
+    const scenarioName = (scenario) => builtInCopy(scenario, "name") ?? scenario?.name;
+    const scenarioDescription = (scenario) => builtInCopy(scenario, "description") ?? scenario?.description;
+    // A mood from the creator reads in the owner's language; one with no catalog key is shown as given.
+    const scenarioMood = (scenario) => {
+      const copy = builtInCopy(scenario, "mood");
+      if (copy) return copy;
+      const key = SCENARIO_MOODS[String(scenario?.mood ?? "").trim().toLowerCase()];
+      return key ? i18n.t(key) : scenario?.mood;
+    };
     const customScenario = ref(null);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1919,7 +1938,7 @@ export default {
         keywordString = String(keywordString);
       }
       return keywordString
-        .split(",")
+        .split(/[,，、]/)
         .map((k) => k.trim())
         .filter((k) => k.length > 0);
     };
@@ -6837,6 +6856,10 @@ export default {
       customScenarioMood,
       scenarioMoods,
       scenarioSettingText,
+      isBuiltInScenario,
+      scenarioName,
+      scenarioDescription,
+      scenarioMood,
       generationErrorDetail,
       customCompanion,
       managedCompanions, setupSlot,

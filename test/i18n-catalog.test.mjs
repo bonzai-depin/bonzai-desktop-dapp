@@ -88,3 +88,22 @@ test('every status the roleplay run reports carries a Roleplay catalog key the c
     for (const key of keys) assert.ok(held.has(key), `${key} is not in the Roleplay catalog`)
   }
 })
+
+test('the built-in Roleplay scenarios read in every language, and their English is the scenarios’ own text', async () => {
+  // They are product copy, so the owner reads them in their language; the owner's own scenarios stay as written.
+  const { DEFAULT_SCENARIOS } = await import('../src/skills/flagship.js')
+  const { roleplayScenarioMessages, builtInScenarioIds } = await import('../src/i18n/roleplay-scenarios.js')
+  assert.deepEqual(builtInScenarioIds, DEFAULT_SCENARIOS.map((scene) => scene.id), 'one entry for each built-in scenario, in its order')
+  for (const scene of DEFAULT_SCENARIOS) {
+    const en = roleplayScenarioMessages.en.roleplayScenarios[scene.id]
+    assert.deepEqual(en, { name: scene.name, description: scene.description, mood: scene.mood }, scene.id)
+    const moods = scene.mood.split(',').length
+    for (const [locale, { roleplayScenarios }] of Object.entries(roleplayScenarioMessages)) {
+      const copy = roleplayScenarios[scene.id]
+      for (const field of ['name', 'description', 'mood']) assert.ok(copy[field]?.trim(), `${locale} ${scene.id} ${field}`)
+      if (locale !== 'en') assert.notEqual(copy.description, scene.description, `${locale} ${scene.id} is translated`)
+      // The card cycles through the moods one by one: each language lists as many.
+      assert.equal(copy.mood.split(/[,，、]/).filter((mood) => mood.trim()).length, moods, `${locale} ${scene.id} moods`)
+    }
+  }
+})

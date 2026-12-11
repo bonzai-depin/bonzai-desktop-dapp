@@ -7,6 +7,7 @@ import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 import { roleplayStudioMessages } from '../src/i18n/roleplay-studio.js';
 import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 import { roleplayPanelMessages } from '../src/i18n/roleplay-panels.js';
+import { roleplayScenarioMessages, builtInScenarioIds } from '../src/i18n/roleplay-scenarios.js';
 import { messages } from '../src/i18n/messages.js';
 import { shellScreenMessages } from '../src/i18n/screen-shell.js';
 import { routeModuleStub } from './helpers/module-stub.mjs';
@@ -801,8 +802,9 @@ test('a companion’s wallet reads in French: the address copies, the balance is
   }
 });
 
-// The scenarios, in French. The list names its controls and says when it is empty; deleting a scenario asks first, and
-// its saved chats stay (each keeps its own copy of the scene). The creator labels its fields and moods, names each step
+// The scenarios, in French. The list names its controls, and the built-in scenarios read in French, their moods too;
+// the owner's own stays as written. Only the owner's own can be deleted (the built-ins come back with the app), and
+// deleting one asks first; its saved chats stay (each keeps its own copy of the scene). The creator labels its fields and moods, names each step
 // as the scenario is written, has one filled button at a time, and says what failed with what the system said in the
 // tip. The mood tag under a scene is legible in every theme.
 test('the scenarios read in French: the list, a delete that asks, and the creator’s steps, failures and one filled button', { skip: !url, timeout: 120000 }, async () => {
@@ -817,7 +819,9 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
     await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
     // The image service refuses the scene's picture.
     await page.route('**/image/turbo', (route) => route.fulfill({ status: 500, headers: cors, json: { error: 'CUDA out of memory while painting' } }));
-    await mountRoster(page);
+    // A scenario of the owner's own, as written, with a mood the creator does not offer.
+    const fog = { id: 'custom_fog', isCustom: true, name: 'Le port dans la brume', description: 'Un ferry attend que le brouillard se lève.', setting: 'Les cornes de brume répondent au loin.', mood: 'Brumeux, lent' };
+    await mountRoster(page, { saved: { roleplayScenarios: [fog] } });
     // The language model, stood in for: each step of the scenario names itself, and the test lets it finish.
     await page.evaluate(async () => {
       const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
@@ -846,7 +850,28 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
       assert.deepEqual(await tipOf(button(selector, fr[key])), { name: fr[key], text: fr[`${key}Tip`] });
     }
     const featured = selector.locator('.stage-selector__featured .scenario-card').first();
+    // The tag fades from one mood to the next: it is read once it shows one of those expected, or fails with what it shows.
+    const moodIn = async (moods) => {
+      const tag = featured.locator('.scenario-mood .keyword-item');
+      for (let tries = 0; tries < 40; tries += 1) {
+        const shown = ((await tag.first().textContent()) || '').trim();
+        if (moods.includes(shown)) return shown;
+        await page.waitForTimeout(100);
+      }
+      assert.fail(`the mood tag shows ${(await tag.allTextContents()).join(' / ')}, not one of ${moods.join(', ')}`);
+    };
+    // The built-in scenarios read in French: each tile's name, and the featured scene's name, summary and moods. The
+    // owner's own scenario keeps its name.
+    const frScenes = roleplayScenarioMessages.fr.roleplayScenarios;
+    const tileNames = (await selector.locator('.stage-tile__name').allTextContents()).map((name) => name.trim());
+    assert.deepEqual(tileNames, [...builtInScenarioIds.map((id) => frScenes[id].name), fog.name]);
     const scene = (await featured.locator('.scenario-name').textContent()).trim();
+    const sceneId = builtInScenarioIds.find((id) => frScenes[id].name === scene);
+    assert.ok(sceneId, `the featured scene reads in French: ${scene}`);
+    assert.equal((await featured.locator('.scenario-desc').textContent()).trim(), frScenes[sceneId].description);
+    await moodIn(frScenes[sceneId].mood.split(', '));
+    // A built-in scenario cannot be deleted: it would come back with the app.
+    assert.equal(await featured.locator('.delete-scenario-btn').count(), 0);
     const tiles = await selector.locator('.stage-tile').count();
     // The featured scene's button chooses it, or says it is the one chosen.
     const choose = featured.locator('.stage-selector__choose');
@@ -854,29 +879,12 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
     if ((await choose.textContent()).trim() === fr.chooseThisScenario) await choose.click();
     await button(featured, fr.chosen).waitFor();
     assert.equal(await selector.locator('.stage-tile__selected').count(), 1);
-
-    // Deleting a scenario asks first, in French; cancelled, nothing goes; confirmed, the scene leaves the list.
-    const remove = button(featured, fr.deleteScenario);
-    assert.equal((await tipOf(remove)).text, fill(fr.deleteScenarioTip, { name: scene }));
     // The card's corner buttons keep their icons inside their circles.
     const corners = await featured.locator(':is(.delete-scenario-btn, .regenerate-image-btn, .export-single-btn)').evaluateAll((buttons) => buttons.map((corner) => {
       const icon = corner.querySelector('.material-symbols-outlined').getBoundingClientRect(), box = corner.getBoundingClientRect();
       return { icon: Math.round(icon.height), box: Math.round(box.height) };
     }));
     assert.ok(corners.length >= 2 && corners.every(({ icon, box }) => icon <= box * 0.6), JSON.stringify(corners));
-    await remove.click();
-    const dialog = page.getByRole('alertdialog');
-    await dialog.waitFor();
-    assert.equal(await dialog.locator('.bz-confirm__ask').textContent(), fill(fr.deleteScenarioAsk, { name: scene }));
-    await dialog.getByRole('button', { name: common.cancel, exact: true }).click();
-    await dialog.waitFor({ state: 'hidden' });
-    assert.equal(await selector.locator('.stage-tile').count(), tiles);
-    await button(featured, fr.deleteScenario).click();
-    await dialog.getByRole('button', { name: common.delete, exact: true }).click();
-    await dialog.waitFor({ state: 'hidden' });
-    assert.equal(await selector.locator('.stage-tile').count(), tiles - 1);
-    assert.equal(await selector.locator('.stage-tile', { hasText: scene }).count(), 0);
-    assert.equal(await page.evaluate((scene) => (window.saved.roleplayScenarios || []).some((saved) => saved.name === scene), scene), false);
 
     // The mood tag under a scene is legible in every theme.
     const themes = [...new Set([...fs.readFileSync(new URL('../src/assets/themes.css', import.meta.url), 'utf8').matchAll(/data-theme=["']([a-z0-9-]+)["']/g)].map((m) => m[1]))];
@@ -897,7 +905,7 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
       // The cards fade between colours; measured at once, each theme is read in its own colours.
       const still = document.head.appendChild(document.createElement('style'));
       still.textContent = '*, *::before, *::after { transition: none !important; }';
-      const found = [];
+      const found = []; let checked = 0;
       for (const theme of themes) {
         document.documentElement.dataset.theme = theme;
         for (const element of document.querySelectorAll('.stage-selector__featured .scenario-mood .keyword-item')) {
@@ -905,15 +913,16 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
           // Text drawn at partial opacity is blended over what is behind it.
           const color = pixel([`rgb(${behind.join(',')})`, getComputedStyle(element).color.replace(/rgba?\(([^)]+)\)/, (_, v) => `rgba(${v.split(',').slice(0, 3).join(',')}, ${opacity * (v.split(',')[3] === undefined ? 1 : Number(v.split(',')[3]))})`)]);
           const [a, b] = [luminance(color), luminance(behind)].sort((x, y) => y - x);
+          checked += 1;
           if ((a + 0.05) / (b + 0.05) < 4.5) found.push(`${theme} ${element.textContent.trim()} ${((a + 0.05) / (b + 0.05)).toFixed(2)}`);
         }
       }
       delete document.documentElement.dataset.theme;
       still.remove();
-      return found;
+      return { found, checked };
     }, themes);
     assert.ok(themes.length > 20, 'every theme');
-    assert.deepEqual(low, []);
+    assert.deepEqual(low, { found: [], checked: themes.length });
     if (process.env.BONZAI_UI_SCREENSHOTS) {
       await page.evaluate(() => { document.body.style.background = 'var(--bz-canvas)'; });
       for (const theme of ['default', 'light']) {
@@ -923,6 +932,27 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
       }
       await page.evaluate(() => { delete document.documentElement.dataset.theme; document.body.style.background = ''; });
     }
+
+    // The owner's own scenario: its mood as given, and deleting it asks first, in French; cancelled, nothing goes;
+    // confirmed, it leaves the list and the device.
+    await button(selector, fog.name).click();
+    await featured.locator('.scenario-name', { hasText: fog.name }).waitFor();
+    await moodIn(['Brumeux', 'lent']);
+    const remove = button(featured, fr.deleteScenario);
+    assert.equal((await tipOf(remove)).text, fill(fr.deleteScenarioTip, { name: fog.name }));
+    await remove.click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.bz-confirm__ask').textContent(), fill(fr.deleteScenarioAsk, { name: fog.name }));
+    await dialog.getByRole('button', { name: common.cancel, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await selector.locator('.stage-tile').count(), tiles);
+    await button(featured, fr.deleteScenario).click();
+    await dialog.getByRole('button', { name: common.delete, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await selector.locator('.stage-tile').count(), tiles - 1);
+    assert.equal(await button(selector, fog.name).count(), 0);
+    assert.equal(await page.evaluate(() => (window.saved.roleplayScenarios || []).some((saved) => saved.id === 'custom_fog')), false);
 
     // The creator: its fields labelled, its moods in French, Generate off until there is a description.
     await button(page, fr.createScenario).click();
@@ -1000,6 +1030,10 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
     await creator.waitFor({ state: 'detached' });
     await selector.locator('.stage-tile', { hasText: 'Le phare au crépuscule' }).locator('.stage-tile__selected').waitFor();
     assert.equal(await page.evaluate(() => window.saved.roleplayScenarios.some((saved) => saved.name === 'Le phare au crépuscule')), true);
+    // Its mood, chosen in the creator, reads in French on its card.
+    await button(selector, 'Le phare au crépuscule').click();
+    await featured.locator('.scenario-name', { hasText: 'Le phare au crépuscule' }).waitFor();
+    await moodIn([fr.moodNoir]);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
