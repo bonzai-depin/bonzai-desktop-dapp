@@ -21,7 +21,9 @@ const DIALOG = "a dialog: a tour never runs across a modal (G5); its controls fo
 export const VIEWS = [
   // A. Shell
   { id: "shell", kind: "view", name: "App shell: sidebar, activity bar, devices and the guided tour control", files: ["src/App.vue", ...at("LanguageSelector.vue", "ApplicationActivityBar.vue", "GuideControl.vue", "MeshPresence.vue", "MeshDevices.vue")], state: "swept", tour: "shell" },
-  { id: "shell-dialogs", kind: "dialog", name: "Shell dialogs: welcome, connection, model library, palette, inspector, network, themes", files: at("FirstRunWelcome.vue", "ConnectionModal.vue", "LlmModelPickerModal.vue", "CommandPalette.vue", "GenerationInspector.vue", "NetworkSettings.vue", "OpenRouterSettings.vue", "PipelineStatus.vue", "ThemeGallery.vue", "BzDatePicker.vue", "GenerationCelebration.vue"), state: "pending", reason: `${DIALOG}; ${PENDING}` },
+  { id: "shell-dialogs", kind: "dialog", name: "Shell dialogs: welcome, connection, palette, inspector, network, themes", files: at("FirstRunWelcome.vue", "ConnectionModal.vue", "CommandPalette.vue", "GenerationInspector.vue", "NetworkSettings.vue", "OpenRouterSettings.vue", "PipelineStatus.vue", "ThemeGallery.vue", "BzDatePicker.vue", "GenerationCelebration.vue"), state: "pending", reason: `${DIALOG}; ${PENDING}` },
+  // Opened from the sidebar's model, the chat and the palette; the chat tour's model step says what it holds.
+  { id: "model-library", kind: "dialog", name: "Model library", files: at("LlmModelPickerModal.vue"), state: "swept", tips: "every" },
   { id: "shared", kind: "part", name: "Shared controls: tables, empty states, pulse, close button", files: at("BonzaiDataTable.vue", "BonzaiEmptyState.vue", "BonzaiPulse.vue", "BzCloseButton.vue"), state: "pending", reason: `drawn inside every view; ${PENDING}` },
 
   // B. Creation

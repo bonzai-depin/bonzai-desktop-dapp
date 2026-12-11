@@ -35,6 +35,7 @@ import { levelEditorMessages } from '../src/i18n/level-editor.js'
 import { companyScreenMessages } from '../src/i18n/screen-company.js'
 import { protocolRecoveryMessages } from '../src/i18n/protocol-recovery.js'
 import { rewardsMessages } from '../src/i18n/rewards.js'
+import { modelLibraryMessages } from '../src/i18n/model-library.js'
 import { isSafeCatalogPhrase, translationIssue } from '../src/i18n/catalogQuality.js'
 import { reviewedCatalogOverrides } from '../src/i18n/reviewed-catalog.js'
 
@@ -54,6 +55,7 @@ const catalogs = Object.fromEntries(supportedLocales.map(({ code }) => [code, {
   ...companyScreenMessages[code],
   ...protocolRecoveryMessages[code],
   ...rewardsMessages[code],
+  ...modelLibraryMessages[code],
   ...smartAgentMessages[code],
   ...meshDeviceMessages[code],
   ...publicMarketMessages[code],

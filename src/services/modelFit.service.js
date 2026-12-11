@@ -224,11 +224,14 @@ export function computeMemoryRequirements(model, options = {}) {
  *
  * @param {object} memoryReq sysInfo shape from computeMemoryRequirements
  * @param {object|null} sysInfo `{ ram, vram, memBudget, gpu, platform? }`
- * @returns {{ tier: 0|1|2|3, label: string, reason: string }}
+ * The reason is also given as `key`, a word of modelLibrary in src/i18n/model-library.js, and `figures`, the byte counts it
+ * names, so the library says it in the owner's language and number format.
+ *
+ * @returns {{ tier: 0|1|2|3, label: string, reason: string, key: string, figures: object }}
  */
 export function computeFitTier(memoryReq, sysInfo) {
   if (!sysInfo) {
-    return { tier: 1, label: "Unknown", reason: "Hardware not detected" };
+    return { tier: 1, label: "Unknown", reason: "Hardware not detected", key: "fitUnknown", figures: {} };
   }
   const isAppleSilicon =
     sysInfo.platform === "darwin" || /apple|m[1-9]/i.test(sysInfo.gpu || "");
@@ -250,6 +253,8 @@ export function computeFitTier(memoryReq, sysInfo) {
       tier: 3,
       label: "Won't fit",
       reason: `MoE needs ${fmt(moeFullModelBytes)} of RAM for the full weight set; system budget is ${fmt(memBudget)}`,
+      key: "fitMoeMemory",
+      figures: { need: moeFullModelBytes, budget: memBudget },
     };
   }
 
@@ -260,12 +265,16 @@ export function computeFitTier(memoryReq, sysInfo) {
         tier: 1,
         label: "Tight",
         reason: `MoE compute fits VRAM but full ${fmt(moeFullModelBytes)} weight set is close to RAM budget ${fmt(memBudget)}`,
+        key: "fitMoeTight",
+        figures: { need: moeFullModelBytes, budget: memBudget },
       };
     }
     return {
       tier: 0,
       label: "Comfortable",
       reason: `Fits in ${fmt(effectiveVramBytes)} effective VRAM with headroom`,
+      key: "fitComfortable",
+      figures: { vram: effectiveVramBytes },
     };
   }
   if (need <= effectiveVramBytes) {
@@ -273,6 +282,8 @@ export function computeFitTier(memoryReq, sysInfo) {
       tier: 1,
       label: "Tight",
       reason: `Loads in VRAM but no headroom — may OOM under heavy context`,
+      key: "fitTight",
+      figures: {},
     };
   }
   if (memoryReq.modelWeightsBytes <= offloadCeilingBytes * 0.9) {
@@ -280,12 +291,16 @@ export function computeFitTier(memoryReq, sysInfo) {
       tier: 2,
       label: memoryReq.canOffload ? "Offload (MoE)" : "Offload (slow)",
       reason: `Doesn't fit in VRAM; runs with CPU/RAM offload`,
+      key: "fitOffload",
+      figures: {},
     };
   }
   return {
     tier: 3,
     label: "Won't fit",
     reason: `Needs ${fmt(memoryReq.vram)}; you have ${fmt(effectiveVramBytes)} effective VRAM and ${fmt(memBudget)} RAM budget`,
+    key: "fitTooLarge",
+    figures: { need: memoryReq.vram, vram: effectiveVramBytes, budget: memBudget },
   };
 }
 

@@ -11,35 +11,31 @@
         @click.self="close"
       >
         <div class="bz-picker__shell">
-          <!-- Header — display title + hardware capsule + search + close -->
+          <!-- Header — display title + hardware capsule + close -->
           <header class="bz-picker__header">
             <div class="bz-picker__heading">
-              <p class="bz-eyebrow">Local model</p>
-              <h1 id="bz-picker-title" class="bz-display">Choose your engine.</h1>
-              <p class="bz-picker__subhead bz-meta">
-                Ranked by how comfortably each model fits the hardware
-                you have right now. The highlighted row is the engine
-                currently loaded.
-              </p>
+              <p class="bz-eyebrow">{{ t('modelLibrary.eyebrow') }}</p>
+              <h1 id="bz-picker-title" class="bz-display">{{ t('modelLibrary.title') }}</h1>
+              <p class="bz-picker__subhead bz-meta">{{ t('modelLibrary.intro') }}</p>
             </div>
 
             <aside class="bz-hw" v-if="sysInfo">
               <div class="bz-hw__row">
-                <span class="bz-eyebrow">GPU</span>
+                <span class="bz-eyebrow">{{ t('modelLibrary.gpu') }}</span>
                 <span class="bz-hw__value bz-mono">
                   {{ sysInfo.gpu || "—" }}
                 </span>
               </div>
               <div class="bz-hw__row">
-                <span class="bz-eyebrow">Effective VRAM</span>
+                <span class="bz-eyebrow">{{ t('modelLibrary.effectiveVram') }}</span>
                 <span class="bz-hw__value bz-mono">
-                  {{ fmtBytes(effectiveVram) }}
+                  {{ sizeOf(effectiveVram) }}
                 </span>
               </div>
               <div class="bz-hw__row">
-                <span class="bz-eyebrow">RAM budget</span>
+                <span class="bz-eyebrow">{{ t('modelLibrary.ramBudget') }}</span>
                 <span class="bz-hw__value bz-mono">
-                  {{ fmtBytes(sysInfo.memBudget) }}
+                  {{ sizeOf(sysInfo.memBudget) }}
                 </span>
               </div>
             </aside>
@@ -47,53 +43,63 @@
             <BzCloseButton
               class="bz-picker__close"
               size="md"
-              aria-label="Close picker"
-              title="Close (Esc)"
+              :aria-label="t('modelLibrary.close')"
+              :title="t('modelLibrary.closeTip')"
               @click="close"
             />
           </header>
 
-          <!-- Toolbar — search + tier filters -->
+          <!-- Toolbar — search + fit levels + import -->
           <div class="bz-picker__toolbar">
             <div class="bz-search">
-              <span class="material-symbols-outlined bz-search__icon">search</span>
+              <span class="material-symbols-outlined bz-search__icon" aria-hidden="true">search</span>
               <input
                 v-model="search"
                 ref="searchInputRef"
                 type="text"
                 class="bz-search__input"
-                placeholder="Filter by name, family, or quant…"
-                aria-label="Filter models"
+                :placeholder="t('modelLibrary.searchPlaceholder')"
+                :aria-label="t('modelLibrary.search')"
+                v-tip="t('modelLibrary.searchTip')"
               />
               <span class="bz-search__count bz-mono bz-meta">
-                {{ visibleModels.length }} / {{ allModels.length }}
+                {{ t('modelLibrary.count', { shown: visibleModels.length, all: allModels.length }) }}
               </span>
             </div>
             <div class="bz-filters">
               <button
-                v-for="t in tierFilters"
-                :key="t.tier"
+                v-for="tier in FIT_TIERS"
+                :key="tier"
                 type="button"
                 class="bz-chip"
-                :class="{ 'bz-chip--on': activeTiers.has(t.tier) }"
-                :aria-pressed="activeTiers.has(t.tier) ? 'true' : 'false'"
-                @click="toggleTier(t.tier)"
+                :class="{ 'bz-chip--on': activeTiers.has(tier) }"
+                :aria-pressed="activeTiers.has(tier) ? 'true' : 'false'"
+                v-tip="{ name: tierLabel(tier), text: tierTip(tier) }"
+                @click="toggleTier(tier)"
               >
-                <span class="bz-chip__dot" :class="`bz-chip__dot--t${t.tier}`"></span>
-                {{ t.label }}
+                <span class="bz-chip__dot" :class="`bz-chip__dot--t${tier}`" aria-hidden="true"></span>
+                {{ tierLabel(tier) }}
               </button>
             </div>
             <button
               type="button"
               class="bz-btn bz-btn--ghost bz-picker__import"
+              v-tip="t('modelLibrary.importTip')"
               @click="onImportCustomModel"
             >
-              <span class="material-symbols-outlined">drive_folder_upload</span>
-              Import LLM GGUF
+              <span class="material-symbols-outlined" aria-hidden="true">drive_folder_upload</span>
+              {{ t('modelLibrary.import') }}
             </button>
+            <p
+              v-if="importFailure"
+              class="bz-picker__notice bz-meta"
+              role="alert"
+              :tabindex="importFailure.detail ? 0 : undefined"
+              v-tip="importFailure.detail ? { name: t('modelLibrary.errorDetail'), text: importFailure.detail } : ''"
+            >{{ t('modelLibrary.importFailed') }}</p>
           </div>
 
-          <!-- Body — grouped by tier -->
+          <!-- Body — grouped by fit -->
           <div class="bz-picker__body">
             <section
               v-for="group in visibleGroups"
@@ -104,10 +110,11 @@
                 <span
                   class="bz-group__dot"
                   :class="`bz-group__dot--t${group.tier}`"
+                  aria-hidden="true"
                 ></span>
-                <span class="bz-eyebrow">{{ group.label }}</span>
+                <span class="bz-eyebrow">{{ tierLabel(group.tier) }}</span>
                 <span class="bz-group__count bz-mono bz-meta">
-                  {{ group.models.length }}
+                  {{ number(group.models.length) }}
                 </span>
               </header>
 
@@ -122,20 +129,22 @@
                     'bz-row--unfit':   model.fitTier === 3,
                     'bz-row--ready':   availability[model.filename],
                   }"
+                  :data-filename="model.filename"
                   role="button"
                   tabindex="0"
                   :aria-label="rowAriaLabel(model)"
                   :aria-current="currentFilename === model.filename ? 'true' : undefined"
+                  v-tip="{ name: model.modelname, text: t('modelLibrary.rowTip', { status: rowStatus(model), fit: fitReason(model) }) }"
                   @focus="setActiveModel(model)"
                   @click="onActivate(model)"
                   @keydown.enter.prevent="onActivate(model)"
                   @keydown.space.prevent="onActivate(model)"
                 >
-                  <!-- Status dot (left) -->
+                  <!-- Status dot (left): the row's tip and name say it in words -->
                   <span
                     class="bz-row__status"
                     :class="rowStatusClass(model)"
-                    :title="rowStatusTitle(model)"
+                    aria-hidden="true"
                   ></span>
 
                   <!-- Title block -->
@@ -144,22 +153,29 @@
                     <span class="bz-row__meta bz-mono bz-meta">
                       {{ shortFilename(model.filename) }}
                     </span>
-                    <span v-if="loadErrors[model.filename]" class="bz-row__error bz-meta" role="alert">{{ loadErrors[model.filename] }}</span>
+                    <span
+                      v-if="failures[model.filename]"
+                      class="bz-row__error bz-meta"
+                      role="alert"
+                      :tabindex="failures[model.filename].detail ? 0 : undefined"
+                      v-tip="failures[model.filename].detail ? { name: t('modelLibrary.errorDetail'), text: failures[model.filename].detail } : ''"
+                      @click.stop
+                    >{{ failureText(model.filename) }}</span>
                   </div>
 
                   <!-- Stats — mono, tabular -->
                   <div class="bz-row__stats">
                     <span class="bz-stat">
-                      <span class="bz-eyebrow">Disk</span>
-                      <span class="bz-mono bz-metric">{{ model.filesize || "—" }}</span>
+                      <span class="bz-eyebrow">{{ t('modelLibrary.disk') }}</span>
+                      <span class="bz-mono bz-metric">{{ diskOf(model) }}</span>
                     </span>
                     <span class="bz-stat">
-                      <span class="bz-eyebrow">Memory</span>
+                      <span class="bz-eyebrow">{{ t('modelLibrary.memory') }}</span>
                       <span class="bz-mono bz-metric">{{ memoryOf(model) }}</span>
                     </span>
                     <span class="bz-stat" v-if="model.isMoE">
-                      <span class="bz-eyebrow">Active</span>
-                      <span class="bz-mono bz-metric">{{ activeBn(model) }} B</span>
+                      <span class="bz-eyebrow">{{ t('modelLibrary.active') }}</span>
+                      <span class="bz-mono bz-metric">{{ activeOf(model) }}</span>
                     </span>
                   </div>
 
@@ -169,8 +185,8 @@
                       v-if="currentFilename === model.filename"
                       class="bz-loaded-pill"
                     >
-                      <span class="bz-loaded-pill__dot"></span>
-                      Loaded
+                      <span class="bz-loaded-pill__dot" aria-hidden="true"></span>
+                      {{ t('modelLibrary.loaded') }}
                     </span>
 
                     <button
@@ -179,24 +195,28 @@
                       class="bz-btn bz-btn--ghost"
                       :class="{ 'bz-btn--running': downloading[model.filename] != null }"
                       :aria-busy="downloading[model.filename] != null ? 'true' : 'false'"
+                      v-tip="downloading[model.filename] != null ? t('modelLibrary.cancelTip') : failures[model.filename]?.download ? t('modelLibrary.retryTip') : t('modelLibrary.downloadTip')"
                       @click.stop="downloading[model.filename] != null ? onCancelDownload(model) : onDownload(model)"
                     >
                       <template v-if="downloading[model.filename] != null">
-                        <span class="bz-mono bz-metric">{{ downloading[model.filename] }}%</span>
-                        <span class="bz-btn__progress bz-generating"></span>
-                        <span>Cancel</span>
+                        <span class="bz-mono bz-metric">{{ percentOf(downloading[model.filename]) }}</span>
+                        <span class="bz-btn__progress bz-generating" aria-hidden="true"></span>
+                        <span>{{ t('modelLibrary.cancel') }}</span>
                       </template>
-                      <template v-else>{{ downloadErrors[model.filename] ? "Retry" : "Download" }}</template>
+                      <template v-else>{{ failures[model.filename]?.download ? t('modelLibrary.retry') : t('modelLibrary.download') }}</template>
                     </button>
 
+                    <!-- One filled button: the highlighted row's Load, the one Enter starts. -->
                     <button
                       v-else
                       type="button"
-                      class="bz-btn bz-btn--primary"
+                      class="bz-btn"
+                      :class="activeFilename === model.filename ? 'bz-btn--primary' : 'bz-btn--ghost'"
                       :disabled="loading[model.filename] || model.fitTier === 3"
+                      v-tip="model.fitTier === 3 ? t('modelLibrary.unfitTip') : loading[model.filename] ? t('modelLibrary.loadingTip') : t('modelLibrary.loadTip')"
                       @click.stop="onLoad(model)"
                     >
-                      {{ loading[model.filename] ? "Loading…" : "Load" }}
+                      {{ loading[model.filename] ? t('modelLibrary.loading') : t('modelLibrary.load') }}
                     </button>
 
                     <!-- Delete is one click away, never primary. -->
@@ -204,11 +224,11 @@
                       v-if="availability[model.filename] && currentFilename !== model.filename"
                       type="button"
                       class="bz-iconbtn bz-row__delete"
+                      :aria-label="t('modelLibrary.delete', { name: model.modelname })"
+                      v-tip="t('modelLibrary.deleteTip')"
                       @click.stop="onDelete(model)"
-                      title="Remove downloaded weights"
-                      aria-label="Delete model"
                     >
-                      <span class="material-symbols-outlined">delete</span>
+                      <span class="material-symbols-outlined" aria-hidden="true">delete</span>
                     </button>
                   </div>
                 </div>
@@ -216,16 +236,16 @@
             </section>
 
             <div v-if="visibleModels.length === 0" class="bz-empty">
-              <p class="bz-h2">Nothing matches that filter.</p>
-              <p class="bz-meta">Try clearing the tier chips or simplifying the search.</p>
+              <p class="bz-h2">{{ t('modelLibrary.emptyTitle') }}</p>
+              <p class="bz-meta">{{ t('modelLibrary.emptyText') }}</p>
             </div>
           </div>
 
           <!-- Footer — keep one line of breathing room + hint -->
           <footer class="bz-picker__footer">
             <span class="bz-meta">
-              <span class="bz-mono">Esc</span> to close ·
-              <span class="bz-mono">↩</span> to load the highlighted row
+              <span class="bz-mono">{{ t('modelLibrary.escape') }}</span> {{ t('modelLibrary.toClose') }} ·
+              <span class="bz-mono">↩</span> {{ t('modelLibrary.toActivate') }}
             </span>
           </footer>
         </div>
@@ -249,6 +269,10 @@ import {
   effectiveVramBytes,
 } from "../services/modelFit.service.js";
 import BzCloseButton from "./BzCloseButton.vue";
+import { useI18n } from "../i18n/index.js";
+import { downloadSize } from "../utils/downloadPresentation.js";
+
+const { t, number } = useI18n();
 
 // ─────────────────────────────────────────────────────────────────────
 // HARDWARE PROFILE
@@ -267,26 +291,21 @@ const search = ref("");
 const searchInputRef = ref(null);
 const availability = reactive({});
 const downloading = reactive({});
-const downloadErrors = reactive({});
 const loading = reactive({});
-const loadErrors = reactive({});
+// A row's failure, kept as a catalog key and read when drawn, so it follows the owner's language: `{ key, detail,
+// download }`, where `detail` is what the system said (shown in the tip) and `download` that a retry downloads.
+const failures = reactive({});
+const importFailure = ref(null);
 const customModels = ref([]);
 const activeIndex = ref(0);
 const currentFilename = computed(() => modelStore.state.current?.filename || null);
 
-const TIER_LABEL = {
-  0: "Comfortable",
-  1: "Tight",
-  2: "Offload",
-  3: "Won't fit",
-};
-
-const tierFilters = [
-  { tier: 0, label: "Comfortable" },
-  { tier: 1, label: "Tight" },
-  { tier: 2, label: "Offload" },
-  { tier: 3, label: "Won't fit" },
-];
+// The fit levels of src/services/modelFit.service.js, best first, and their words.
+const FIT_TIERS = [0, 1, 2, 3];
+const TIER_KEYS = { 0: "modelLibrary.tier0", 1: "modelLibrary.tier1", 2: "modelLibrary.tier2", 3: "modelLibrary.tier3" };
+const TIER_TIPS = { 0: "modelLibrary.tier0Tip", 1: "modelLibrary.tier1Tip", 2: "modelLibrary.tier2Tip", 3: "modelLibrary.tier3Tip" };
+const tierLabel = (tier) => t(TIER_KEYS[tier]);
+const tierTip = (tier) => t(TIER_TIPS[tier]);
 
 // Default: hide "Won't fit" so the user sees something useful first.
 const activeTiers = ref(new Set([0, 1, 2]));
@@ -337,7 +356,7 @@ const allModels = computed(() => {
       };
       const mem = computeMemoryRequirements(m);
       const fit = computeFitTier(mem, sysInfo.value);
-      return { ...m, mem, fitTier: fit.tier, fitLabel: fit.label, fitReason: fit.reason };
+      return { ...m, mem, fitTier: fit.tier, fit };
     })
     .sort((a, b) => {
       if (a.fitTier !== b.fitTier) return a.fitTier - b.fitTier;
@@ -369,7 +388,7 @@ const visibleGroups = computed(() => {
   }
   return [...buckets.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([tier, models]) => ({ tier, label: TIER_LABEL[tier], models }));
+    .map(([tier, models]) => ({ tier, models }));
 });
 
 const activeModel = computed(() => visibleModels.value[activeIndex.value] || null);
@@ -387,17 +406,18 @@ function clampActiveIndex() {
 // ─────────────────────────────────────────────────────────────────────
 // FORMATTING — keep monospace + locale-aware where it counts
 // ─────────────────────────────────────────────────────────────────────
-const fmtBytes = (b) => {
-  const n = Number(b) || 0;
-  if (!n) return "—";
-  if (n < 1e9) return `${(n / 1e6).toFixed(0)} MB`;
-  return `${(n / 1e9).toFixed(1)} GB`;
-};
+// Sizes read as every download card reads them (src/utils/downloadPresentation.js), in the owner's number format.
+const sizeOf = (bytes) => downloadSize(bytes, number) || "—";
+// What the model downloads: its file's bytes when known, else the size an imported model came with.
+const diskOf = (model) => downloadSize(model.filesizeBytes, number) || model.filesize || "—";
 // What the model takes in all, from the fit service's estimate (its file, projector and context): one source with the
 // fit it is ranked by, never a typed figure. Unknown for a custom model without a size or a parameter count.
-const memoryOf = (model) => (model.mem.memoryGB > 0 ? `${model.mem.memoryGB} GB` : "—");
-const activeBn = (model) =>
-  ((model.activeParameters || model.parameters || 0) / 1e9).toFixed(1);
+const memoryOf = (model) => (model.mem.memoryGB > 0 ? sizeOf(model.mem.memoryGB * 1e9) : "—");
+// A MoE's active parameters, in billions.
+const activeOf = (model) => t("modelLibrary.billions", {
+  n: number((model.activeParameters || model.parameters || 0) / 1e9, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+});
+const percentOf = (value) => number((value || 0) / 100, { style: "percent" });
 
 // Show only the meaningful tail of the GGUF filename (last 38 chars
 // truncated mid-string). Filenames are hashes — full paths add noise.
@@ -414,19 +434,24 @@ const rowStatusClass = (model) => ({
   "bz-row__status--unfit":     model.fitTier === 3,
 });
 
-const rowStatusTitle = (model) => {
-  if (currentFilename.value === model.filename) return "Currently loaded";
-  if (availability[model.filename]) return "Downloaded · ready to load";
-  if (downloading[model.filename] != null) return `Downloading ${downloading[model.filename]} percent`;
-  if (model.fitTier === 3) return model.fitReason;
-  if (downloadErrors[model.filename]) return "Download failed · retry available";
-  return "Available to download";
+// Why the model fits as it does, in the owner's words, its figures as sizes.
+const fitReason = (model) => {
+  const figures = Object.fromEntries(Object.entries(model.fit.figures || {}).map(([name, bytes]) => [name, sizeOf(bytes)]));
+  return t(`modelLibrary.${model.fit.key}`, figures);
 };
-
-const rowAriaLabel = (model) => {
-  const status = rowStatusTitle(model);
-  return `${model.modelname}. ${model.filesize || "Unknown size"}. ${memoryOf(model)} memory. ${model.fitLabel}. ${status}.`;
+const rowStatus = (model) => {
+  if (currentFilename.value === model.filename) return t("modelLibrary.statusLoaded");
+  if (availability[model.filename]) return t("modelLibrary.statusReady");
+  if (downloading[model.filename] != null) return t("modelLibrary.statusDownloading", { percent: percentOf(downloading[model.filename]) });
+  if (failures[model.filename]?.download) return t("modelLibrary.statusFailed");
+  return t("modelLibrary.statusAvailable");
 };
+const rowAriaLabel = (model) => t("modelLibrary.rowLabel", {
+  name: model.modelname, disk: diskOf(model), memory: memoryOf(model), fit: tierLabel(model.fitTier), status: rowStatus(model),
+});
+const failureText = (filename) => (failures[filename] ? t(failures[filename].key) : "");
+// What the system said, without the IPC wrapper Electron puts around it.
+const detailOf = (error) => String(error?.message || error || "").replace(/^Error invoking remote method '[^']+': (Error: )?/, "") || null;
 
 const downloadSucceeded = (result) => {
   if (result === true) return true;
@@ -461,23 +486,22 @@ let _unsubProgress = null;
 async function onDownload(model) {
   if (!window.electronAPI?.downloadModel) return;
   if (!model.url) {
-    downloadErrors[model.filename] = "This model is local-only. Re-import it if the file is missing.";
+    failures[model.filename] = { key: "modelLibrary.localOnly", detail: null, download: false };
     return;
   }
   modelStore.setPreferred(model);
   downloading[model.filename] = 0;
-  delete downloadErrors[model.filename];
+  delete failures[model.filename];
   try {
     const result = await window.electronAPI.downloadModel(model.url, model.filename);
     if (downloadSucceeded(result)) {
       availability[model.filename] = true;
-    } else if (result?.canceled) {
-      downloadErrors[model.filename] = "Canceled";
-    } else {
-      downloadErrors[model.filename] = result?.error || "Download failed";
+    } else if (!result?.canceled) {
+      // A download the owner stopped is not a failure: the row offers Download again.
+      failures[model.filename] = { key: "modelLibrary.downloadFailed", detail: detailOf(result?.error), download: true };
     }
   } catch (error) {
-    downloadErrors[model.filename] = error?.message || "Download failed";
+    failures[model.filename] = { key: "modelLibrary.downloadFailed", detail: detailOf(error), download: true };
   } finally {
     delete downloading[model.filename];
   }
@@ -490,10 +514,16 @@ async function onCancelDownload(model) {
 
 async function onImportCustomModel() {
   if (!window.electronAPI?.importLocalModel) return;
-  const result = await window.electronAPI.importLocalModel();
+  importFailure.value = null;
+  let result;
+  try {
+    result = await window.electronAPI.importLocalModel();
+  } catch (error) {
+    result = { error: detailOf(error) || true };
+  }
   if (!result || result.canceled) return;
   if (result.error) {
-    alert(result.error);
+    importFailure.value = { detail: typeof result.error === "string" ? result.error : null };
     return;
   }
   await refreshCustomModels();
@@ -508,7 +538,7 @@ async function onLoad(model) {
   if (!window.electronAPI?.loadModel) return;
   if (model.fitTier === 3) return; // can't fit — block silently
   loading[model.filename] = true;
-  delete loadErrors[model.filename];
+  delete failures[model.filename];
   try {
     await window.electronAPI.loadModel({
       modelname: model.modelname,
@@ -534,7 +564,7 @@ async function onLoad(model) {
   } catch (e) {
     console.error("[ModelPicker] Load failed:", e);
     // Stay open on failure so the reason is visible next to the model.
-    loadErrors[model.filename] = String(e?.message || "Unable to load model").replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+    failures[model.filename] = { key: "modelLibrary.loadFailed", detail: detailOf(e), download: false };
   } finally {
     loading[model.filename] = false;
   }
@@ -542,8 +572,14 @@ async function onLoad(model) {
 
 async function onDelete(model) {
   if (!window.electronAPI?.deleteModel) return;
-  if (!confirm(`Remove the downloaded copy of ${model.modelname}?`)) return;
-  await window.electronAPI.deleteModel(model.filename);
+  if (!confirm(t("modelLibrary.confirmDelete", { name: model.modelname }))) return;
+  delete failures[model.filename];
+  try {
+    await window.electronAPI.deleteModel(model.filename);
+  } catch (error) {
+    failures[model.filename] = { key: "modelLibrary.deleteFailed", detail: detailOf(error), download: false };
+    return;
+  }
   availability[model.filename] = false;
   if (model.custom) await refreshCustomModels();
 }
@@ -705,6 +741,7 @@ onUnmounted(() => {
 
 .bz-picker__close { align-self: start; }
 .bz-row__error { color: var(--bz-danger); overflow-wrap: anywhere; }
+.bz-picker__notice { flex-basis: 100%; margin: 0; color: var(--bz-danger); }
 
 /* ─── Toolbar ─────────────────────────────────────────────────── */
 .bz-picker__toolbar {
@@ -730,7 +767,7 @@ onUnmounted(() => {
 }
 .bz-search:focus-within { border-color: var(--bz-border-brand); }
 .bz-search__icon {
-  font-size: 18px !important;
+  font-size: var(--bz-size-h3) !important;
   color: var(--bz-fg-low);
   margin-right: var(--bz-space-2);
 }
@@ -760,7 +797,7 @@ onUnmounted(() => {
 }
 
 .bz-picker__import .material-symbols-outlined {
-  font-size: 18px !important;
+  font-size: var(--bz-size-h3) !important;
 }
 
 .bz-chip {
@@ -899,7 +936,7 @@ onUnmounted(() => {
 .bz-stat {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--bz-space-1);
   min-width: 60px;
 }
 .bz-stat .bz-mono { color: var(--bz-fg); }
@@ -917,14 +954,14 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: var(--bz-space-2);
-  padding: 6px var(--bz-space-3);
+  padding: var(--bz-space-1) var(--bz-space-3);
   background: var(--bz-gradient-brand);
   color: var(--bz-on-accent);
   border-radius: var(--bz-r-pill);
   font-size: var(--bz-size-micro);
   letter-spacing: var(--bz-track-eyebrow);
   text-transform: uppercase;
-  font-weight: 400;
+  font-weight: var(--bz-weight-regular);
 }
 .bz-loaded-pill__dot {
   width: 6px; height: 6px;
@@ -968,7 +1005,7 @@ onUnmounted(() => {
   border-color: var(--bz-purple-300);
 }
 .bz-btn--ghost { background: var(--bz-canvas); }
-.bz-btn--running { padding-bottom: 4px; }
+.bz-btn--running { padding-bottom: var(--bz-space-1); }
 .bz-btn__progress {
   position: absolute;
   left: 0; right: 0; bottom: 0;
@@ -993,7 +1030,7 @@ onUnmounted(() => {
   color: var(--bz-fg);
   border-color: var(--bz-border-strong);
 }
-.bz-iconbtn .material-symbols-outlined { font-size: 18px !important; }
+.bz-iconbtn .material-symbols-outlined { font-size: var(--bz-size-h3) !important; }
 
 .bz-row__delete:hover {
   color: var(--bz-danger);
@@ -1031,12 +1068,31 @@ onUnmounted(() => {
 
 /* ─── Responsive ─────────────────────────────────────────────── */
 @media (max-width: 960px) {
+  /* The close button stays top right; the hardware reads in one line below the title. */
   .bz-picker__header {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
+  .bz-picker__close { grid-column: 2; grid-row: 1; }
+  .bz-hw {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--bz-space-4);
+  }
+  .bz-hw__row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--bz-space-1);
+  }
+  .bz-hw__value { text-align: left; max-width: 100%; }
   .bz-row {
     grid-template-columns: 8px 1fr auto;
   }
   .bz-row__stats { display: none; }
+}
+/* In a short window the header and filters scroll away with the list, so the list is never a sliver. */
+@media (max-height: 760px) {
+  .bz-picker__shell { overflow-y: auto; }
+  .bz-picker__body { flex: none; overflow: visible; }
 }
 </style>

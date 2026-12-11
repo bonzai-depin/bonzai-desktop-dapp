@@ -163,10 +163,10 @@
       "bulma": 1
     },
     "src/components/LlmModelPickerModal.vue": {
-      "untipped": 2,
-      "titles": 2,
+      "untipped": 0,
+      "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 25,
+      "uncatalogued": 0,
       "dynamic": 0,
       "legacy": 0,
       "bulma": 0

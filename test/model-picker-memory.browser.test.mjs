@@ -22,24 +22,33 @@ test('every model in the picker shows memory from the fit estimate, at least its
       const { listAllLLMs } = await import('/src/skills/flagship.js');
       const { computeMemoryRequirements } = await import('/src/services/modelFit.service.js');
       const { modelPicker } = await import('/src/services/modelPicker.service.js');
+      const { downloadSize } = await import('/src/utils/downloadPresentation.js');
+      const { i18n } = await import('/src/i18n/index.js');
+      const { vTip } = await import('/src/services/guide/tooltip.js');
       const { default: Picker } = await import('/src/components/LlmModelPickerModal.vue');
-      createApp({ render: () => h(Picker) }).mount('#app');
+      i18n.setLocale('en');
+      createApp({ render: () => h(Picker) }).directive('tip', vTip).mount('#app');
       modelPicker.show();
-      return listAllLLMs().map(model => ({ name: model.name, size: model.size, bytes: model.filesizeBytes + model.mmprojBytes,
-        memory: computeMemoryRequirements(model).memoryGB, moe: model.isMoE }));
+      // The estimate as the picker reads every size: the download cards' rule, in English here.
+      const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+      return listAllLLMs().map(model => {
+        const memory = computeMemoryRequirements(model).memoryGB;
+        return { name: model.name, filename: model.filename, bytes: model.filesizeBytes + model.mmprojBytes,
+          memory, memoryText: downloadSize(memory * 1e9, english), moe: model.isMoE };
+      });
     }, await servedDepsVersion(url));
     await page.locator('.bz-row').first().waitFor();
-    const rows = await page.locator('.bz-row').evaluateAll(rows => rows.map(row => ({ label: row.getAttribute('aria-label'),
+    const rows = await page.locator('.bz-row').evaluateAll(rows => rows.map(row => ({ filename: row.dataset.filename, label: row.getAttribute('aria-label'),
       stats: [...row.querySelectorAll('.bz-stat')].map(stat => [stat.querySelector('.bz-eyebrow').textContent.trim(), stat.querySelector('.bz-metric').textContent.trim()]) })));
     assert.ok(rows.length > 100, `every model is listed (${rows.length})`);
     let moe = 0;
     for (const row of rows) {
-      const model = expected.find(entry => row.label.startsWith(`${entry.name}. ${entry.size}. `));
+      const model = expected.find(entry => entry.filename === row.filename);
       assert.ok(model, `a catalog model: ${row.label}`);
       const stats = Object.fromEntries(row.stats);
-      assert.equal(stats.Memory, `${model.memory} GB`, `${model.name}: the fit estimate`);
-      assert.ok(model.memory * 1e9 >= model.bytes, `${model.name}: ${stats.Memory} for a ${model.size} download`);
-      assert.ok(row.label.includes(`. ${model.memory} GB memory. `), `${model.name}: the row says it to a screen reader`);
+      assert.equal(stats.Memory, model.memoryText, `${model.name}: the fit estimate`);
+      assert.ok(model.memory * 1e9 >= model.bytes, `${model.name}: ${stats.Memory} for a ${stats.Disk} download`);
+      assert.ok(row.label.startsWith(`${model.name}. `) && row.label.includes(`. Memory ${model.memoryText}. `), `${model.name}: the row says it to a screen reader`);
       assert.equal('VRAM' in stats, false, 'the whole model is not called VRAM');
       if (model.moe) { moe++; assert.match(stats.Active, /^[\d.]+ B$/, `${model.name}: its active part beside it`); }
     }
