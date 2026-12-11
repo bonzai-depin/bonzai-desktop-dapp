@@ -715,6 +715,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   // Refrigerant intervention sheets: read from the dossier, filled into the form the owner imports. Nothing is submitted.
   ipcMain.handle("db:gmao:fluidOrders", (_e, companyId) => gmaoFluidForms.orders(companyId));
   ipcMain.handle("db:gmao:fluidSheets", (_e, companyId, input) => gmaoFluidForms.sheets(companyId, input || {}));
+  ipcMain.handle("db:gmao:fluidYear", (_e, companyId, input) => gmaoFluidForms.year(companyId, input || {}));
+  ipcMain.handle("db:gmao:noteFluidYear", (_e, companyId, input) => { try { return gmaoFluidForms.noteYear(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:noteFluidSheet", (_e, companyId, input) => { try { return gmaoFluidForms.notePrepared(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:manuals", (_e, companyId) => gmaoManuals.list(companyId));
   ipcMain.handle("db:gmao:saveManual", (_e, companyId, input) => { try { return gmaoManuals.save(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });

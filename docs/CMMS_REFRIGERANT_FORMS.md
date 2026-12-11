@@ -46,6 +46,33 @@ Jamais écrit, et listé à l’écran comme restant à compléter : la nature d
 fréquence des contrôles, le détail A, B, C, D, E, l’installation de destination et le numéro de
 BSFF, la dénomination ADR/RID, le SIRET du détenteur, les signatures.
 
+## Chiffres de l’année
+
+À partir de tous les enregistrements de fluide de l’équipe, l’application compte pour une année
+civile le fluide chargé et le fluide récupéré, fluide par fluide, et les contrôles d’étanchéité
+faits sur chaque équipement, avec les fuites constatées et réparées. C’est une **préparation**
+du registre et de la déclaration annuelle : le responsable vérifie ces chiffres et déclare
+lui-même. Rien n’est déclaré ni envoyé.
+
+- Chaque chiffre s’ouvre sur les enregistrements dont il est la somme : jour, dossier, site,
+  équipement, circuit, masse. Les masses sont additionnées au milligramme.
+- Un enregistrement compte dans l’année de sa date, telle qu’elle a été saisie.
+- Un enregistrement qui ne peut pas être compté est nommé avec son motif, jamais compté pour
+  zéro : sans date (il est alors nommé sous chaque année), fluide qui n’est pas une désignation
+  (« Fréon »), charge ou récupération sans quantité, contrôle sans équipement désigné.
+- Ce que les dossiers ne contiennent pas n’est pas un chiffre : fluide acheté, cédé, en stock.
+- L’export est un fichier CSV dans la langue du responsable (totaux, puis chaque opération,
+  puis les contrôles, puis les enregistrements non comptés), fait sous son nom : la trace
+  `gmao.fluidYearPrepared` est écrite avant que le fichier existe. Une cellule qui commencerait
+  par `=`, `+`, `-` ou `@` est gardée comme du texte.
+
+Vérifié le 11 décembre 2026 sur EUR-Lex (texte du Journal officiel) : règlement (UE) 2024/573,
+article 5, contrôles d’étanchéité à partir de 5 tonnes équivalent CO2 de gaz de l’annexe I ou
+de 1 kg de gaz de la section 1 de l’annexe II, et leurs fréquences par seuil de charge. Non
+vérifié : les articles du code de l’environnement sur la déclaration annuelle (Légifrance a
+refusé la lecture automatisée ce jour-là) et la liste exacte des rubriques déclarées. Les
+chiffres ne sont donc pas rangés par rubrique : ils sont donnés par fluide et par équipement.
+
 ## Trackdéchets
 
 Aucun envoi n’est construit. Le faire demande un compte et un jeton du responsable, des essais
@@ -59,3 +86,8 @@ dans la fenêtre), `src/main/db/repos/gmaoFluidForms.js` (lecture du dossier, tr
 `gmao.fluidSheetPrepared`), `src/components/company/CompanyFluidForms.vue`.
 Tests : `test/cerfa-15497.test.mjs` (avec un formulaire de substitution portant les mêmes noms
 de champs ; le fichier officiel n’est pas dans le dépôt), `test/fixtures/company/fluid-forms.js`.
+
+Chiffres de l’année : `src/shared/refrigerantYear.js` (compte, lignes de l’export, CSV),
+`gmaoFluidForms.js` (`year`, `noteYear`), `src/components/company/CompanyRefrigerantYear.vue`.
+Tests : `test/refrigerant-year.test.mjs`, `test/refrigerant-year.browser.test.mjs`, et la même
+fixture.

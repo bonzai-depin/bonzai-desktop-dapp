@@ -124,6 +124,7 @@
         <CompanyDutyHours v-if="!clientId" ref="dutyPanel" :company-id="store.state.activeId" :duty="data.duty" :on-call="data.onCall || []" :sites="(data.sites || []).map((site) => ({ id: site.id, name: site.name }))" :now="now" @changed="store.refreshActive()" />
         <CompanyEquipmentManuals v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyFluidForms v-if="!clientId" :company-id="store.state.activeId" />
+        <CompanyRefrigerantYear v-if="!clientId" :company-id="store.state.activeId" />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
         <div class="ops-metrics" data-tour="today-metrics">
           <button
@@ -1938,6 +1939,7 @@ import { vTip } from "../../services/company/guide/tooltip.js";
 import { orderDeadlines } from "../../shared/dutyHours.js";
 import CompanyEquipmentManuals from "./CompanyEquipmentManuals.vue";
 import CompanyFluidForms from "./CompanyFluidForms.vue";
+import CompanyRefrigerantYear from "./CompanyRefrigerantYear.vue";
 import CompanyExportMapping from "./CompanyExportMapping.vue";
 import CompanyMaintenanceAutomation from "./CompanyMaintenanceAutomation.vue";
 import * as gmaoApi from "../../services/company/gmao.js";

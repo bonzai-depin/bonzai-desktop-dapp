@@ -1,6 +1,7 @@
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import { interventionSheets, normalizeOperator, CERFA_15497 } from "../../../shared/cerfa15497.js";
+import { refrigerantYear, recordYear } from "../../../shared/refrigerantYear.js";
 
 /**
  * Refrigerant intervention sheets, prepared from the fluid records of a work order. This reads
@@ -10,6 +11,7 @@ import { interventionSheets, normalizeOperator, CERFA_15497 } from "../../../sha
 const db = () => get().db;
 const team = (companyId) => { if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found."); };
 const parse = (v) => { try { return JSON.parse(v) || {}; } catch { return {}; } };
+const assetLabel = (a) => [a.asset_code, a.equipment_type, a.brand, a.model_reference, a.serial_number && `n° ${a.serial_number}`].filter(Boolean).join(" · ").slice(0, 200);
 
 /** Work orders that carry refrigerant records, most recent first. */
 export function orders(companyId) {
@@ -28,7 +30,7 @@ export function sheets(companyId, { workOrderId, operator } = {}) {
   const client = o.client_id ? db().prepare("SELECT name, address FROM gmao_clients WHERE id=? AND company_id=?").get(o.client_id, companyId) : null;
   const records = db().prepare("SELECT data FROM gmao_case_records WHERE company_id=? AND work_order_id=? AND kind='fluid' ORDER BY created_at, id").all(companyId, o.id).map((r) => parse(r.data));
   const assets = db().prepare("SELECT id, asset_code, equipment_type, brand, model_reference, serial_number FROM gmao_assets WHERE company_id=? AND site_id=?").all(companyId, o.site_id)
-    .map((a) => ({ id: a.id, label: [a.asset_code, a.equipment_type, a.brand, a.model_reference, a.serial_number && `n° ${a.serial_number}`].filter(Boolean).join(" · ").slice(0, 200) }));
+    .map((a) => ({ id: a.id, label: assetLabel(a) }));
   return { form: CERFA_15497.number, checkedOn: CERFA_15497.checkedOn, sheets: interventionSheets({ order: { number: o.client_oi_number || o.work_order_number, title: o.title }, client: client || {}, operator: normalizeOperator(operator || {}), records, assets }) };
 }
 
@@ -38,5 +40,32 @@ export function notePrepared(companyId, { workOrderId, preparedBy } = {}) {
   const o = db().prepare("SELECT work_order_number, client_oi_number FROM gmao_work_orders WHERE id=? AND company_id=?").get(workOrderId, companyId);
   if (!o) throw new Error("Work order not found in this team.");
   audit.append(companyId, { kind: "gmao", action: "gmao.fluidSheetPrepared", status: "prepared", note: `${o.client_oi_number || o.work_order_number} · Cerfa ${CERFA_15497.number}`, actor: String(preparedBy || "").trim().slice(0, 120) || null });
+  return { noted: true };
+}
+
+/**
+ * A year of the team's refrigerant operations, from every fluid record it holds: what was charged and recovered,
+ * fluid by fluid, and the leak checks made on each piece of equipment, each figure with the records it is the sum
+ * of and every record that cannot be counted named (refrigerantYear.js). `years` are those with a dated record,
+ * latest first; with no year asked, the latest. It reads only: nothing is declared, sent or changed.
+ */
+export function year(companyId, { year: asked } = {}) {
+  team(companyId);
+  const assets = new Map(db().prepare("SELECT id, asset_code, equipment_type, brand, model_reference, serial_number FROM gmao_assets WHERE company_id=?").all(companyId).map((a) => [a.id, assetLabel(a)]));
+  const records = db().prepare(`SELECT r.id, r.data, r.work_order_id, o.work_order_number, o.client_oi_number, COALESCE(s.name, rs.name) AS site
+    FROM gmao_case_records r LEFT JOIN gmao_work_orders o ON o.id=r.work_order_id LEFT JOIN gmao_sites s ON s.id=o.site_id LEFT JOIN gmao_sites rs ON rs.id=r.site_id
+    WHERE r.company_id=? AND r.kind='fluid' ORDER BY r.created_at, r.id`).all(companyId)
+    .map((r) => { const data = parse(r.data); return { ...data, id: r.id, workOrderId: r.work_order_id || null, order: r.client_oi_number || r.work_order_number || "", site: r.site || "", equipment: assets.get(data.assetId) || "" }; });
+  const years = [...new Set(records.map(recordYear).filter(Boolean))].sort().reverse();
+  return { years, ...refrigerantYear({ year: /^\d{4}$/.test(String(asked ?? "")) ? String(asked) : years[0] || "", records }) };
+}
+
+/** Leaves a trace that a year's figures were exported, by whom. The file is the owner's to check and to file. */
+export function noteYear(companyId, { year: of, preparedBy } = {}) {
+  team(companyId);
+  if (!/^\d{4}$/.test(String(of ?? ""))) throw new Error("Choose the year.");
+  const by = String(preparedBy || "").trim().slice(0, 120);
+  if (!by) throw new Error("Name who prepares this.");
+  audit.append(companyId, { kind: "gmao", action: "gmao.fluidYearPrepared", status: "prepared", note: String(of), actor: by });
   return { noted: true };
 }
