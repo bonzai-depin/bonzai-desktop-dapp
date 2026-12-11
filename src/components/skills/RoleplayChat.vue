@@ -38,12 +38,7 @@
       </div>
       <!-- What a companion import did: how many joined, how many the rules turned away, or why nothing could be read.
            What the reader or the rules said is in the tip. -->
-      <div v-if="importNotice" class="bz-notice roleplay-import-notice" :class="'bz-notice--' + importNotice.tone" :role="importNotice.tone === 'danger' ? 'alert' : 'status'">
-        <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">{{ { success: 'check_circle', warning: 'warning', info: 'info' }[importNotice.tone] || 'error' }}</span>
-        <p class="bz-notice__body" :tabindex="importNotice.detail ? 0 : undefined"
-          v-tip="importNotice.detail ? { name: $t('agentScreen.errorDetail'), text: importNotice.detail } : ''">{{ importNoticeText }}</p>
-        <BzCloseButton size="sm" @click="importNotice = null" />
-      </div>
+      <RoleplayImportNotice v-if="importNotice?.source === 'companions'" :notice="importNotice" :text="importNoticeText" @close="importNotice = null" />
       <!-- Companion Selection -->
       <div class="models__activity--payouts mb-5">
         <div v-if="!managementOnly" class="section-header">
@@ -576,6 +571,8 @@
             </button>
           </div>
         </div>
+        <!-- What a session import did; a session whose companion breaks the companion rules is named in the tip. -->
+        <RoleplayImportNotice v-if="importNotice?.source === 'sessions'" :notice="importNotice" :text="importNoticeText" @close="importNotice = null" />
         <input
           ref="importInput"
           type="file"
@@ -688,6 +685,8 @@
             </button>
           </div>
         </div>
+        <!-- What a scenario import did. -->
+        <RoleplayImportNotice v-if="importNotice?.source === 'scenarios'" :notice="importNotice" :text="importNoticeText" @close="importNotice = null" />
         <hr />
         <!-- Scenarios (unified list - all user-created) -->
         <p v-if="scenarioImageError" class="bz-notice bz-notice--danger" role="alert">{{ scenarioImageError }}</p>
@@ -2501,6 +2500,7 @@ import * as roleplayStore from "../../services/roleplayStore.service.js";
 import { themeService } from "../../services/theme.service.js";
 import { moltbookService } from "../../services/moltbook.service.js";
 import BzCloseButton from "../BzCloseButton.vue";
+import RoleplayImportNotice from "./RoleplayImportNotice.vue";
 import BonzaiWaveform from "../BonzaiWaveform.vue";
 import { companionService, Gender } from "../../services/companion.service.js";
 import { CONFIG, ECONOMY_NETWORK_KEY } from "../../config/web3.config.js";
@@ -2569,6 +2569,7 @@ export default {
     AgentCreator, AgentTeamServices, PublicAgentSession, ChatWorkflowResult,
     DownloadRequirement,
     BzCloseButton,
+    RoleplayImportNotice,
     BonzaiWaveform,
   },
   props: {
@@ -3665,7 +3666,7 @@ export default {
         selectedCompanion.value.id ||
         `custom_${selectedCompanion.value.name?.toLowerCase().replace(/\s+/g, "_")}`;
       return Object.entries(savedSessions.value)
-        .filter(([key]) => key.startsWith(companionId + "__"))
+        .filter(([key, session]) => key.startsWith(companionId + "__") && validateCompanionAge(session?.companion).valid)
         .map(([key, session]) => ({
           key,
           ...session,
@@ -3817,7 +3818,8 @@ export default {
     // Load a specific session by key
     const loadSession = async (key) => {
       const session = savedSessions.value[key];
-      if (!session) return false;
+      // The roster's own net: a session whose companion fails the age check is never resumed (nor listed).
+      if (!session || !validateCompanionAge(session.companion).valid) return false;
 
       selectedCompanion.value = session.companion;
       selectedScenario.value = session.scenario;
@@ -4869,56 +4871,21 @@ export default {
     const handleImportSession = async (event) => {
       const file = event.target.files?.[0];
       if (!file) return;
+      importNotice.value = null;
+      const said = (tone, sentences, detail = "") => { importNotice.value = { source: "sessions", tone, sentences, detail }; };
+      // The companions a session file brings follow the creator's rules, as a companion import does: a session whose
+      // companion breaks them is not imported, and each one turned away is named in the tip with the rule it breaks.
+      const reasons = new Set();
+      const turnedAway = (companion, verdict) => reasons.add(`${companion?.name || "?"}: ${companionRuleText(verdict)}`);
 
       try {
-        const text = await file.text();
-        const importedData = JSON.parse(text);
-        if (importedData.relationshipTracks) await importJourneys(importedData.relationshipTracks);
-
-        // Check if it's a single session or multiple sessions
-        if (importedData.sessions) {
-          // Multiple sessions export format
-          const sessions = importedData.sessions;
-          let importedCount = 0;
-
-          for (const [key, session] of Object.entries(sessions)) {
-            if (session.companion && session.scenario && session.history) {
-              savedSessions.value[key] = session;
-              importedCount++;
-            }
-          }
-
-          // Also import companions if present
-          if (
-            importedData.customCompanions &&
-            Array.isArray(importedData.customCompanions)
-          ) {
-            for (const companion of importedData.customCompanions) {
-              const existingIdx = companions.value.findIndex(
-                (c) => c.name.toLowerCase() === companion.name.toLowerCase(),
-              );
-              if (existingIdx < 0) {
-                companions.value.push(companion);
-              }
-            }
-            await saveCompanions();
-          }
-
-          // Save sessions to store
-          if (window.electronAPI?.store?.set) {
-            const plainSessions = JSON.parse(
-              JSON.stringify(toRaw(savedSessions.value)),
-            );
-            // Phase 4b: SQLite-backed via roleplayStore — incremental
-          // session upsert + new-message insert; legacy electron-store
-          // mirror kept for one release.
-          await roleplayStore.saveSessions(plainSessions);
-          }
-
-          console.log(`[Roleplay] Imported ${importedCount} sessions`);
-          alert(`Successfully imported ${importedCount} session(s)`);
-        } else if (importedData.companion && importedData.scenario) {
-          // Single session format
+        const importedData = JSON.parse(await file.text());
+        // The sessions in the file, each under the key it was saved with; a single session's key is made as it was then.
+        let entries;
+        if (isRecord(importedData) && isRecord(importedData.sessions)) {
+          entries = Object.entries(importedData.sessions)
+            .filter(([, session]) => isRecord(session) && isRecord(session.companion) && isRecord(session.scenario) && Array.isArray(session.history));
+        } else if (isRecord(importedData) && isRecord(importedData.companion) && isRecord(importedData.scenario)) {
           const baseKey = getSessionKey(
             importedData.companion,
             importedData.scenario,
@@ -4926,35 +4893,74 @@ export default {
             importedData.settings?.responseMode || "text+image",
           );
           const key = baseKey && importedData.settings?.journeyTrackId ? `${baseKey}__${importedData.settings.journeyTrackId}` : baseKey;
-
-          if (key) {
-            savedSessions.value[key] = importedData;
-
-            if (window.electronAPI?.store?.set) {
-              const plainSessions = JSON.parse(
-                JSON.stringify(toRaw(savedSessions.value)),
-              );
-              // Phase 4b: SQLite-backed via roleplayStore — incremental
-          // session upsert + new-message insert; legacy electron-store
-          // mirror kept for one release.
-          await roleplayStore.saveSessions(plainSessions);
-            }
-
-            console.log(`[Roleplay] Imported session: ${key}`);
-            alert(
-              `Successfully imported session with ${importedData.companion.name}`,
-            );
-          }
+          entries = key ? [[key, importedData]] : [];
         } else {
-          alert("Invalid session file format");
+          said("danger", [["agentScreen.sessionImportInvalid"]]);
+          return;
         }
-      } catch (e) {
-        console.error("[Roleplay] Import failed:", e);
-        alert(`Import failed: ${e.message}`);
-      }
+        if (importedData.relationshipTracks) await importJourneys(importedData.relationshipTracks);
 
-      // Reset input
-      event.target.value = "";
+        let importedCount = 0, rejectedSessions = 0;
+        for (const [key, session] of entries) {
+          const verdict = checkCompanion(session.companion);
+          if (!verdict.valid) {
+            rejectedSessions++;
+            turnedAway(session.companion, verdict);
+            continue;
+          }
+          savedSessions.value[key] = { ...session, companion: verdict.companion };
+          importedCount++;
+        }
+
+        // The file's own companions join the roster under the same rules, unless one of that name is there already.
+        let addedCompanions = 0, rejectedCompanions = 0;
+        if (Array.isArray(importedData.customCompanions)) {
+          for (const entry of importedData.customCompanions) {
+            if (!isRecord(entry) || typeof entry.name !== "string" || !entry.name.trim()) continue;
+            const verdict = checkCompanion(entry);
+            if (!verdict.valid) {
+              rejectedCompanions++;
+              turnedAway(entry, verdict);
+              continue;
+            }
+            const name = entry.name.toLowerCase();
+            if (companions.value.some((c) => String(c.name || "").toLowerCase() === name)) continue;
+            const companion = verdict.companion;
+            // The roster keeps each companion under its own id, as a companion import gives one.
+            if (!companion.id) companion.id = `companion_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+            companions.value.push(companion);
+            addedCompanions++;
+          }
+        }
+
+        if (importedCount && window.electronAPI?.store?.set) {
+          const plainSessions = JSON.parse(JSON.stringify(toRaw(savedSessions.value)));
+          // SQLite-backed via roleplayStore: incremental session upsert and new-message insert.
+          await roleplayStore.saveSessions(plainSessions);
+        }
+        // A roster that cannot be saved says so in its own alert, with what the store said; this notice then says only
+        // what the sessions did.
+        if (addedCompanions) { try { await saveCompanions(); } catch { addedCompanions = 0; } }
+        if (!importedCount && !addedCompanions && !reasons.size && rosterSaveError.value) return;
+
+        const sentences = [
+          ...(importedCount ? [["agentScreen.importedSessions", importedCount]] : []),
+          ...(addedCompanions ? [["agentScreen.importedCompanions", addedCompanions]] : []),
+          ...(rejectedSessions ? [["agentScreen.sessionRejected", rejectedSessions]] : []),
+          ...(rejectedCompanions ? [["agentScreen.importRejected", rejectedCompanions]] : []),
+        ];
+        const detail = [...reasons].join(" ");
+        if (importedCount || addedCompanions) said(reasons.size ? "warning" : "success", sentences, detail);
+        else if (reasons.size) said("danger", sentences, detail);
+        else said("info", [["agentScreen.sessionImportNothingNew"]]);
+      } catch (e) {
+        // A file that is not JSON, or sessions that cannot be saved: the catalog's sentence, what was said in the tip.
+        console.error("[Roleplay] Session import failed:", e);
+        said("danger", [["agentScreen.sessionImportFailed"]], e?.message || "");
+      } finally {
+        // The same file can be chosen again.
+        event.target.value = "";
+      }
     };
 
     const exportSession = async (key) => {
@@ -6130,8 +6136,11 @@ export default {
 
     const companionImportInput = ref(null);
     const scenarioImportInput = ref(null);
-    // What the last companion import did, for the roster's notice: { tone, sentences: [[key, count]], detail }.
+    // What the last import did, in the notice of the section that started it:
+    // { source: 'companions' | 'scenarios' | 'sessions', tone, sentences: [[key, count]], detail }.
     const importNotice = ref(null);
+    // An export is an object; null, a number or a list in its place is not one.
+    const isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     const importNoticeText = computed(() => (importNotice.value?.sentences || [])
       .map(([key, count]) => i18n.tc(key, count ?? 1)).join(' '));
 
@@ -6203,7 +6212,6 @@ export default {
       importNotice.value = null;
       const reasons = [];
       const imported = [];
-      const isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
       try {
         const text = await file.text();
@@ -6252,7 +6260,7 @@ export default {
 
         // Anything but an export's object (null, a number, a list) is not a companion export.
         if (!isRecord(importedData)) {
-          importNotice.value = { tone: 'danger', sentences: [['agentScreen.importInvalid']] };
+          importNotice.value = { source: 'companions', tone: 'danger', sentences: [['agentScreen.importInvalid']] };
           return;
         }
         if (
@@ -6270,7 +6278,7 @@ export default {
           // Single companion
           importCompanion(importedData.companion);
         } else {
-          importNotice.value = { tone: 'danger', sentences: [['agentScreen.importInvalid']] };
+          importNotice.value = { source: 'companions', tone: 'danger', sentences: [['agentScreen.importInvalid']] };
           return;
         }
 
@@ -6280,19 +6288,19 @@ export default {
         if (importedCount > 0) {
           // A roster that cannot be saved says so in its own alert, with what the store said: no second notice.
           try { await saveCompanions(); } catch { return; }
-          importNotice.value = { tone: rejected.length ? 'warning' : 'success', sentences: [['agentScreen.importedCompanions', importedCount], ...rejected], detail };
+          importNotice.value = { source: 'companions', tone: rejected.length ? 'warning' : 'success', sentences: [['agentScreen.importedCompanions', importedCount], ...rejected], detail };
           // Focus shows the first companion the import brought, in the roster; it is not chosen for the owner.
           carouselId.value = imported[0];
           await nextTick();
           carouselButtons.value[imported[0]]?.focus();
         } else if (rejected.length) {
-          importNotice.value = { tone: 'danger', sentences: rejected, detail };
+          importNotice.value = { source: 'companions', tone: 'danger', sentences: rejected, detail };
         } else {
-          importNotice.value = { tone: 'info', sentences: [['agentScreen.importNothingNew']] };
+          importNotice.value = { source: 'companions', tone: 'info', sentences: [['agentScreen.importNothingNew']] };
         }
       } catch (e) {
         console.error("[Roleplay] Companion import failed:", e);
-        importNotice.value = { tone: 'danger', sentences: [['agentScreen.importFailed']], detail: e?.message || '' };
+        importNotice.value = { source: 'companions', tone: 'danger', sentences: [['agentScreen.importFailed']], detail: e?.message || '' };
       } finally {
         // The same file can be chosen again.
         event.target.value = "";
@@ -6364,71 +6372,55 @@ export default {
     const handleScenarioImport = async (event) => {
       const file = event.target.files?.[0];
       if (!file) return;
+      importNotice.value = null;
+      const said = (tone, sentences, detail = "") => { importNotice.value = { source: "scenarios", tone, sentences, detail }; };
 
       try {
-        const text = await file.text();
-        const importedData = JSON.parse(text);
+        const importedData = JSON.parse(await file.text());
+        // Anything but a scenario export (null, a number, a list, another export) is said as such.
+        let list;
+        if (isRecord(importedData) && importedData.type === "bonzai-scenarios" && Array.isArray(importedData.scenarios)) {
+          list = importedData.scenarios;
+        } else if (isRecord(importedData) && importedData.type === "bonzai-scenario" && isRecord(importedData.scenario)) {
+          list = [importedData.scenario];
+        } else {
+          said("danger", [["agentScreen.scenarioImportInvalid"]]);
+          return;
+        }
 
         let importedCount = 0;
-
-        const importScenario = (scenario) => {
-          if (!scenario.name) return;
-
-          // Check if already exists by name
-          const exists = scenarios.value.some(
-            (s) => s.name.toLowerCase() === scenario.name.toLowerCase(),
-          );
-          if (!exists) {
-            // Generate new ID if needed
+        for (const scenario of list) {
+          // An entry without a name is not a scenario: it is passed over, as one already in the list is.
+          if (!isRecord(scenario) || typeof scenario.name !== "string" || !scenario.name.trim()) continue;
+          const name = scenario.name.toLowerCase();
+          const idx = scenarios.value.findIndex((s) => String(s.name || "").toLowerCase() === name);
+          if (idx < 0) {
             if (!scenario.id) {
               scenario.id = `scenario_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
             }
             scenarios.value.push(scenario);
             importedCount++;
-          } else {
-            // Update existing if it has a new image
-            const idx = scenarios.value.findIndex(
-              (s) => s.name.toLowerCase() === scenario.name.toLowerCase(),
-            );
-            if (idx >= 0 && scenario.image && !scenarios.value[idx].image) {
-              scenarios.value[idx].image = scenario.image;
-              importedCount++;
-            }
+          } else if (scenario.image && !scenarios.value[idx].image) {
+            // One already in the list takes the file's image when it has none.
+            scenarios.value[idx].image = scenario.image;
+            importedCount++;
           }
-        };
-
-        if (
-          importedData.type === "bonzai-scenarios" &&
-          importedData.scenarios
-        ) {
-          // Multiple scenarios
-          for (const scenario of importedData.scenarios) {
-            importScenario(scenario);
-          }
-        } else if (
-          importedData.type === "bonzai-scenario" &&
-          importedData.scenario
-        ) {
-          // Single scenario
-          importScenario(importedData.scenario);
-        } else {
-          alert("Invalid scenario file format");
-          return;
         }
 
         if (importedCount > 0) {
           await saveScenarios();
-          alert(`Successfully imported ${importedCount} scenario(s)`);
+          said("success", [["agentScreen.importedScenarios", importedCount]]);
         } else {
-          alert("No scenarios imported (may already exist)");
+          said("info", [["agentScreen.scenarioImportNothingNew"]]);
         }
       } catch (e) {
+        // A file that is not JSON, or a list that cannot be saved: the catalog's sentence, what was said in the tip.
         console.error("[Roleplay] Scenario import failed:", e);
-        alert("Failed to import scenarios: " + e.message);
+        said("danger", [["agentScreen.scenarioImportFailed"]], e?.message || "");
+      } finally {
+        // The same file can be chosen again.
+        event.target.value = "";
       }
-
-      // Reset input
-      event.target.value = "";
     };
 
     const formatResponseMode = (mode) => {

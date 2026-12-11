@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { agentScreenMessages } from '../src/i18n/screen-agents.js';
+import { moduleStub } from './helpers/module-stub.mjs';
 
 // Importing companions in Roleplay says what happened in the catalog's notice, in the owner's language, never in a
 // native dialog: how many joined the roster, how many were turned away by the companion rules, the creator's own
@@ -106,6 +107,119 @@ test('a companion import says what it did in the catalog\'s notice, and puts foc
     const russian = (await tip()).text;
     assert.equal(russian, `Robo: ${ru.ruleNotHuman} Elder Vance: ${rule(ru, 'ruleAgeRange')}`);
     assert.doesNotMatch(russian.replace(/Robo|Elder Vance/g, ''), /[A-Za-z]/, 'no English');
+
+    assert.deepEqual(dialogs, [], 'no native dialog');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// A scenario import and a session import say what they did in their own section's notice, never in a native dialog.
+// A session file's companions follow the creator's rules: a session whose companion breaks them is not imported, nor
+// is a companion the file brings, each named in the tip. A session saved before, whose companion fails the age check,
+// is neither listed nor resumed.
+test('scenario and session imports say what they did in their own section, and follow the companion rules', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const dialogs = [];
+    page.on('dialog', dialog => { dialogs.push(dialog.message()); dialog.dismiss(); });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const deps = await servedDepsVersion(url);
+    // Level-4 access, stood in for: the sessions section shows only with it. No wallet is read.
+    const access = await moduleStub('src/composables/useBonzaiWeb3.js', `import { ref } from '/node_modules/.vite/deps/vue.js?v=${deps}';
+export const useBonzaiWeb3 = () => ({ hasAccess: ref(true), isConnected: ref(false), walletAddress: ref(null), connect: async () => {}, highestLevel: ref(4) });
+export default useBonzaiWeb3;`);
+    await page.route('**/src/composables/useBonzaiWeb3.js*', route => route.fulfill({ contentType: 'application/javascript', body: access }));
+    await page.route('**/pipelines/plan', route => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', route => route.fulfill({ json: { ok: true } }));
+    await page.goto(new URL('/src/assets/tokens.css', url).href);
+    await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/notices.css"><div id="test"></div>');
+    const featured = await page.evaluate(async servedDeps => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const storeSource = await (await fetch('/src/stores/web3.store.js')).text();
+      const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
+      const { default: Roleplay } = await import('/src/components/skills/RoleplayChat.vue');
+      const { roleplayCompanion, DEFAULT_COMPANIONS } = await import('/src/skills/flagship.js');
+      const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+      const { createI18nPlugin, i18n } = await import(compiled.match(/from ["']([^"']*\/i18n\/index\.js[^"']*)["']/)[1]);
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      i18n.setLocale('en');
+      window.setLocale = locale => i18n.setLocale(locale);
+      const first = (Array.isArray(DEFAULT_COMPANIONS) ? DEFAULT_COMPANIONS : Object.values(DEFAULT_COMPANIONS))[0];
+      // A session saved before the rules, under the first companion's id, whose companion is 16: never listed.
+      const old = { companion: { ...first, age: 16 }, scenario: { id: 'old_scene', name: 'Old scene' }, history: [{ role: 'user', content: 'Hello' }], settings: {} };
+      // The device's store: what was saved is read back.
+      window.saved = { roleplaySessions: { [`${first.id}__old_scene__pg13__text+image`]: old } };
+      window.electronAPI = { store: {
+        get: async (key, fallback) => key in window.saved ? structuredClone(window.saved[key]) : fallback,
+        set: async (key, value) => { window.saved[key] = structuredClone(value); },
+      } };
+      createApp({ render: () => h(Roleplay, { skill: roleplayCompanion }) })
+        .use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#test');
+      return first;
+    }, deps);
+    // Its portrait chooses it.
+    await page.getByRole('region', { name: 'Companion selector' }).getByRole('button', { name: featured.name, exact: true }).first().click();
+    await page.getByRole('heading', { name: `Roleplay Sessions with ${featured.name}` }).waitFor();
+    const sessions = page.locator('.sessions-header').locator('..');
+    await sessions.waitFor();
+    assert.equal(await sessions.locator('.saved-session-card').count(), 0, 'the session whose companion is 16 is not listed');
+
+    const notice = page.locator('.roleplay-import-notice');
+    const body = () => notice.locator('.bz-notice__body');
+    const tip = () => body().evaluate(element => element.__bzTip);
+    const importing = async (input, upload, text) => {
+      await input.setInputFiles(upload);
+      await notice.filter({ hasText: text }).waitFor();
+      return (await body().textContent()).trim();
+    };
+
+    // Scenarios: the notice is in the scenario section, never at the roster's top.
+    const scenarioInput = page.locator('input[type=file][accept=".json"]').nth(1);
+    const scenarioSection = page.getByRole('button', { name: 'Import scenarios' }).locator('xpath=ancestor::div[contains(@class, "models__activity--payouts")][1]');
+    assert.equal(await importing(scenarioInput, file('other.json', { type: 'bonzai-companions', companions: [] }), 'not a scenario export'), 'This file is not a scenario export from BonzAI.');
+    assert.equal(await notice.getAttribute('role'), 'alert');
+    assert.equal(await scenarioSection.locator('.roleplay-import-notice').count(), 1, 'said in the scenario section');
+    for (const [name, text] of [['null.json', 'null'], ['list.json', '[{"name": "Harbor"}]']])
+      assert.equal(await importing(scenarioInput, file(name, text), 'not a scenario export'), 'This file is not a scenario export from BonzAI.', name);
+    assert.equal(await importing(scenarioInput, file('broken.json', '{"type": "bonzai-scenarios", '), 'could not be imported'), 'The scenarios could not be imported.');
+    assert.match((await tip()).text, /JSON/, 'what the reader said is in the tip only');
+    const scenes = file('scenes.json', { type: 'bonzai-scenarios', scenarios: [{ name: 'Night Harbor', description: 'A quiet dock.' }, { name: 'Rooftop Garden' }, null, { description: 'no name' }] });
+    assert.equal(await importing(scenarioInput, scenes, 'imported'), '2 scenarios imported.');
+    assert.ok(await notice.evaluate(element => element.classList.contains('bz-notice--success')));
+    assert.equal(await importing(scenarioInput, scenes, 'No new scenarios'), 'No new scenarios in this file: each one is already in your list or has no name.');
+    assert.ok(await notice.evaluate(element => element.classList.contains('bz-notice--info')));
+
+    // Sessions: one with this companion, one whose companion is 16, and the file's own companions, one a robot.
+    const sessionInput = page.locator('input[type=file][accept=".json"]').nth(2);
+    assert.equal(await importing(sessionInput, file('notes.json', [1, 2]), 'not a session export'), 'This file is not a session export from BonzAI.');
+    assert.equal(await sessions.locator('.roleplay-import-notice').count(), 1, 'said in the sessions section');
+    const scene = { id: 'night_harbor', name: 'Night Harbor' };
+    const backup = file('sessions.json', {
+      sessions: {
+        [`${featured.id}__night_harbor__pg13__text+image`]: { companion: featured, scenario: scene, history: [{ role: 'user', content: 'Good evening' }], settings: {} },
+        young__night_harbor__pg13__text: { companion: adult('Young One', 16), scenario: scene, history: [], settings: {} },
+        incomplete: { companion: featured, scenario: scene },
+      },
+      customCompanions: [adult('Nadia Brook', 33), robot],
+    });
+    assert.equal(await importing(sessionInput, backup, 'imported'),
+      '1 session imported. 1 companion imported. 1 session was not imported: companions must be adult humans, 21 to 60. 1 companion was not imported: companions must be adult humans, 21 to 60.');
+    assert.ok(await notice.evaluate(element => element.classList.contains('bz-notice--warning')));
+    assert.equal((await tip()).text, `Young One: ${rule(en, 'ruleAgeRange')} Robo: ${en.ruleNotHuman}`);
+    assert.equal(await sessions.locator('.saved-session-card').count(), 1, 'the session with this companion is listed; the one saved before is not');
+    assert.deepEqual(Object.keys(await page.evaluate(() => window.saved.roleplaySessions || {})).sort(),
+      [`${featured.id}__night_harbor__pg13__text+image`, `${featured.id}__old_scene__pg13__text+image`].sort(), 'the turned-away session is not saved');
+    // Only a session whose companion breaks the rules: nothing imported, said as a failure, in French.
+    await page.evaluate(() => window.setLocale('fr'));
+    const onlyYoung = file('young.json', { companion: adult('Petite', 12), scenario: scene, settings: {} });
+    assert.equal(await importing(sessionInput, onlyYoung, 'pas été importée'), fr.sessionRejected.split(' | ')[0]);
+    assert.ok(await notice.evaluate(element => element.classList.contains('bz-notice--danger')));
+    assert.equal((await tip()).text, `Petite: ${rule(fr, 'ruleAgeRange')}`);
+    await notice.getByRole('button').click();
+    await notice.waitFor({ state: 'detached' });
 
     assert.deepEqual(dialogs, [], 'no native dialog');
     assert.deepEqual(errors, []);

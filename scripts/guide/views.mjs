@@ -31,7 +31,7 @@ export const VIEWS = [
   // The 3D player gets control hints, not a tour (G3); the player itself is drawn by gen3d's runtime.
   { id: "3d", kind: "view", name: "3D: generate, edit and build", files: at("Generative3D.vue", "ThreeViewer.vue", "gen3d/ExampleLibrary.vue", "gen3d/SceneEditor.vue", "gen3d/LevelEditor.vue", "gen3d/GameRulesPanel.vue"), state: "pending", reason: PENDING },
   { id: "mint", kind: "dialog", name: "Mint and tokenize", files: at("MintModal.vue", "Mint3DPreview.vue", "TokenizationProgress.vue"), state: "pending", reason: `${DIALOG}; ${PENDING}` },
-  { id: "roleplay", kind: "view", name: "Companions: setup and chat", files: at("RoleplayView.vue", "skills/RoleplayChat.vue", "roleplay/RelationshipJourney.vue", "roleplay/HeartbeatStudio.vue", "roleplay/RoleplayMediaProgress.vue", "skills/RoleplayVideoPlayer.vue", "chat/AgentTeamServices.vue", "chat/PublicAgentSession.vue", "chat/ChatWorkflowResult.vue"), state: "pending", reason: PENDING },
+  { id: "roleplay", kind: "view", name: "Companions: setup and chat", files: at("RoleplayView.vue", "skills/RoleplayChat.vue", "roleplay/RelationshipJourney.vue", "roleplay/HeartbeatStudio.vue", "roleplay/RoleplayMediaProgress.vue", "skills/RoleplayVideoPlayer.vue", "skills/RoleplayImportNotice.vue", "chat/AgentTeamServices.vue", "chat/PublicAgentSession.vue", "chat/ChatWorkflowResult.vue"), state: "pending", reason: PENDING },
 
   // C. Ownership and markets
   { id: "ownership", kind: "view", name: "Ownership", files: at("ContributionOwnershipDashboard.vue", "ProtocolGuide.vue"), state: "pending", reason: PENDING },
