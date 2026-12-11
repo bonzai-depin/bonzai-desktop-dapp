@@ -249,7 +249,7 @@ function addressesOf(text) {
  */
 function namedBy(text, graph, known = [], { found: results = "", answers = [], questions = [] } = {}) {
   const { masked, emails: written, webs, domains } = addressesOf(text);
-  const toks = tokensOf(masked), { nodes, ancestors } = graph;
+  const toks = tokensOf(masked), { nodes, ancestors, rootOf } = graph;
   // Review 37. The owner asked "Quel client ?" answers "Dupond": an answer of up to four words, written as a name
   // throughout, is one, with no verb and though its capital opens the sentence. A word of the agent's question
   // ("Devis ou facture ?", "Facture") or of everyday replies ("Oui", "Demain", "Virement") is not.
@@ -324,11 +324,12 @@ function namedBy(text, graph, known = [], { found: results = "", answers = [], q
   // References only one record holds: an email, a phone, a number such as OT-2026-00012, BC-7781 or M-2025-003, a web
   // address; each as a record holds it, a number in capitals or small letters, with hyphens or spaces.
   const { phones, codes } = referencesOf({ masked, emails: written, webs }, toks);
-  const firm = new Set(), held = new Set();
+  const firm = new Set(), held = new Set(), cited = new Map();
   for (const node of nodes.values()) for (const ref of node.refs) {
     const { hit, mail, web, phone, code } = holds(ref, { emails: written.map((e) => e.name.toLowerCase()), webs, phones, codes, toks });
     if (!hit) continue;
     firm.add(node.key);
+    if (!cited.has(node.key)) cited.set(node.key, ref);
     if (mail) held.add(`@${ref.toLowerCase()}`);
     for (const x of [...(web || []), ...(phone || []), ...(code || [])]) held.add(x.at);
   }
@@ -414,6 +415,28 @@ function namedBy(text, graph, known = [], { found: results = "", answers = [], q
     resolved.set(sp, new Set(keep));
   }
   const direct = new Set([...firm, ...[...resolved.values()].flatMap((s) => [...s])]);
+  // Review 37, item 11. "Envoyer à Dupont le rapport de OT-2026-00007", where that intervention is Hôtel du Parc's:
+  // the task names one customer and writes a reference another customer's record holds. Both customers' records are
+  // sent, as each is named, and the call was given no word that they are two. Each such reference is told with whose
+  // record it is and whom the task names, so the agent asks the owner before it acts and the owner reads it on the
+  // list. A reference of a customer the task names, or in a task that names no customer, is theirs: nothing is told.
+  // The customers the task names are those the owner and the other teams wrote: the agent's question, which names both
+  // to ask which was meant, settles nothing. Once the owner has answered a question that writes the reference, they
+  // have been asked.
+  const customerOf = (key) => { const root = nodes.get(rootOf(key)); return root.kind === "customer" ? root : null; };
+  const inQuestion = (pos) => questions.some(([from, to]) => pos >= from && pos < to);
+  const byName = new Map([...resolved].filter(([sp]) => !inQuestion(toks[sp.s].start)).flatMap(([, set]) => [...set]).map(customerOf).filter(Boolean).map((n) => [n.key, n.name]));
+  const askedOf = (ref) => questions.some(([from, to]) => {
+    const question = String(text).slice(from, to);
+    return isPhone(ref) ? digitsOf(question).includes(digitsOf(ref).slice(-9)) : compact(question).includes(compact(ref));
+  });
+  const foreign = [], told = new Set();
+  if (byName.size) for (const [key, ref] of cited) {
+    const owner = customerOf(key);
+    if (!owner || byName.has(owner.key) || told.has(`${ref}|${owner.key}`)) continue;
+    told.add(`${ref}|${owner.key}`);
+    foreign.push({ ref, owner: owner.name, named: [...byName.values()].sort((a, b) => a.localeCompare(b)), asked: askedOf(ref) });
+  }
   // What a named record belongs to is named too, and what a named customer or supplier holds.
   const up = new Set(), all = new Set();
   const goUp = (k) => { if (up.has(k)) return; up.add(k); for (const o of nodes.get(k).owners) goUp(o); };
@@ -424,7 +447,7 @@ function namedBy(text, graph, known = [], { found: results = "", answers = [], q
   // The agent's question is not the owner's writing: what it writes that no record holds is not theirs to explain.
   const theirs = (u) => !questions.some(([from, to]) => u.at >= from && u.at < to);
   return {
-    named: all, ambiguous,
+    named: all, ambiguous, foreign,
     unmatched: unmatched.filter(theirs).sort((a, b) => a.at - b.at).map((u) => u.name.replace(/\s+/g, " ").trim()).filter((n) => n && !said.has(n) && said.add(n)),
     // A task that writes a reference or a name, held by a record or not, is about it: never about the latest records.
     any: list.length > 0 || firm.size > 0 || shaped || unmatched.length > 0,
@@ -432,6 +455,9 @@ function namedBy(text, graph, known = [], { found: results = "", answers = [], q
 }
 
 const NOT_SENT = "Not sent (code chose what this call is given):";
+const FOREIGN = "Another customer's record (the task names one customer and writes a reference that is another's):";
+const ASK_FIRST = "ask the owner which customer was meant before acting on it", ASKED = "the owner has answered your question about it";
+const cutName = (v) => String(v).replace(/\s+/g, " ").trim().slice(0, 120);
 const MORE_CHARS = 300;
 
 /**
@@ -536,8 +562,12 @@ export function selectContext({ text = "", found: results = "", answers = [], qu
     // Review 34: a reference or a name no record holds. Nothing is sent in its place; the model asks the owner.
     ...found.unmatched.slice(0, 10).map((name) => `- ${name.slice(0, 120)}: no matching record`),
   ];
+  // Review 37, item 11: a reference that is another customer's than the one the task names, said with both names.
+  const foreign = found.foreign.slice(0, 10).map((f) => ({ ref: cutName(f.ref), owner: cutName(f.owner), named: f.named.slice(0, 4).map(cutName), asked: f.asked }));
+  const foreignLines = foreign.map((f) => `- ${f.ref} belongs to ${f.owner}, not ${f.named.join(" or ")}: ${f.asked ? ASKED : ASK_FIRST}`);
   const entitiesKept = new Set(kept.filter((p) => p.why === "named" && entityOf.has(p.item)).map((p) => rootOf(entityOf.get(p.item))));
-  const noteRoom = (ambiguousLines.length || entitiesKept.size > 1 ? NOT_SENT.length + 3 : 0) + ambiguousLines.reduce((n, l) => n + l.length + 1, 0) + (entitiesKept.size > 1 ? MORE_CHARS + 1 : 0);
+  const noteRoom = (ambiguousLines.length || entitiesKept.size > 1 ? NOT_SENT.length + 3 : 0) + ambiguousLines.reduce((n, l) => n + l.length + 1, 0) + (entitiesKept.size > 1 ? MORE_CHARS + 1 : 0)
+    + (foreignLines.length ? FOREIGN.length + 3 : 0) + foreignLines.reduce((n, l) => n + l.length + 1, 0);
   // Everything the call sends counts: an item, its number and line break, and a block's header, footer and the
   // blank line before it. The context takes at most what the call's instructions and observations leave.
   const number = String(kept.length).length + 4;
@@ -579,6 +609,7 @@ export function selectContext({ text = "", found: results = "", answers = [], qu
     const mine = sent.filter((k) => k.block === block);
     if (mine.length) parts.push([block.header, ...mine.map((k) => `[${k.n}] ${k.body}`), block.footer].filter(Boolean).join("\n"));
   }
+  if (foreignLines.length) parts.push([FOREIGN, ...foreignLines].join("\n"));
   const notSent = [...ambiguousLines, more?.line].filter(Boolean);
   if (notSent.length) parts.push([NOT_SENT, ...notSent].join("\n"));
   const out = parts.join("\n\n");
@@ -590,7 +621,7 @@ export function selectContext({ text = "", found: results = "", answers = [], qu
       detail: short ? undefined : item.detail, subject: item.subject, fact: item.fact, at: item.at, open: item.open,
       exception: short && item.exception ? { kind: item.exception.kind, values: [] } : item.exception, ...(short ? { short: true } : {}),
     })),
-    dropped, chars: out.length, offered,
+    dropped, chars: out.length, offered, foreign,
     unsent: { ambiguous: found.ambiguous, unmatched: found.unmatched, more: more && { count: more.count, kind: more.kind, names: more.names } },
   };
 }
@@ -627,5 +658,7 @@ export function sentList(selection, { call = "step", at = Date.now(), instructio
   // Review 15, S10: every other part of the call, named by its source (src/services/company/callParts.js), and the
   // call's whole size. A list kept before carries neither: it shows the chosen context only, and says so.
   const whole = Array.isArray(parts) && Number.isFinite(Number(total)) ? { parts, chars: Number(total) } : { chars: selection.chars + instructions };
-  return JSON.parse(JSON.stringify({ call, at, ...whole, instructions, offered: selection.offered, items, more: Math.max(0, selection.sent.length - items.length), dropped: selection.dropped, unsent }));
+  // A reference that is another customer's than the one the task names (review 37): kept with both names, as sent.
+  const foreign = selection.foreign?.length ? selection.foreign.slice(0, 10).map((f) => ({ ref: cut(f.ref, 120), owner: cut(f.owner, 120), named: (f.named || []).slice(0, 4).map((n) => cut(n, 120)), asked: Boolean(f.asked) })) : undefined;
+  return JSON.parse(JSON.stringify({ call, at, ...whole, instructions, offered: selection.offered, items, more: Math.max(0, selection.sent.length - items.length), dropped: selection.dropped, unsent, foreign }));
 }

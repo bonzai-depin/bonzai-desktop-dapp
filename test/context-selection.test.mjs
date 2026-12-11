@@ -530,3 +530,106 @@ test("a short answer is the name it is: one no record holds is said, and the lat
   assert.equal(said.text, "Relancer le client sur le devis\nQuel client ? Dupond", "a step's words are not what was said");
   assert.deepEqual(turnWords(task, createAgentExecution({})), { text: task.title, answers: [], questions: [], answered: false, found: "" });
 });
+
+// Review 37, item 11. "Envoyer à Dupont le rapport de OT-2026-00007", where that intervention is Hôtel du Parc's: the
+// call was sent both customers' records, as each is named, and no word that they are two. A report, an invoice or an
+// address of one customer then goes to the other. The call and the list the owner opens say whose the reference is and
+// whom the task names, and no tool runs on it before the owner has answered a question about it.
+test("a reference that is another customer's than the one the task names is said with both names, and no tool runs on it before the owner is asked", async () => {
+  const sources = company({ crowded: true });
+  const customers = (r) => [...new Set(r.sent.filter((s) => ["register", "maintenance"].includes(s.kind)).map((s) => ownerOf(s, sources)).filter(Boolean))];
+  const told = (r) => r.foreign.map((f) => `${f.ref} belongs to ${f.owner}, not ${f.named.join(" or ")}`).sort();
+  const ASK = "ask the owner which customer was meant before acting on it", ASKED = "the owner has answered your question about it";
+  for (const [text, said] of [
+    ["Envoyer à Dupont le rapport de OT-2026-00007", ["OT-2026-00007 belongs to Hôtel du Parc, not Dupont"]],
+    ["Envoyer le rapport de OT-2026-00007 à Garage May par e-mail", ["OT-2026-00007 belongs to Hôtel du Parc, not Garage May"]],
+    // Written as an owner types it, and with two customers named, neither of them its own.
+    ["Envoyer à Dupont et à Garage May le rapport de ot-2026-00007", ["OT-2026-00007 belongs to Hôtel du Parc, not Dupont or Garage May"]],
+    // Every reference a customer's record holds: a contract number, an email, a phone.
+    ["Envoyer la facture du contrat M-2025-003 à Garage May", ["M-2025-003 belongs to Dupont, not Garage May"]],
+    ["Écrire à Garage May : contact@dupont.example", ["contact@dupont.example belongs to Dupont, not Garage May"]],
+    ["Appeler Garage May au 0696 10 12 22", ["+596 696 10 12 22 belongs to Dupont, not Garage May"]],
+    // A site names its customer; each reference is told once.
+    ["Préparer le bâtiment principal de Dupont avant OT-2026-00007 et OT-2026-00007", ["OT-2026-00007 belongs to Hôtel du Parc, not Dupont"]],
+    ["Envoyer à Dupont les rapports de OT-2026-00007 et de OT-2026-00002", ["OT-2026-00002 belongs to Garage May, not Dupont", "OT-2026-00007 belongs to Hôtel du Parc, not Dupont"]],
+  ]) {
+    const r = await call(sources, text);
+    assert.deepEqual(told(r), said, text);
+    assert.ok(r.foreign.every((f) => f.asked === false), `${text}: the owner has not been asked`);
+    for (const line of said) assert.ok(r.text.includes(`- ${line}: ${ASK}`), `${text}: the call says it, and what to do first (${r.text.slice(-400)})`);
+    assert.ok(customers(r).length >= 2, `${text}: the records of both customers are sent, which is why it is said (${customers(r)})`);
+    assert.deepEqual(sentList(r).foreign, r.foreign, `${text}: the list the owner opens keeps it`);
+    assert.ok(r.chars === r.text.length && r.chars <= 16000, `${text}: counted in the call's size`);
+  }
+  // However little room the call has, the line is said and counted in it: it is never what makes a call too long, even
+  // beside the customers whose facts did not fit.
+  const many = "Envoyer le rapport de OT-2026-00007 à Résidence Les Flamboyants, Mairie du Lamentin, Clinique Sainte-Marie, Boulangerie Ho-Chi, Lycée Schœlcher, Pharmacie Centrale, Restaurant Le Belem, "
+    + "Supermarché Royal, Auto-École Pointe, Station Total Acajou, Ferme Habitation Clément, Office Notarial Joseph, Imprimerie Caraïbes et Laboratoire Bio-Sud";
+  for (const [text, line] of [["Envoyer à Dupont le rapport de OT-2026-00007", "- OT-2026-00007 belongs to Hôtel du Parc, not Dupont: "], [many, "- OT-2026-00007 belongs to Hôtel du Parc, not Auto-École Pointe or Boulangerie Ho-Chi or Clinique Sainte-Marie or Ferme Habitation Clément: "]]) {
+    const offered = await blocks(sources, { text });
+    for (let budget = 1000; budget <= 6000; budget += 250) {
+      const r = selectContext({ text, blocks: offered, budget });
+      assert.ok(r.text.includes(line + ASK), `${budget}: said`);
+      assert.ok(r.chars <= budget, `${budget}: the call keeps to its room (${r.chars})`);
+    }
+  }
+  // A number two records of one customer hold (the customer's and its contact's) is that customer's once.
+  const shared = { kind: "register", header: "REGISTER", items: [
+    { id: "alpha|phone", entity: "customer", subject: "Alpha Froid", subjects: ["Alpha Froid"], fact: "phone", refs: ["0596 11 11 11"], text: '- Customer Alpha Froid · phone: "0596 11 11 11"' },
+    { id: "rose|phone", entity: "person", subject: "Mme Rosalie", subjects: ["Mme Rosalie"], fact: "phone", refs: ["0596 11 11 11"], owners: [{ kind: "customer", name: "Alpha Froid" }], text: '- Person Mme Rosalie · phone: "0596 11 11 11"' },
+    { id: "beta|email", entity: "customer", subject: "Beta Clim", subjects: ["Beta Clim"], fact: "email", refs: ["contact@beta.example"], text: '- Customer Beta Clim · email: "contact@beta.example"' }] };
+  assert.deepEqual(selectContext({ text: "Appeler Beta Clim au 0596 11 11 11", blocks: [shared] }).foreign, [{ ref: "0596 11 11 11", owner: "Alpha Froid", named: ["Beta Clim"], asked: false }]);
+  // Not said of a reference that is the named customer's own, of a task that names no customer, or one that names both.
+  for (const text of ["Envoyer le rapport de OT-2026-00007 au client", "Envoyer à Hôtel du Parc le rapport de OT-2026-00007", "Envoyer à Dupont et à Hôtel du Parc le rapport de OT-2026-00007",
+    "Envoyer à Dupont la facture du contrat M-2025-003", "Écrire à Dupont : contact@dupont.example", "Relancer Dupont sur le devis", "Préparer le bâtiment principal de Dupont pour OT-2026-00003",
+    // A supplier is no customer of the task: an order placed with it for an intervention is nobody's mistake.
+    "Commander chez Froid Service les pièces de OT-2026-00007",
+    ...REVIEW_TASKS.map((task) => task.text)]) {
+    const r = await call(sources, text);
+    assert.deepEqual(r.foreign, [], text);
+    assert.doesNotMatch(r.text, /belongs to|Another customer/, text);
+    assert.equal(sentList(r).foreign, undefined, text);
+  }
+
+  // In a task's turns. The owner's answer names the customer: the reference the task wrote is then another's.
+  const task = { title: "Envoyer le rapport de OT-2026-00007 par e-mail" };
+  const answer = (text, question) => ({ ...createAgentExecution({}), agent: { version: 1, status: "running", turns: 1, events: [{ type: "owner_answer", question, text, at: 1 }] } });
+  const first = await turn(sources, task, answer("Dupont", "Quel client ?"));
+  assert.deepEqual(first.foreign, [{ ref: "OT-2026-00007", owner: "Hôtel du Parc", named: ["Dupont"], asked: false }]);
+  // The agent asks, writing the reference and both names. Its question settles nothing: it names both to ask which.
+  const question = "OT-2026-00007 est une intervention de Hôtel du Parc, pas de Dupont. Pour quel client est ce rapport ?";
+  for (const reply of ["Dupont", "Oui, c'est bien pour Dupont", "Oui"]) {
+    const r = await turn(sources, { title: "Envoyer à Dupont le rapport de OT-2026-00007" }, answer(reply, question));
+    assert.deepEqual(r.foreign, [{ ref: "OT-2026-00007", owner: "Hôtel du Parc", named: ["Dupont"], asked: true }], `${reply}: still said, and the owner has been asked`);
+    assert.ok(r.text.includes(`- OT-2026-00007 belongs to Hôtel du Parc, not Dupont: ${ASKED}`) && !r.text.includes(ASK), `${reply}: the call no longer asks for the question`);
+  }
+  // A question that does not write the reference has not asked about it.
+  assert.equal((await turn(sources, { title: "Envoyer à Dupont le rapport de OT-2026-00007" }, answer("Oui", "Faut-il joindre la facture ?"))).foreign[0].asked, false);
+  // The owner answers with the customer the record is: nothing is another's any more.
+  assert.deepEqual((await turn(sources, task, answer("Hôtel du Parc", question))).foreign, []);
+
+  // No tool runs on it. The loop refuses the action and says why; the model's question reaches the owner with the list.
+  const loop = (selection, decisions, ran) => runAgentLoop({
+    companyId: "team", execution: createAgentExecution({ teamId: "team" }), save: async () => {}, canRun: async () => true, gate: async () => ({ pass: true }),
+    decide: async () => withSent(structuredClone(decisions.shift()), sentList(selection)), dispatch: async (action) => { ran.push(action.type); return { id: "draft-1" }; },
+  });
+  const unasked = await call(sources, "Envoyer à Dupont le rapport de OT-2026-00007");
+  for (const kind of ["act", "revise"]) {
+    const ran = [];
+    const state = await loop(unasked, [{ kind, stepId: "step1", action: { type: "email.send", to: "contact@dupont.example" } }, { kind: "ask", question }], ran);
+    assert.deepEqual(ran, [], `${kind}: nothing was done`);
+    assert.deepEqual(state.steps, [], `${kind}: no step was planned`);
+    assert.deepEqual(state.agent.events.filter((e) => e.type === "correction").map((e) => e.text), ["OT-2026-00007 belongs to Hôtel du Parc, not Dupont. Ask the owner which customer was meant before acting on it."]);
+    assert.deepEqual([state.agent.status, state.agent.wait.question, state.agent.wait.sent.foreign], ["waiting_owner", question, unasked.foreign]);
+  }
+  // Once the owner has answered that question, the same action runs.
+  const ran = [];
+  const asked = await turn(sources, { title: "Envoyer à Dupont le rapport de OT-2026-00007" }, answer("Dupont", question));
+  const done = await loop(asked, [{ kind: "act", action: { type: "email.send", to: "contact@dupont.example" } }, { kind: "complete", summary: "Rapport envoyé à Dupont.", evidence: ["step1"] }], ran);
+  assert.deepEqual([ran, done.agent.status, done.agent.events.filter((e) => e.type === "correction")], [["email.send"], "complete", []]);
+  // And a task with no such reference is never held back.
+  const plain = [];
+  await loop(await call(sources, "Envoyer à Hôtel du Parc le rapport de OT-2026-00007"), [{ kind: "act", action: { type: "email.send" } }, { kind: "complete", summary: "Rapport envoyé.", evidence: ["step1"] }], plain);
+  assert.deepEqual(plain, ["email.send"]);
+  assert.match(AGENT_PROTOCOL, /another customer's record[^.]*never use one customer's record for the other\. Before any action, ask the owner which customer was meant/);
+});

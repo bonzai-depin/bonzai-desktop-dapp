@@ -10,6 +10,11 @@
       <span class="material-symbols-outlined" aria-hidden="true">search_off</span>
       <span>{{ t("companyScreen.sentUnmatched", { names: listed(unmatched) }) }}</span>
     </p>
+    <!-- Review 37: a reference the task wrote that is another customer's than the one it names, said where the owner reads the answer. -->
+    <p v-for="f in foreign" :key="`${f.ref}|${f.owner}`" class="context-sent__unmatched" data-foreign role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">swap_horiz</span>
+      <span>{{ t(f.asked ? "companyScreen.sentForeignAsked" : "companyScreen.sentForeign", foreignWords(f)) }}</span>
+    </p>
     <GmaoDialog v-if="open" :title="t('companyScreen.sentOpen')" @close="open = false">
       <div class="context-sent__body">
         <dl class="context-sent__figures">
@@ -83,6 +88,10 @@ const unmatched = computed(() => props.sent.unsent?.unmatched || []);
 const total = computed(() => chosen.value.length + (props.sent.more || 0));
 const part = (kind) => parts.value?.find((p) => p.kind === kind) || null;
 const listed = (values) => new Intl.ListFormat(i18n.state.locale, { type: "conjunction" }).format(values);
+// Review 37, item 11: the references the task wrote that are another customer's than the one it names, each with whose
+// record it is and whom the task names ("Dupont or Garage May": it is neither's).
+const foreign = computed(() => props.sent.foreign || []);
+const foreignWords = (f) => ({ ref: f.ref, owner: f.owner, named: new Intl.ListFormat(i18n.state.locale, { type: "disjunction" }).format(f.named || []) });
 
 // "Sent: 2 facts, 1 note and 1 instruction · 2,380 characters": the owner's records the call carried, by kind.
 const line = computed(() => {
@@ -127,6 +136,9 @@ const groups = computed(() => {
     })) });
   const app = part("app");
   if (app?.chars) out.push({ key: "app", label: t("companyScreen.partApp"), chars: app.chars, note: t("companyScreen.partAppNote"), items: [] });
+  // What the call was told of a reference that is another customer's, and whether the owner has been asked about it.
+  if (foreign.value.length) out.push({ key: "foreign", label: t("companyScreen.foreignGroup"),
+    items: foreign.value.map((f) => ({ title: t("companyScreen.foreignItem", foreignWords(f)), why: t(f.asked ? "companyScreen.foreignAsked" : "companyScreen.foreignAsk") })) });
   // What the call could not send: references and names no record holds, names more than one record holds, and those
   // left out for lack of room.
   const unsent = props.sent.unsent;

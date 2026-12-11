@@ -253,3 +253,105 @@ test('the list never holds a step\'s own words against the owner, and says the a
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Review 37, item 11. "Envoyer à Dupont le rapport de OT-2026-00007", where that intervention is Hôtel du Parc's: both
+// customers' records went, and the owner read nothing of it under the draft. The line under what was sent names the
+// reference, whose it is and whom the task names; the list keeps it with whether the owner has been asked.
+test('a reference that is another customer\'s than the one the task names is said under the answer and kept in the list', { skip: !url, timeout: 200000 }, async () => {
+  const { selectContext, sentList } = await import('../src/shared/contextSelection.js');
+  const { turnWords, createAgentExecution } = await import('../src/services/company/agentLoop.js');
+  const { company, blocks } = await import('./fixtures/team-task-corpus.mjs');
+  const { servedDepsVersion } = await import('./helpers/served-deps.mjs');
+  const sources = company({ crowded: true });
+  const listOf = async (task, execution = createAgentExecution({})) => {
+    const said = turnWords(task, execution);
+    return sentList(selectContext({ ...said, blocks: await blocks(sources, { text: `${said.text}\n${said.found}` }) }), { call: 'step', at: NOW, instructions: 600 });
+  };
+  const question = 'OT-2026-00007 est une intervention de Hôtel du Parc, pas de Dupont. Pour quel client est ce rapport ?';
+  const lists = {
+    unasked: await listOf({ title: 'Envoyer à Dupont le rapport de OT-2026-00007' }),
+    asked: await listOf({ title: 'Envoyer à Dupont le rapport de OT-2026-00007' }, { ...createAgentExecution({}), agent: { version: 1, status: 'running', turns: 1, events: [{ type: 'owner_answer', question, text: 'Dupont', at: 1 }] } }),
+    two: await listOf({ title: 'Envoyer à Dupont et à Garage May le rapport de OT-2026-00007' }),
+    own: await listOf({ title: 'Envoyer à Hôtel du Parc le rapport de OT-2026-00007' }),
+  };
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await keepLocal(page);
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent(`<html data-theme="dark"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-5);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}section{max-width:760px;margin-bottom:var(--bz-space-6)}</style></head><body>${Object.keys(lists).map((id) => `<section id="${id}"></section>`).join('')}</body></html>`);
+    await page.evaluate(async ([deps, lists]) => {
+      const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${deps}`);
+      const { default: Sent } = await import('/src/components/company/CompanyContextSent.vue');
+      const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale('fr');
+      window.fixture = { i18n };
+      for (const [id, sent] of Object.entries(lists)) createApp({ render: () => h(Sent, { sent }) }).use(createI18nPlugin()).mount(`#${id}`);
+    }, [await servedDepsVersion(url), lists]);
+    await page.locator('#own .context-sent__said').waitFor();
+    // The sentence beside its icon.
+    const line = (id) => page.locator(`#${id} [data-foreign] > span:last-child`);
+    assert.deepEqual(await line('unasked').allInnerTexts(), ['OT-2026-00007 appartient à Hôtel du Parc, pas à Dupont. Vérifiez pour quel client est cette tâche.']);
+    assert.equal(await page.locator('#unasked [data-foreign]').getAttribute('role'), 'status', 'read out when the answer arrives');
+    assert.equal(await page.locator('#unasked [data-foreign] > .material-symbols-outlined').getAttribute('aria-hidden'), 'true', 'its icon is not read');
+    assert.deepEqual(await line('asked').allInnerTexts(), ['OT-2026-00007 appartient à Hôtel du Parc, pas à Dupont. Vous avez répondu à la question de l’agent à ce sujet.']);
+    assert.deepEqual(await line('two').allInnerTexts(), ['OT-2026-00007 appartient à Hôtel du Parc, pas à Dupont ou Garage May. Vérifiez pour quel client est cette tâche.']);
+    assert.equal(await line('own').count(), 0, 'a reference of the customer the task names is theirs: nothing is said');
+    // Said as a caution, legible on its ground in both themes.
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      const ratio = await line('unasked').evaluate((el) => {
+        const rgb = (v) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const a = lum(rgb(getComputedStyle(el).color)), b = lum(rgb(getComputedStyle(document.body).backgroundColor));
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      assert.ok(ratio >= 4.5, `${theme}: the line reads on its ground (${ratio.toFixed(2)})`);
+    }
+    // In every language the line holds the reference and both names, in the owner's words.
+    const english = {};
+    for (const locale of ['en', 'fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
+      await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+      await page.waitForTimeout(60);
+      for (const id of ['unasked', 'asked']) {
+        const text = (await line(id).innerText()).trim();
+        for (const word of ['OT-2026-00007', 'Hôtel du Parc', 'Dupont']) assert.ok(text.includes(word), `${locale} ${id}: says ${word} (${text})`);
+        assert.doesNotMatch(text, /companyScreen|\{|\}/, `${locale} ${id}: ${text}`);
+        if (locale === 'en') english[id] = text; else assert.notEqual(text, english[id], `${locale} ${id}: not left in English`);
+      }
+      assert.notEqual((await line('unasked').innerText()).trim(), (await line('asked').innerText()).trim(), `${locale}: asked and not asked read differently`);
+    }
+    assert.equal(english.unasked, 'OT-2026-00007 belongs to Hôtel du Parc, not Dupont. Check which customer this task is for.');
+    await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
+    // The list keeps it in a group of its own, with whether the owner has been asked.
+    for (const [id, chip] of [['unasked', 'À confirmer avec vous'], ['asked', 'Vous avez répondu']]) {
+      await page.locator(`#${id}`).getByRole('button', { name: 'Voir ce qui a été envoyé', exact: true }).click();
+      const group = page.locator('dialog[open] [data-part="foreign"]');
+      await group.waitFor();
+      assert.equal((await group.locator('h3').innerText()).toLowerCase(), 'enregistrement d’un autre client');
+      assert.deepEqual(await group.locator('li strong').allInnerTexts(), ['OT-2026-00007 appartient à Hôtel du Parc, pas à Dupont']);
+      assert.deepEqual(await group.locator('.context-sent__why').allInnerTexts(), [chip]);
+      if (id === 'unasked') for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await group.scrollIntoViewIfNeeded();
+        const box = await group.boundingBox(), dialog = await page.locator('dialog[open]').boundingBox();
+        assert.ok(box.x >= dialog.x && box.x + box.width <= dialog.x + dialog.width + 1, `${theme} ${width}: the group stays inside the dialog`);
+        if (shots) await page.screenshot({ path: `${shots}/context-sent-foreign-list-${theme}-${width}.png` });
+      }
+      await page.keyboard.press('Escape');
+      await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    }
+    assert.equal(await (async () => { await page.locator('#own').getByRole('button', { name: 'Voir ce qui a été envoyé', exact: true }).click(); const n = await page.locator('dialog[open] [data-part="foreign"]').count(); await page.keyboard.press('Escape'); return n; })(), 0);
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.setViewportSize({ width, height: 420 });
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: fits`);
+      if (shots) await page.screenshot({ path: `${shots}/context-sent-foreign-${theme}-${width}.png` });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
