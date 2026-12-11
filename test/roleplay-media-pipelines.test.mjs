@@ -171,7 +171,9 @@ test('failed roleplay video keeps existing media and exposes the server failure'
     }) },
   });
   await vm.runInContext(`(async () => { try { ${source.slice(check.start, check.end)} } ${source.slice(videoTry.handler.start, videoTry.handler.end)} })()`, context);
-  assert.match(response.mediaErrors[0], /denoising step 6/);
+  // Which medium failed, and the server's own words, which the view keeps for the failure's tip.
+  assert.equal(response.mediaErrors[0].media, 'video');
+  assert.match(response.mediaErrors[0].detail, /denoising step 6/);
   assert.equal(response.videoFailure.settings.seed, 123);
   assert.equal(response.video, null);
   assert.equal(response.image, 'portrait');

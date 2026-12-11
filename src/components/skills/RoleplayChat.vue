@@ -1548,9 +1548,12 @@
         <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="clearMissedMessages">{{ $t('roleplayChat.dismiss') }}</button>
       </div>
 
-      <details class="roleplay-activity-settings"><summary>{{ $t('roleplayStudio.away') }}</summary><HeartbeatStudio section="away" :companion="selectedCompanion" v-model:config="settings.autonomous" :active="autonomousModeDisplay" :count="skillStore.autonomousMessageCount" :generating="skillStore.isGeneratingAutonomous" in-session :busy="isInitializingSession || autonomousPending" @toggle="toggleAutonomousMode"></HeartbeatStudio></details>
-      <details class="roleplay-activity-settings"><summary>{{ $t('roleplayChat.workflows') }}</summary><AgentTeamServices :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
-      <details class="roleplay-activity-settings"><summary>{{ $t('roleplayStudio.social') }}</summary><HeartbeatStudio section="social" :companion="selectedCompanion" v-model:config="settings.autonomous"><template #connections><details v-if="isCustomCompanion" class="roleplay-moltbook-connection"><summary>{{ $t('roleplayChat.moltbook', { state: socialConnected.moltbook ? $t('roleplayChat.moltbookConnected') : $t('roleplayChat.moltbookByKey') }) }}</summary><p class="bz-meta">{{ $t('roleplayChat.moltbookHelp') }}</p><button v-if="socialConnected.moltbook" class="bz-btn bz-btn--sm" v-tip="$t('roleplayChat.moltbookDisconnectTip', { name: selectedCompanion?.name })" @click="disconnectMoltbook">{{ $t('roleplayChat.moltbookDisconnect') }}</button><form v-else @submit.prevent="saveMoltbookCredentials"><label>{{ $t('roleplayChat.moltbookKey') }}<input v-model="moltbookApiKey" type="password" class="bz-field-input" autocomplete="off" v-tip="$t('roleplayChat.moltbookKeyTip')" /></label><button class="bz-btn bz-btn--sm" :disabled="!moltbookApiKey || isSavingMoltbook" v-tip="moltbookApiKey ? $t('roleplayChat.moltbookConnectTip', { name: selectedCompanion?.name }) : $t('roleplayChat.moltbookKeyFirst')">{{ isSavingMoltbook ? $t('roleplayChat.moltbookConnecting') : $t('roleplayChat.moltbookConnect') }}</button></form><div v-if="moltbookFailure" class="bz-notice bz-notice--danger roleplay-card-notice" role="alert"><span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span><p class="bz-notice__body" :tabindex="moltbookFailure.detail ? 0 : undefined" v-tip="moltbookFailure.detail ? { name: $t('agentScreen.errorDetail'), text: moltbookFailure.detail } : ''">{{ said(moltbookFailure) }}</p><BzCloseButton size="sm" @click="moltbookFailure = null" /></div></details></template></HeartbeatStudio><PublicAgentSession :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
+      <!-- Out of Office, Smart Workflows and Social on one line: the one opened takes the line below, so the conversation keeps its height. -->
+      <div class="roleplay-activity-bar">
+        <details class="roleplay-activity-settings"><summary>{{ $t('roleplayStudio.away') }}</summary><HeartbeatStudio section="away" :companion="selectedCompanion" v-model:config="settings.autonomous" :active="autonomousModeDisplay" :count="skillStore.autonomousMessageCount" :generating="skillStore.isGeneratingAutonomous" in-session :busy="isInitializingSession || autonomousPending" @toggle="toggleAutonomousMode"></HeartbeatStudio></details>
+        <details class="roleplay-activity-settings"><summary>{{ $t('roleplayChat.workflows') }}</summary><AgentTeamServices :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
+        <details class="roleplay-activity-settings"><summary>{{ $t('roleplayStudio.social') }}</summary><HeartbeatStudio section="social" :companion="selectedCompanion" v-model:config="settings.autonomous"><template #connections><details v-if="isCustomCompanion" class="roleplay-moltbook-connection"><summary>{{ $t('roleplayChat.moltbook', { state: socialConnected.moltbook ? $t('roleplayChat.moltbookConnected') : $t('roleplayChat.moltbookByKey') }) }}</summary><p class="bz-meta">{{ $t('roleplayChat.moltbookHelp') }}</p><button v-if="socialConnected.moltbook" class="bz-btn bz-btn--sm" v-tip="$t('roleplayChat.moltbookDisconnectTip', { name: selectedCompanion?.name })" @click="disconnectMoltbook">{{ $t('roleplayChat.moltbookDisconnect') }}</button><form v-else @submit.prevent="saveMoltbookCredentials"><label>{{ $t('roleplayChat.moltbookKey') }}<input v-model="moltbookApiKey" type="password" class="bz-field-input" autocomplete="off" v-tip="$t('roleplayChat.moltbookKeyTip')" /></label><button class="bz-btn bz-btn--sm" :disabled="!moltbookApiKey || isSavingMoltbook" v-tip="moltbookApiKey ? $t('roleplayChat.moltbookConnectTip', { name: selectedCompanion?.name }) : $t('roleplayChat.moltbookKeyFirst')">{{ isSavingMoltbook ? $t('roleplayChat.moltbookConnecting') : $t('roleplayChat.moltbookConnect') }}</button></form><div v-if="moltbookFailure" class="bz-notice bz-notice--danger roleplay-card-notice" role="alert"><span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span><p class="bz-notice__body" :tabindex="moltbookFailure.detail ? 0 : undefined" v-tip="moltbookFailure.detail ? { name: $t('agentScreen.errorDetail'), text: moltbookFailure.detail } : ''">{{ said(moltbookFailure) }}</p><BzCloseButton size="sm" @click="moltbookFailure = null" /></div></details></template></HeartbeatStudio><PublicAgentSession :agent="selectedCompanion" :catalog="availableWorkflows" /></details>
+      </div>
 
       <RelationshipJourney v-if="selectedCompanion && selectedScenario" ref="journeyPanel" :companion="selectedCompanion" :scene="selectedScenario" :track-id="settings.journeyTrackId" :disabled="isTyping || isProcessingMessage || isInitializingSession" @action="sendStoryAction($event)" />
       <!-- Chat Messages Container -->
@@ -1573,10 +1576,8 @@
           <!-- Empty chat prompt -->
           <div v-if="chatHistory.length === 0" class="empty-chat-prompt">
             <div class="empty-chat-content">
-              <span class="material-symbols-outlined pulsing-icon">
-                chat_bubble
-              </span>
-              <p class="pulsing-text">Say Something to Start</p>
+              <span class="material-symbols-outlined pulsing-icon" aria-hidden="true">chat_bubble</span>
+              <p class="pulsing-text">{{ $t('roleplayChat.emptyChat') }}</p>
             </div>
           </div>
 
@@ -1593,12 +1594,7 @@
               }"
             >
               <!-- User avatar (always icon) -->
-              <span
-                v-if="msg.role === 'user'"
-                class="material-symbols-outlined"
-              >
-                person
-              </span>
+              <span v-if="msg.role === 'user'" class="material-symbols-outlined" aria-hidden="true">person</span>
               <!-- Companion avatar (image if available, otherwise icon) -->
               <template v-else>
                 <img
@@ -1618,9 +1614,9 @@
               </template>
             </div>
             <div class="message-content">
-              <div class="message-header">
+              <div class="roleplay-message-header">
                 <span class="message-sender fira-sans-condensed-black-italic">
-                  {{ msg.role === "user" ? "You" : selectedCompanion?.name }}
+                  {{ msg.role === "user" ? $t('roleplayChat.you') : selectedCompanion?.name }}
                 </span>
                 <span
                   v-if="msg.emotion"
@@ -1631,7 +1627,8 @@
                 <time v-if="msg.timestamp" class="message-time">{{ formatMessageTime(msg.timestamp) }}</time>
               </div>
               <ChatWorkflowResult v-if="msg.workflowResult" :result="msg.workflowResult" />
-              <div class="message-text">
+              <!-- No bubble when a creation's result or a failure is all the reply holds. -->
+              <div v-if="msg.content || msg.action || msg.generatingText || (!msg.workflowResult && !msg.mediaErrors?.length)" class="message-text">
                 <!-- Loading placeholder when waiting for text -->
                 <div
                   v-if="msg.generatingText && !msg.content"
@@ -1642,24 +1639,14 @@
                     <span></span>
                     <span></span>
                   </div>
-                  <p
-                    v-if="typingStatus"
-                    class="typing-status is-size-7 has-text-grey-light mt-2"
-                  >
-                    {{ typingStatus }}
-                  </p>
+                  <p v-if="typingStatus" class="typing-status">{{ typingStatus }}</p>
                 </div>
                 <template v-else>
-                  <p
-                    v-if="msg.action"
-                    class="action-text is-italic has-text-grey-light mb-2"
-                  >
-                    *{{ msg.action }}*
-                  </p>
+                  <p v-if="msg.action" class="action-text">*{{ msg.action }}*</p>
                   <p v-if="msg.content">{{ msg.content }}</p>
-                  <p v-else class="has-text-grey-light is-italic">
-                    *{{ selectedCompanion?.name || "Companion" }} pauses
-                    thoughtfully*
+                  <!-- A reply with no words: a creation's result or a failure stands for it. -->
+                  <p v-else-if="!msg.workflowResult && !msg.mediaErrors?.length" class="action-text">
+                    {{ $t('roleplayChat.pauses', { name: selectedCompanion?.name || $t('roleplayChat.companion') }) }}
                   </p>
                 </template>
                 <!-- Delete text button (on hover) -->
@@ -1669,16 +1656,18 @@
                   @click="deleteMessageMedia(idx, 'text')"
                   v-tip="{ name: $t('roleplayChat.deleteText'), text: $t('roleplayChat.deleteTextTip') }"
                 >
-                  <span class="material-symbols-outlined">delete</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">delete</span>
                 </button>
               </div>
 
               <RoleplayMediaProgress v-if="msg.isGenerating && (msg.generatingImage || msg.generatingAudio || msg.generatingVideo)" :message="msg" />
 
-              <p v-for="(error, errorIndex) in msg.mediaErrors || []" :key="errorIndex" class="bz-notice bz-notice--warning" role="status">{{ error }}</p>
+              <!-- What could not be made, in the owner's words; what the system said is in the tip. -->
+              <p v-for="(error, errorIndex) in msg.mediaErrors || []" :key="errorIndex" class="bz-notice bz-notice--warning roleplay-media-error" role="status"
+                tabindex="0" v-tip="{ name: $t('roleplayChat.details'), text: mediaErrorOf(error).detail }">{{ mediaErrorOf(error).text }}</p>
               <!-- Image -->
-              <div v-if="msg.image" class="message-image mt-3">
-                <img :src="getImageSrc(msg.image)" alt="Scene" />
+              <div v-if="msg.image" class="message-image roleplay-media-block">
+                <img :src="getImageSrc(msg.image)" :alt="$t('roleplayChat.sceneImage')" />
                 <div class="image-actions">
                   <button
                     class="image-action-btn"
@@ -1686,27 +1675,21 @@
                     :disabled="regeneratingMediaIdx === idx"
                     v-tip="{ name: $t('roleplayChat.newImage'), text: $t('roleplayChat.newImageTip') }"
                   >
-                    <span class="material-symbols-outlined">
-                      {{
-                        regeneratingMediaIdx === idx
-                          ? "hourglass_empty"
-                          : "refresh"
-                      }}
-                    </span>
+                    <span class="material-symbols-outlined" aria-hidden="true">{{ regeneratingMediaIdx === idx ? "hourglass_empty" : "refresh" }}</span>
                   </button>
                   <button
                     class="image-action-btn"
                     @click="downloadImage(msg.image, idx)"
                     v-tip="{ name: $t('roleplayChat.downloadImage'), text: $t('roleplayChat.downloadImageTip') }"
                   >
-                    <span class="material-symbols-outlined">download</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">download</span>
                   </button>
                   <button
                     class="image-action-btn"
                     @click="sendToVideoGenerator(msg.image)"
                     v-tip="{ name: $t('roleplayChat.toVideo'), text: $t('roleplayChat.toVideoTip') }"
                   >
-                    <span class="material-symbols-outlined">movie</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">movie</span>
                   </button>
                   <button
                     class="image-action-btn"
@@ -1714,31 +1697,27 @@
                     :disabled="regeneratingMediaIdx === idx"
                     v-tip="{ name: $t('roleplayChat.newVideo'), text: $t('roleplayChat.newVideoTip') }"
                   >
-                    <span class="material-symbols-outlined">
-                      {{
-                        regeneratingMediaIdx === idx
-                          ? "hourglass_empty"
-                          : "slow_motion_video"
-                      }}
-                    </span>
+                    <span class="material-symbols-outlined" aria-hidden="true">{{ regeneratingMediaIdx === idx ? "hourglass_empty" : "slow_motion_video" }}</span>
                   </button>
                   <button
                     class="image-action-btn delete-btn"
                     @click="deleteMessageMedia(idx, 'image')"
                     v-tip="{ name: $t('roleplayChat.deleteImage'), text: $t('roleplayChat.deleteMediaTip') }"
                   >
-                    <span class="material-symbols-outlined">delete</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">delete</span>
                   </button>
                 </div>
               </div>
 
               <!-- Audio -->
-              <div v-if="msg.audio" class="message-audio mt-3">
+              <div v-if="msg.audio" class="message-audio roleplay-media-block">
                 <div class="audio-wave-card">
                   <button
                     type="button"
                     class="audio-wave-button"
-                    :aria-label="activeMessageAudioId === messageAudioId(msg, idx) ? 'Pause audio' : 'Play audio'"
+                    v-tip="activeMessageAudioId === messageAudioId(msg, idx)
+                      ? { name: $t('roleplayChat.pauseAudio'), text: $t('roleplayChat.pauseAudioTip') }
+                      : { name: $t('roleplayChat.playAudio'), text: $t('roleplayChat.playAudioTip', { name: selectedCompanion?.name }) }"
                     @click="toggleMessageAudio(msg, idx)"
                   >
                     <span class="material-symbols-outlined" aria-hidden="true">
@@ -1771,13 +1750,13 @@
                     @click="deleteMessageMedia(idx, 'audio')"
                     v-tip="{ name: $t('roleplayChat.deleteAudio'), text: $t('roleplayChat.deleteMediaTip') }"
                   >
-                    <span class="material-symbols-outlined">delete</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">delete</span>
                   </button>
                 </div>
               </div>
 
               <!-- Video (for peak emotion scenes) -->
-              <div v-if="msg.video" class="message-video mt-3">
+              <div v-if="msg.video" class="message-video roleplay-media-block">
                 <RoleplayVideoPlayer
                   :source="msg.video"
                   :poster="msg.image ? getImageSrc(msg.image) : undefined"
@@ -1788,87 +1767,9 @@
                     @click="deleteMessageMedia(idx, 'video')"
                     v-tip="{ name: $t('roleplayChat.deleteVideo'), text: $t('roleplayChat.deleteMediaTip') }"
                   >
-                    <span class="material-symbols-outlined">delete</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">delete</span>
                   </button>
                 </div>
-              </div>
-
-              <!-- Purchase Intent (when companion expresses interest in something user recommended) -->
-              <div
-                v-if="
-                  companionPaymentsEnabled &&
-                  msg.purchaseIntent &&
-                  !msg.purchaseApproved &&
-                  !msg.purchaseRejected
-                "
-                class="purchase-intent-card mt-3"
-              >
-                <div class="purchase-intent-header">
-                  <span class="material-symbols-outlined">shopping_cart</span>
-                  <span class="purchase-intent-title">
-                    {{ selectedCompanion?.name }} is interested in:
-                  </span>
-                </div>
-                <div class="purchase-intent-body">
-                  <p class="purchase-item">{{ msg.purchaseIntent.item }}</p>
-                  <p
-                    v-if="msg.purchaseIntent.reason"
-                    class="purchase-reason has-text-grey-light is-size-7"
-                  >
-                    {{ msg.purchaseIntent.reason }}
-                  </p>
-                  <p
-                    v-if="msg.purchaseIntent.estimatedCost"
-                    class="purchase-cost"
-                  >
-                    <span
-                      class="material-symbols-outlined"
-                      style="font-size: 14px"
-                    >
-                      payments
-                    </span>
-                    {{ msg.purchaseIntent.estimatedCost }}
-                  </p>
-                </div>
-                <div class="purchase-intent-actions">
-                  <button
-                    class="bz-btn bz-btn--sm bz-btn--agent-cta"
-                    @click="approvePurchase(idx)"
-                    :disabled="!agentWalletAddress"
-                  >
-                    <span
-                      class="material-symbols-outlined mr-1"
-                      style="font-size: 14px"
-                    >
-                      check
-                    </span>
-                    Approve
-                  </button>
-                  <button
-                    class="bz-btn bz-btn--sm is-danger bz-btn--ghost"
-                    @click="rejectPurchase(idx)"
-                  >
-                    <span
-                      class="material-symbols-outlined mr-1"
-                      style="font-size: 14px"
-                    >
-                      close
-                    </span>
-                    Decline
-                  </button>
-                </div>
-                <p
-                  v-if="!agentWalletAddress"
-                  class="is-size-7 has-text-warning mt-2"
-                >
-                  <span
-                    class="material-symbols-outlined"
-                    style="font-size: 12px; vertical-align: middle"
-                  >
-                    warning
-                  </span>
-                  Agent wallet required - mint companion to blockchain first
-                </p>
               </div>
 
               <!-- Purchase Executed Successfully -->
@@ -1876,32 +1777,32 @@
                 v-if="msg.purchaseApproved && msg.purchaseExecuted"
                 class="purchase-status-badge is-executed"
               >
-                <span class="material-symbols-outlined">check_circle</span>
+                <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
                 {{ formatPurchaseResult(msg) }}
+                <!-- Purchases were paid on Base, before companion wallets became revenue-only. -->
                 <a
                   v-if="msg.purchaseTxHash"
                   :href="`https://basescan.org/tx/${msg.purchaseTxHash}`"
                   target="_blank"
-                  class="is-size-7 ml-2"
-                >
-                  View tx
-                </a>
+                  rel="noopener"
+                  class="roleplay-purchase-link"
+                >{{ $t('roleplayChat.viewTransaction') }}</a>
               </div>
               <!-- Purchase Approved but Failed -->
               <div
                 v-else-if="msg.purchaseApproved && msg.purchaseError"
                 class="purchase-status-badge is-failed"
               >
-                <span class="material-symbols-outlined">error</span>
-                Payment failed: {{ msg.purchaseError }}
+                <span class="material-symbols-outlined" aria-hidden="true">error</span>
+                <span tabindex="0" v-tip="{ name: $t('roleplayChat.details'), text: msg.purchaseError }">{{ $t('roleplayChat.purchaseFailed') }}</span>
               </div>
               <!-- Purchase Approved (legacy/pending) -->
               <div
                 v-else-if="msg.purchaseApproved"
                 class="purchase-status-badge is-approved"
               >
-                <span class="material-symbols-outlined">check_circle</span>
-                Purchase approved
+                <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                {{ $t('roleplayChat.purchaseApproved') }}
               </div>
 
               <!-- Purchase Rejected Indicator -->
@@ -1909,8 +1810,8 @@
                 v-if="msg.purchaseRejected"
                 class="purchase-status-badge is-rejected"
               >
-                <span class="material-symbols-outlined">cancel</span>
-                Purchase declined
+                <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
+                {{ $t('roleplayChat.purchaseDeclined') }}
               </div>
             </div>
           </div>
@@ -1945,12 +1846,7 @@
                 <span></span>
                 <span></span>
               </div>
-              <p
-                v-if="typingStatus"
-                class="typing-status is-size-7 has-text-grey-light"
-              >
-                {{ typingStatus }}
-              </p>
+              <p v-if="typingStatus" class="typing-status">{{ typingStatus }}</p>
             </div>
           </div>
           <button
@@ -1968,7 +1864,7 @@
       <!-- Suggested Responses -->
       <div
         v-if="suggestedResponses.length > 0 && !isTyping"
-        class="suggested-responses" aria-label="Suggested replies"
+        class="suggested-responses" role="group" :aria-label="$t('roleplayChat.suggestedReplies')"
       >
         <button
           v-for="(suggestion, idx) in suggestedResponses"
@@ -1980,97 +1876,79 @@
         </button>
       </div>
 
-      <!-- Image Preview (when uploaded) -->
-      <div v-if="uploadedImage" class="uploaded-image-preview mb-3">
-        <div class="image-container">
-          <img :src="uploadedImage" alt="Uploaded image" />
-          <button
-            class="delete is-medium"
-            @click="clearUploadedImage"
-            v-tip="{ name: $t('roleplayChat.removeUpload'), text: $t('roleplayChat.removeUploadTip') }"
-          ></button>
-        </div>
-        <p
-          v-if="imageAnalysis"
-          class="image-analysis-text is-size-7 has-text-grey-light mt-2"
-        >
-          <span
-            class="material-symbols-outlined"
-            style="font-size: 14px; vertical-align: middle"
-          >
-            visibility
-          </span>
-          {{ imageAnalysis.substring(0, 100)
-          }}{{ imageAnalysis.length > 100 ? "..." : "" }}
-        </p>
-        <p v-else-if="isAnalyzingImage" class="is-size-7 has-text-info">
-          <span
-            class="material-symbols-outlined is-spinning"
-            style="font-size: 14px; vertical-align: middle"
-          >
-            sync
-          </span>
-          Analyzing image...
-        </p>
-      </div>
-
       <!-- Chat Input -->
       <div class="chat-input">
-        <div class="chat-capability-tools" aria-label="Create in chat">
-          <details class="roleplay-create-menu"><summary><span class="material-symbols-outlined" aria-hidden="true">add_circle</span>{{ $ui('Create') }}<span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary>
-            <div class="chat-capability-workflows"><button v-for="capability in CHAT_MEDIA" :key="capability" type="button" :disabled="isInitializingSession || isProcessingMessage" @click="prepareChatCommand(capability); $event.currentTarget.closest('details').open = false"><span class="material-symbols-outlined" aria-hidden="true">{{ ({image:'image',audio:'mic',music:'music_note',video:'movie','3d':'deployed_code',vision:'visibility'})[capability] }}</span>{{ $ui(capability === '3d' ? '3D' : capability.charAt(0).toUpperCase() + capability.slice(1)) }}</button></div>
+        <div class="chat-capability-tools" role="group" :aria-label="$t('roleplayChat.createInChat')">
+          <details class="roleplay-create-menu"><summary><span class="material-symbols-outlined" aria-hidden="true">add_circle</span>{{ $t('roleplayChat.create') }}<span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary>
+            <div class="chat-capability-workflows"><button v-for="capability in CHAT_MEDIA" :key="capability" type="button" :disabled="isInitializingSession || isProcessingMessage" v-tip="{ name: capabilityLabel(capability), text: $t('roleplayChat.capabilityTip') }" @click="prepareChatCommand(capability); $event.currentTarget.closest('details').open = false"><span class="material-symbols-outlined" aria-hidden="true">{{ ({image:'image',audio:'mic',music:'music_note',video:'movie','3d':'deployed_code',vision:'visibility'})[capability] }}</span>{{ capabilityLabel(capability) }}</button></div>
           </details>
-          <details v-if="assignedChatWorkflows.length" class="roleplay-create-menu"><summary><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>{{ $ui('Workflows') }}<span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary><div class="chat-capability-workflows"><button v-for="workflow in assignedChatWorkflows" :key="workflow.id" type="button" @click="prepareWorkflowCommand(workflow); $event.currentTarget.closest('details').open = false">{{ workflow.name }}</button></div></details>
+          <details v-if="assignedChatWorkflows.length" class="roleplay-create-menu"><summary><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>{{ $t('roleplayChat.workflows') }}<span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary><div class="chat-capability-workflows"><button v-for="workflow in assignedChatWorkflows" :key="workflow.id" type="button" v-tip="{ name: workflow.name, text: $t('roleplayChat.workflowTip') }" @click="prepareWorkflowCommand(workflow); $event.currentTarget.closest('details').open = false">{{ workflow.name }}</button></div></details>
         </div>
         <div v-if="selectedCreation" class="chat-creation-selection" role="status">
-          <span>{{ $ui('Create') }} · {{ $ui(selectedCreation === '3d' ? '3D' : selectedCreation.charAt(0).toUpperCase() + selectedCreation.slice(1)) }}</span>
-          <span>{{ $ui('Describe what you want, then send your message.') }}</span>
-          <button type="button" class="bz-iconbtn bz-iconbtn--sm" :aria-label="$t('common.cancel')" @click="selectedCreation = null"><span class="material-symbols-outlined">close</span></button>
+          <span>{{ $t('roleplayChat.create') }} · {{ capabilityLabel(selectedCreation) }}</span>
+          <span>{{ $t('roleplayChat.createHint') }}</span>
+          <button type="button" class="bz-iconbtn bz-iconbtn--sm" v-tip="{ name: $t('common.cancel'), text: $t('roleplayChat.cancelCreationTip') }" @click="selectedCreation = null"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
         </div>
-        <div class="field has-addons">
-          <!-- Image Upload Button -->
-          <div class="control">
+          <!-- The image waiting to be sent, beside what was read in it. -->
+        <div v-if="uploadedImage" class="uploaded-image-preview">
+          <div class="image-container">
+            <img :src="uploadedImage" :alt="$t('roleplayChat.uploadedImage')" />
             <button
-              class="bz-btn bz-btn--lg bz-btn--agent-cta"
+              type="button"
+              class="bz-iconbtn bz-iconbtn--sm bz-iconbtn--danger roleplay-upload-remove"
+              @click="clearUploadedImage"
+              v-tip="{ name: $t('roleplayChat.removeUpload'), text: $t('roleplayChat.removeUploadTip') }"
+            ><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+          </div>
+          <p v-if="imageAnalysis" class="image-analysis-text bz-meta">
+            <span class="material-symbols-outlined roleplay-inline-icon" aria-hidden="true">visibility</span>
+            {{ imageAnalysis.length > 100 ? `${imageAnalysis.slice(0, 100)}…` : imageAnalysis }}
+          </p>
+          <p v-else-if="isAnalyzingImage" class="image-analysis-text bz-meta" role="status">
+            <span class="material-symbols-outlined rotating roleplay-inline-icon" aria-hidden="true">sync</span>
+            {{ $t('roleplayChat.analyzingImage') }}
+          </p>
+        </div>
+        <div class="roleplay-composer">
+          <!-- Image Upload Button -->
+          <div class="roleplay-composer__side">
+            <button
+              type="button"
+              class="bz-btn bz-btn--lg"
               @click="triggerImageUpload"
               :disabled="isAnalyzingImage"
-              :class="{ 'bz-btn--primary': uploadedImage }"
               v-tip="isAnalyzingImage ? { name: $t('roleplayChat.upload'), text: $t('roleplayChat.uploadBusy') } : { name: $t('roleplayChat.upload'), text: $t('roleplayChat.uploadTip') }"
                 >
-              <span class="material-symbols-outlined is-size-1">
-                add_photo_alternate
-              </span>
+              <span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span>
             </button>
             <input
               ref="imageInput"
               type="file"
               accept="image/*"
-              style="display: none"
+              hidden
+              tabindex="-1"
+              :aria-label="$t('roleplayChat.upload')"
               @change="handleImageUpload"
             />
           </div>
-          <div class="control is-expanded">
+          <div class="roleplay-composer__field">
             <input
               ref="chatInput"
               v-model="userMessage"
-              class="input is-large send"
+              class="bz-field-input roleplay-composer__input send"
               type="text"
+              :aria-label="$t('roleplayChat.messageLabel', { name: selectedCompanion?.name })"
               :disabled="isInitializingSession"
-              :placeholder="
-                isInitializingSession
-                  ? `Setting the scene...`
-                  : isProcessingMessage
-                    ? `Type your next message (will be queued)...`
-                    : uploadedImage
-                      ? `Describe what you see or ask about the image...`
-                      : `What do you say to ${selectedCompanion?.name}?`
-              "
+              :placeholder="isInitializingSession ? $t('roleplayChat.settingScene')
+                : isProcessingMessage ? $t('roleplayChat.placeholderQueued')
+                : uploadedImage ? $t('roleplayChat.placeholderImage')
+                : $t('roleplayChat.placeholder', { name: selectedCompanion?.name })"
               @keyup.enter="sendMessage()"
             />
           </div>
-          <div class="control">
+          <div class="roleplay-composer__side">
             <button
-              class="bz-btn bz-btn--agent-cta is-large"
+              class="bz-btn bz-btn--lg bz-btn--agent-cta"
               @click="sendMessage()"
               :disabled="
                 isInitializingSession || (!userMessage.trim() && !uploadedImage)
@@ -2078,86 +1956,30 @@
               :class="{ 'bz-btn--running': isProcessingMessage && pendingMessage }"
                   v-tip="{ name: $t('roleplayChat.send'), text: isInitializingSession ? $t('roleplayChat.sendSetup') : !userMessage.trim() && !uploadedImage ? $t('roleplayChat.sendEmpty') : isProcessingMessage ? $t('roleplayChat.sendQueued') : '' }"
             >
-              <span
-                v-if="!(isProcessingMessage && pendingMessage)"
-                class="material-symbols-outlined is-size-1"
-              >
-                send
-              </span>
+              <span v-if="!(isProcessingMessage && pendingMessage)" class="material-symbols-outlined" aria-hidden="true">send</span>
             </button>
           </div>
         </div>
 
-        <div
-          class="is-flex is-align-items-center is-justify-content-space-between"
-          style="gap: 8px"
-        >
-          <div class="roleplay-session-status">
-            <span class="skill-chip skill-chip--info is-small">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 16px"
-              >
-                {{
-                  contentLevels[settings.contentLevel]?.icon || "verified_user"
-                }}
-              </span>
-              {{ settings.contentLevel }}
-            </span>
-            <span class="skill-chip is-small">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 16px"
-              >
-                chat
-              </span>
-              text
-            </span>
-            <span class="skill-chip is-small" v-if="settings.enableAudio">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 16px"
-              >
-                headphones
-              </span>
-              audio
-            </span>
-            <span class="skill-chip is-small" v-if="settings.enableImage">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 16px"
-              >
-                image
-              </span>
-              image
-            </span>
-            <span class="skill-chip is-small" v-if="settings.enableVideo">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 16px"
-              >
-                movie
-              </span>
-              video
-            </span>
-            <span class="skill-chip is-small" v-if="settings.enableVision">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 16px"
-              >
-                visibility
-              </span>
-              vision
-            </span>
-          </div>
+        <div class="roleplay-session-status" role="group" :aria-label="$t('roleplayChat.sessionSettings')">
+          <span class="skill-chip skill-chip--info">
+            <span class="material-symbols-outlined roleplay-chip-icon" aria-hidden="true">{{ contentLevels[settings.contentLevel]?.icon || "verified_user" }}</span>
+            {{ contentLevelLabel(settings.contentLevel) }}
+          </span>
+          <span class="skill-chip"><span class="material-symbols-outlined roleplay-chip-icon" aria-hidden="true">chat</span>{{ $t('roleplayChat.modeText') }}</span>
+          <span v-if="settings.enableAudio" class="skill-chip"><span class="material-symbols-outlined roleplay-chip-icon" aria-hidden="true">headphones</span>{{ $t('roleplayChat.modeAudio') }}</span>
+          <span v-if="settings.enableImage" class="skill-chip"><span class="material-symbols-outlined roleplay-chip-icon" aria-hidden="true">image</span>{{ $t('roleplayChat.modeImage') }}</span>
+          <span v-if="settings.enableVideo" class="skill-chip"><span class="material-symbols-outlined roleplay-chip-icon" aria-hidden="true">movie</span>{{ $t('roleplayChat.modeVideo') }}</span>
+          <span v-if="settings.enableVision" class="skill-chip"><span class="material-symbols-outlined roleplay-chip-icon" aria-hidden="true">visibility</span>{{ $t('roleplayChat.modeVision') }}</span>
         </div>
 
         <!-- Inline appearance editor -->
         <div v-if="showAppearanceEditor" class="appearance-editor">
           <textarea
             v-model="userProfile.userDescription" :disabled="!profileLoaded"
-            class="textarea is-small"
-            placeholder="Describe your appearance for scene images, e.g.: tall man with dark wavy hair, strong jawline, athletic build, tanned skin, brown eyes"
+            class="bz-field-input roleplay-appearance-input"
+            :aria-label="$t('roleplayChat.appearanceLabel')"
+            :placeholder="$t('roleplayChat.appearancePlaceholder')"
             rows="2"
             @blur="saveUserProfile()"
           ></textarea>
@@ -3318,16 +3140,9 @@ export default {
       registrySellers.value = await sellerRegistryService.getAllSellers();
     };
 
-    const formatPurchaseResult = (msg) => {
-      if (msg.purchaseDetails) return msg.purchaseDetails;
-      if (msg.purchaseType === "content_nft_mint") return "Minted Content NFT";
-      if (msg.purchaseType === "companion_token_buyback")
-        return "Bought Companion Tokens";
-      if (msg.purchaseType === "other_companion_token")
-        return "Bought Other Companion Tokens";
-      if (msg.purchaseType === "bonzai_token") return "Bought BONZAI";
-      return "Purchased";
-    };
+    // A purchase kept in a session saved before companion wallets became revenue-only, named in the owner's language.
+    const PURCHASE_KINDS = { content_nft_mint: "purchaseMinted", companion_token_buyback: "purchaseBuyback", other_companion_token: "purchaseOtherTokens", bonzai_token: "purchaseBonzai" };
+    const formatPurchaseResult = (msg) => msg.purchaseDetails || i18n.t(`roleplayChat.${PURCHASE_KINDS[msg.purchaseType] || "purchaseDone"}`);
 
     // Copy wallet address to clipboard
     const copyWalletAddress = async () => {
@@ -6181,6 +5996,27 @@ export default {
       .split("+").filter(Boolean)
       .map((part) => (RESPONSE_PARTS[part] ? i18n.t(`roleplayChat.${RESPONSE_PARTS[part]}`) : part))
       .join(" + ");
+    // What the companion is doing while a reply is made. The roleplay run reports a sentence and, beside it, the
+    // catalog's key and its values; the view says the key in the owner's language, and the sentence stands for a run
+    // that gives none.
+    const CAPABILITY_KEYS = { image: "capImage", audio: "capAudio", music: "capMusic", video: "capVideo", "3d": "cap3d", vision: "capVision" };
+    const capabilityLabel = (capability) => (CAPABILITY_KEYS[capability] ? i18n.t(`roleplayChat.${CAPABILITY_KEYS[capability]}`) : capability || "");
+    const statusText = (status, detail) => {
+      if (!detail?.key) return status;
+      const values = { ...detail };
+      if (detail.media) values.media = capabilityLabel(detail.media);
+      return i18n.t(`roleplayChat.${detail.key}`, values);
+    };
+    // What could not be made, as the catalog says it, and what the system said, for the tip. A session saved before
+    // holds the sentence itself ("Image could not be generated: …").
+    const MEDIA_FAILURES = { image: "imageFailed", video: "videoFailed", creation: "creationFailed", request: "requestFailed" };
+    const mediaErrorOf = (error) => {
+      const said = (media, detail) => ({ text: i18n.t(`roleplayChat.${MEDIA_FAILURES[media] || "mediaFailed"}`), detail: String(detail || "") });
+      if (error && typeof error === "object") return said(error.media, error.detail);
+      const text = String(error || "");
+      const saved = text.match(/^(Image|Video) could not be generated: ([\s\S]*)$/);
+      return saved ? said(saved[1].toLowerCase(), saved[2]) : said(null, text);
+    };
     // A content level's name in the owner's language; a level the catalog does not know keeps its stored label.
     const CONTENT_LEVEL_KEYS = { pg: "levelPg", pg13: "levelPg13", mature: "levelMature", adult: "levelAdult" };
     const contentLevelLabel = (level) => (CONTENT_LEVEL_KEYS[level]
@@ -6258,7 +6094,7 @@ export default {
         } else {
           // Generate a new background image
           isInitializingSession.value = true;
-          typingStatus.value = "Setting the scene...";
+          typingStatus.value = i18n.t("roleplayChat.settingScene");
           isTyping.value = true;
 
           try {
@@ -6272,8 +6108,8 @@ export default {
                 },
               },
               {
-                updateStatus: (status) => {
-                  typingStatus.value = status;
+                updateStatus: (status, detail) => {
+                  typingStatus.value = statusText(status, detail);
                 },
               },
             );
@@ -6370,7 +6206,7 @@ export default {
         } else {
           // Generate a new background image
           isInitializingSession.value = true;
-          typingStatus.value = "Setting the scene...";
+          typingStatus.value = i18n.t("roleplayChat.settingScene");
           isTyping.value = true;
 
           try {
@@ -6384,8 +6220,8 @@ export default {
                 },
               },
               {
-                updateStatus: (status) => {
-                  typingStatus.value = status;
+                updateStatus: (status, detail) => {
+                  typingStatus.value = statusText(status, detail);
                 },
               },
             );
@@ -6747,80 +6583,6 @@ export default {
     };
 
     /**
-     * Approve a purchase intent from a message
-     * Records the approval and logs the intent (actual purchase execution is handled separately)
-     */
-    const approvePurchase = async (messageIdx) => {
-      const msg = chatHistory.value[messageIdx];
-      if (!msg || !msg.purchaseIntent) return;
-
-      try {
-        // Mark as approved
-        msg.purchaseApproved = true;
-        msg.purchaseTimestamp = Date.now();
-        console.log("[Roleplay] Purchase approved:", msg.purchaseIntent.item);
-
-        // Log to transaction history
-        const transaction = {
-          type: "purchase_intent_approved",
-          item: msg.purchaseIntent.item,
-          reason: msg.purchaseIntent.reason,
-          estimatedCost: msg.purchaseIntent.estimatedCost,
-          companionId: selectedCompanion.value?.id,
-          companionName: selectedCompanion.value?.name,
-          timestamp: Date.now(),
-          status: "pending",
-        };
-
-        // Store transaction for reference
-        if (!transactionHistory.value) {
-          transactionHistory.value = [];
-        }
-        transactionHistory.value.push(transaction);
-
-        // Execute the purchase via purchaseExecutor
-        if (agentWalletAddress.value) {
-          const payResult = await purchaseExecutorService.executePurchase(
-            selectedCompanion.value.id,
-            msg.purchaseIntent,
-            settings.value.autonomous,
-            selectedCompanion.value,
-            { history: chatHistory.value },
-          );
-          msg.purchaseExecuted = payResult.success;
-          msg.purchaseTxHash = payResult.txHash || null;
-          msg.purchaseType = payResult.type || null;
-          msg.purchaseDetails = payResult.details || null;
-          msg.purchaseError = payResult.success ? null : payResult.error;
-          // Refresh daily spending after payment
-        }
-
-        // Update transaction status from 'pending' to result
-        transaction.status = msg.purchaseExecuted ? "completed" : "failed";
-
-        // Save session with updated state
-        await saveSession();
-      } catch (e) {
-        console.error("[Roleplay] Failed to approve purchase:", e);
-      }
-    };
-
-    /**
-     * Reject a purchase intent from a message
-     */
-    const rejectPurchase = async (messageIdx) => {
-      const msg = chatHistory.value[messageIdx];
-      if (!msg || !msg.purchaseIntent) return;
-
-      msg.purchaseRejected = true;
-      msg.purchaseTimestamp = Date.now();
-      console.log("[Roleplay] Purchase rejected:", msg.purchaseIntent.item);
-
-      // Save session with updated state
-      await saveSession();
-    };
-
-    /**
      * Regenerate image and/or video for a message using enhanced LLM-based prompt generation.
      * This creates more accurate visuals by analyzing the full response text.
      */
@@ -6833,7 +6595,7 @@ export default {
       if (!msg || msg.role !== "assistant") return;
 
       regeneratingMediaIdx.value = messageIdx;
-      typingStatus.value = "Creating enhanced visual...";
+      typingStatus.value = i18n.t("roleplayChat.statusEnhancedVisual");
 
       try {
         const result = await regenerateMessageMedia(
@@ -6852,7 +6614,7 @@ export default {
             regenerateVideo,
             onProgress: (progress) => {
               if (progress.type === "status") {
-                typingStatus.value = progress.message;
+                typingStatus.value = statusText(progress.message, progress);
               } else if (progress.type === "image") {
                 chatHistory.value[messageIdx].image = progress.image;
               } else if (progress.type === "video") {
@@ -6991,10 +6753,10 @@ export default {
       const { messageContent, visionData, storyAction = false } = messageData;
       let capability;
       try { capability = storyAction ? null : chatRequest(messageContent, availableWorkflows.value); }
-      catch (error) { chatHistory.value.push({ id: _msgId(), ts: Date.now(), role: 'assistant', content: error.message }); await saveSession(); return; }
+      catch (error) { chatHistory.value.push({ id: _msgId(), ts: Date.now(), role: 'assistant', content: '', mediaErrors: [{ media: 'request', detail: error.message }] }); await saveSession(); return; }
       if (capability) {
         isTyping.value = true;
-        typingStatus.value = 'Creating locally…';
+        typingStatus.value = i18n.t('roleplayChat.statusCreatingLocally');
         try {
           const result = await runChatCapability(capability, {
             agent: selectedCompanion.value, channel: 'local',
@@ -7010,11 +6772,11 @@ export default {
               ...(settings.value.enableVideo ? ['video'] : []),
               ...(settings.value.enableVision ? ['vision'] : []), 'music', '3d',
             ],
-            updateStatus: status => { typingStatus.value = status; },
+            updateStatus: (status, detail) => { typingStatus.value = statusText(status, detail); },
           });
           chatHistory.value.push({ id: _msgId(), ts: Date.now(), role: 'assistant', content: '', workflowResult: result });
         } catch (error) {
-          chatHistory.value.push({ id: _msgId(), ts: Date.now(), role: 'assistant', content: `Creation could not be completed: ${error.message}` });
+          chatHistory.value.push({ id: _msgId(), ts: Date.now(), role: 'assistant', content: '', mediaErrors: [{ media: 'creation', detail: error.message }] });
         } finally { isTyping.value = false; typingStatus.value = ''; await saveSession(); scrollToBottom(); }
         return;
       }
@@ -7079,10 +6841,10 @@ export default {
             visionData, // Pass vision analysis to LLM
           },
           {
-            updateStatus: (status) => {
-              typingStatus.value = status;
+            updateStatus: (status, detail) => {
+              typingStatus.value = statusText(status, detail);
               const msg = chatHistory.value[assistantMessageIndex];
-              if (msg) msg.mediaStatus = status;
+              if (msg) msg.mediaStatus = typingStatus.value;
             },
             // Streaming callback - update message as content becomes available
             onProgress: (progress) => {
@@ -7092,7 +6854,7 @@ export default {
               // Update the message with new content
               if (progress.type === "media-status") {
                 msg.activeMedia = progress.media;
-                msg.mediaStatus = progress.message;
+                msg.mediaStatus = statusText(progress.message, progress);
               } else if (progress.type === "text-delta") {
                 msg.content = cleanMessageContent(progress.response?.response);
                 scrollToBottom();
@@ -7276,7 +7038,7 @@ export default {
           }
 
           await saveSession(); // Preserve the response even if quest assessment fails.
-          typingStatus.value = 'Checking story progress…';
+          typingStatus.value = i18n.t('roleplayChat.statusStoryProgress');
           try {
             await journeyPanel.value?.recordTurn(messageContent, result.response?.response || '', chatHistory.value[assistantMessageIndex]?.id || _msgId());
             sceneState.value.journeyContext = await journeyPanel.value?.context() || storyContext;
@@ -7942,8 +7704,6 @@ export default {
       logTransaction,
       canMakePurchase,
       executeX402Payment,
-      approvePurchase,
-      rejectPurchase,
       // Seller registry
       showSellerRegistry,
       registrySellers,
@@ -7991,6 +7751,8 @@ export default {
       previewSpendingHabits,
       formatResponseMode,
       contentLevelLabel,
+      capabilityLabel,
+      mediaErrorOf,
       endChat,
       getImageSrc,
       getAudioSrc,
@@ -9510,15 +9272,16 @@ hr {
   font-size: var(--bz-size-meta);
 }
 
+/* The window's height, and more when the panels above the conversation need it: the conversation keeps its floor and
+   the page scrolls instead. */
 .chat-phase {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 220px);
-  min-height: 620px;
+  min-height: max(620px, calc(100dvh - 220px));
 }
 .roleplay-stage {
   min-height: 0;
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: var(--bz-space-4);
@@ -9541,9 +9304,9 @@ hr {
 .roleplay-session-header .companion-header h3 { line-height: 1.25; overflow-wrap: anywhere; }
 .roleplay-session-header .companion-header__portrait { border-radius: 50%; }
 .roleplay-session-header .companion-header__scene { line-height: 1.5; }
-.roleplay-activity-settings { border-bottom: 1px solid var(--bz-border); padding: 8px 0; }
-.roleplay-activity-settings summary { cursor: pointer; color: var(--bz-fg-mid); padding: 8px 0; }
-.roleplay-activity-settings[open] { max-height: 55vh; overflow-y: auto; }
+.roleplay-activity-bar { display: flex; flex-wrap: wrap; column-gap: var(--bz-space-5); border-bottom: 1px solid var(--bz-border); }
+.roleplay-activity-settings summary { cursor: pointer; color: var(--bz-fg-mid); padding: var(--bz-space-2) 0; }
+.roleplay-activity-settings[open] { order: 1; flex-basis: 100%; max-height: 55vh; overflow-y: auto; padding-bottom: var(--bz-space-3); }
 .roleplay-stage :deep(.journey__body) { max-height: 40vh; overflow-y: auto; }
 .roleplay-session-actions {
   display: flex !important;
@@ -9553,10 +9316,11 @@ hr {
 
 /* Container for chat messages with background */
 .chat-messages-container {
-  flex: 1;
+  flex: 1 1 0px;
   position: relative;
   overflow: hidden;
-  min-height: 0; /* Allow flex child to shrink */
+  /* Room for a few replies, whatever the panels above take (fullscreen sets its own). */
+  min-height: 260px;
   border: 1px solid var(--bz-border);
   background: var(--bz-canvas);
 }
@@ -9763,15 +9527,19 @@ hr {
   min-width: 0;
 }
 
-.message-header {
+/* A reply's sender, mood and time (once Bulma's message header, whose layout it keeps). */
+.roleplay-message-header {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: var(--bz-space-2);
   margin-bottom: var(--bz-space-1);
+  line-height: var(--bz-line-tight);
 }
 
+/* The sender's name sits on the scene: the mid colour keeps it readable over a light picture. */
 .message-sender {
-  color: var(--bz-fg-low);
+  color: var(--bz-fg-mid);
   font-family: var(--bz-font-body) !important;
   font-size: var(--bz-size-micro);
   font-style: normal !important;
@@ -9799,10 +9567,12 @@ hr {
   border-radius: 18px 18px 6px 18px;
 }
 
+/* A stage direction: muted, never faded below the contrast floor. */
 .action-text {
-  margin-bottom: 2em !important;
-  font-size: 0.8rem;
-  opacity: 0.5;
+  margin: 0 0 var(--bz-space-2);
+  font-size: var(--bz-size-meta);
+  font-style: italic;
+  color: var(--bz-fg-mid);
   text-align: left;
 }
 
@@ -9994,113 +9764,30 @@ hr {
   overflow-x: auto;
 }
 
-/* Purchase Intent Card */
-.purchase-intent-card {
-  background: linear-gradient(
-    135deg,
-    rgba(138, 43, 226, 0.15),
-    rgba(75, 0, 130, 0.1)
-  );
-  border: 1px solid rgba(138, 43, 226, 0.3);
-  border-radius: 8px;
-  padding: 0.75rem;
-}
-
-.purchase-intent-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--bz-fg);
-  font-size: 0.85rem;
-  margin-bottom: 0.5rem;
-}
-
-.purchase-intent-header .material-symbols-outlined {
-  font-size: 18px;
-  color: #8a2be2;
-}
-
-.purchase-intent-title {
-  font-weight: 500;
-}
-
-.purchase-intent-body {
-  margin-bottom: 0.75rem;
-}
-
-.purchase-item {
-  font-weight: 600;
-  color: var(--bz-fg);
-  font-size: 0.95rem;
-  margin-bottom: 0.25rem;
-}
-
-.purchase-reason {
-  font-style: italic;
-}
-
-.purchase-cost {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  color: rgba(57, 213, 130, 0.9);
-  font-size: 0.85rem;
-  margin-top: 0.5rem;
-}
-
-.purchase-intent-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.purchase-intent-actions .button {
-  font-size: 0.75rem;
-  padding: 0.25rem 0.75rem;
-}
-
-/* Purchase Status Badges */
+/* A purchase kept in a session saved before companion wallets became revenue-only. Its words stay in the body colour,
+   readable in both themes; the icon and the border carry the state. */
 .purchase-status-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  margin-top: 0.5rem;
+  gap: var(--bz-space-1);
+  padding: var(--bz-space-1) var(--bz-space-2);
+  border: 1px solid var(--bz-border);
+  border-radius: var(--bz-r-xs);
+  background: var(--bz-card);
+  color: var(--bz-fg);
+  font-size: var(--bz-size-meta);
+  margin-top: var(--bz-space-2);
 }
-
-.purchase-status-badge .material-symbols-outlined {
-  font-size: 14px;
-}
-
-.purchase-status-badge.is-approved {
-  background: rgba(57, 213, 130, 0.2);
-  color: #39d582;
-  border: 1px solid rgba(57, 213, 130, 0.3);
-}
-
-.purchase-status-badge.is-executed {
-  background: rgba(0, 209, 178, 0.2);
-  color: #00d1b2;
-  border: 1px solid rgba(0, 209, 178, 0.3);
-}
-
-.purchase-status-badge.is-executed a {
-  color: #00d1b2;
-  text-decoration: underline;
-}
-
-.purchase-status-badge.is-failed {
-  background: rgba(255, 183, 77, 0.2);
-  color: #ffb74d;
-  border: 1px solid rgba(255, 183, 77, 0.3);
-}
-
-.purchase-status-badge.is-rejected {
-  background: rgba(255, 56, 96, 0.2);
-  color: #ff3860;
-  border: 1px solid rgba(255, 56, 96, 0.3);
-}
+.purchase-status-badge .material-symbols-outlined { font-size: var(--bz-size-body); }
+.purchase-status-badge a { color: inherit; text-decoration: underline; }
+.purchase-status-badge.is-approved,
+.purchase-status-badge.is-executed { border-color: var(--bz-success); }
+.purchase-status-badge.is-approved .material-symbols-outlined,
+.purchase-status-badge.is-executed .material-symbols-outlined { color: var(--bz-success); }
+.purchase-status-badge.is-failed { border-color: var(--bz-warning); }
+.purchase-status-badge.is-failed .material-symbols-outlined { color: var(--bz-warning); }
+.purchase-status-badge.is-rejected { border-color: var(--bz-danger); }
+.purchase-status-badge.is-rejected .material-symbols-outlined { color: var(--bz-danger); }
 
 /* Shared media action button */
 .media-action-btn {
@@ -10397,8 +10084,14 @@ hr {
 }
 
 .typing-status {
-  margin-top: 0.25rem;
+  margin: var(--bz-space-1) 0 0;
+  font-size: var(--bz-size-meta);
+  color: var(--bz-fg-mid);
 }
+.typing-placeholder .typing-status { margin-top: var(--bz-space-2); }
+/* A reply's image, voice and video, and what could not be made, below its words. */
+.roleplay-media-block, .roleplay-media-error { margin-top: var(--bz-space-3); }
+.roleplay-purchase-link { margin-left: var(--bz-space-2); font-size: var(--bz-size-meta); }
 
 /* Suggested Responses */
 .suggested-responses {
@@ -10425,14 +10118,15 @@ hr {
   border: 1px solid var(--bz-border);
   background: var(--bz-card);
 }
-.chat-input .field.has-addons {
+.chat-input .roleplay-composer {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   gap: var(--bz-space-2);
   margin: 0 0 var(--bz-space-3);
 }
-.chat-input .control {
+.chat-input .roleplay-composer__side,
+.chat-input .roleplay-composer__field {
   min-width: 0;
 }
 .chat-input .bz-btn {
@@ -10441,9 +10135,9 @@ hr {
   padding: 0;
 }
 
-.chat-input .input.send,
-.chat-input .input.send:focus,
-.chat-input .input.send:active {
+.chat-input .roleplay-composer__input,
+.chat-input .roleplay-composer__input:focus,
+.chat-input .roleplay-composer__input:active {
   height: 44px;
   background: var(--bz-canvas);
   color: var(--bz-fg);
@@ -10454,7 +10148,8 @@ hr {
   border-radius: var(--bz-r-sm);
   padding: 0 var(--bz-space-4);
 }
-.chat-input .input.send::placeholder {
+.chat-input .roleplay-composer__input:focus-visible { outline: 2px solid var(--bz-fg); outline-offset: -2px; }
+.chat-input .roleplay-composer__input::placeholder {
   color: var(--bz-fg-low);
 }
 .chat-input .tags {
@@ -10464,10 +10159,10 @@ hr {
 
 /* Appearance editor below chat input */
 .appearance-editor {
-  margin-top: 6px;
+  margin-top: var(--bz-space-2);
 }
 
-.appearance-editor .textarea {
+.appearance-editor .roleplay-appearance-input {
   background: var(--bz-scrim);
   border: 1px solid var(--bz-border-strong);
   color: var(--bz-fg);
@@ -10476,7 +10171,7 @@ hr {
   resize: vertical;
 }
 
-.appearance-editor .textarea::placeholder {
+.appearance-editor .roleplay-appearance-input::placeholder {
   color: var(--bz-fg-low);
 }
 
@@ -10512,36 +10207,43 @@ hr {
   }
 }
 
-/* Uploaded Image Preview */
+/* The image waiting to be sent: a thumbnail in the composer, what was read in it beside. */
 .uploaded-image-preview {
-  padding: 0 1rem;
+  display: flex;
+  align-items: center;
+  gap: var(--bz-space-3);
+  margin: 0 0 var(--bz-space-3);
 }
 
 .uploaded-image-preview .image-container {
   position: relative;
-  display: inline-block;
-  max-width: 200px;
+  flex: 0 0 auto;
 }
 
 .uploaded-image-preview img {
-  max-width: 200px;
-  max-height: 150px;
+  display: block;
+  max-width: 96px;
+  max-height: 72px;
   object-fit: cover;
-  border-radius: 8px;
-  border: 2px solid var(--bz-border-strong);
+  border-radius: var(--bz-r-sm);
+  border: 1px solid var(--bz-border-strong);
 }
 
-.uploaded-image-preview .delete {
+.uploaded-image-preview .roleplay-upload-remove {
   position: absolute;
-  top: -8px;
-  right: -8px;
-  background: var(--bz-danger);
+  top: calc(-1 * var(--bz-space-2));
+  right: calc(-1 * var(--bz-space-2));
+  background: var(--bz-card);
 }
 
 .uploaded-image-preview .image-analysis-text {
-  max-width: 300px;
+  max-width: 60ch;
+  margin: 0;
   line-height: 1.3;
 }
+.roleplay-inline-icon { font-size: var(--bz-size-body); vertical-align: middle; }
+.roleplay-session-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-2); }
+.roleplay-chip-icon { font-size: var(--bz-size-body); margin-right: var(--bz-space-1); }
 
 .is-spinning {
   animation: bz-spin 1s linear infinite;
@@ -11092,7 +10794,7 @@ button:is(.card-action-btn,
 .chat-capability-tools{display:flex;gap:12px;align-items:center;padding:0;flex-wrap:wrap}.roleplay-create-menu{position:relative}.roleplay-create-menu summary{list-style:none;display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;color:var(--bz-fg);cursor:pointer;font-size:14px}.roleplay-create-menu summary::-webkit-details-marker{display:none}.roleplay-create-menu summary:hover,.roleplay-create-menu[open] summary{background:var(--bz-accent-soft)}.roleplay-create-menu summary .material-symbols-outlined{font-size:19px;color:var(--bz-fg)}
 .chat-capability-workflows{left:0;right:auto;bottom:calc(100% + 8px);width:min(320px,75vw);min-width:180px;padding:8px;background:var(--bz-panel);border:1px solid var(--bz-border-strong);border-radius:12px;box-shadow:0 8px 24px #0002;gap:4px}.chat-capability-workflows button{display:flex;align-items:center;gap:12px;text-align:left;white-space:normal;padding:10px 12px;border:0;border-radius:8px;background:transparent;color:var(--bz-fg);font:inherit;font-size:14px;cursor:pointer}.chat-capability-workflows button:hover{background:var(--bz-accent-soft)}
 .roleplay-session-status{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.roleplay-session-status .skill-chip{background:transparent!important;border:0!important;padding:0!important;box-shadow:none!important;color:var(--bz-muted)!important;font-size:12px;text-transform:none}
-.message-header{background:transparent!important;color:var(--bz-fg)!important;padding:10px 14px!important}.message-header .skill-chip{background:var(--bz-panel)!important;color:var(--bz-fg)!important;border:1px solid var(--bz-border)!important}.action-text{color:var(--bz-fg-mid)!important;opacity:1;line-height:1.6}
+.roleplay-message-header{background:transparent!important;color:var(--bz-fg)!important;padding:10px 14px!important}.roleplay-message-header .skill-chip{background:var(--bz-panel)!important;color:var(--bz-fg)!important;border:1px solid var(--bz-border)!important}.action-text{color:var(--bz-fg-mid)!important;opacity:1;line-height:1.6}
 .roleplay-stage{grid-template-columns:minmax(0,1fr);border-radius:16px;min-width:0;max-width:100%;box-sizing:border-box}.roleplay-stage>*{min-width:0}.chat-phase{min-width:0;max-width:100%}.chat-messages-container{border-radius:12px}.roleplay-session-header{flex-wrap:wrap}.roleplay-session-actions{flex-wrap:wrap}.chat-input{box-sizing:border-box;min-width:0;max-width:100%}
 @media(max-width:600px){.roleplay-stage{padding:12px;gap:12px}.chat-messages{padding:16px 12px}.chat-input{padding:12px}.roleplay-session-header{gap:12px}.roleplay-session-actions{gap:8px}.chat-message{max-width:100%}}
 .roleplay-h3-terms{display:flex;align-items:flex-start;gap:10px;margin:16px 0;font-size:13px;line-height:1.5}.roleplay-h3-terms input{flex-shrink:0;margin-top:4px}

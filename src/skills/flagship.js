@@ -6720,7 +6720,7 @@ async function regenerateMessageMedia(
   const result = { ...message };
 
   // Generate enhanced image prompt
-  onProgress?.({ type: "status", message: "Creating enhanced prompt..." });
+  onProgress?.({ type: "status", message: "Creating enhanced prompt...", key: "statusEnhancedPrompt" });
 
   const enhancedPrompt = await generateEnhancedImagePrompt({
     responseText,
@@ -6746,6 +6746,8 @@ async function regenerateMessageMedia(
     onProgress?.({
       type: "status",
       message: `Visualizing ${companion.name}...`,
+      key: "statusVisualizing",
+      name: companion.name,
     });
 
     try {
@@ -6790,7 +6792,7 @@ async function regenerateMessageMedia(
 
   // Regenerate video (using the new/existing image)
   if (regenerateVideo && result.image) {
-    onProgress?.({ type: "status", message: "Generating video..." });
+    onProgress?.({ type: "status", message: "Generating video...", key: "statusGeneratingVideo" });
 
     try {
       const videoResult = await generateVideo(result.image, enhancedPrompt, { pipeline: 'sota' });
@@ -8617,7 +8619,7 @@ Scene: ${scenario.description}
       const recentEmotionsStr = recentEmotions.slice(-3).join(", ");
       const recentActionsStr = recentActions.slice(-2).join("; ");
 
-            context.updateStatus?.(`${companion.name} is thinking...`);
+            context.updateStatus?.(`${companion.name} is thinking...`, { key: "statusThinking", name: companion.name });
 
       // Build smart image generation instructions
       let imageInstructions = "";
@@ -8777,7 +8779,7 @@ CRITICAL: Output ONLY the JSON object above. No other text.`;
         console.warn(
           "[Roleplay] LLM returned template placeholder text, regenerating...",
         );
-        context.updateStatus?.(`${companion.name} gathers thoughts...`);
+        context.updateStatus?.(`${companion.name} gathers thoughts...`, { key: "statusGathering", name: companion.name });
 
         // Simpler, more direct prompt for regeneration
         const directPrompt = `You are ${companion.name}. Respond naturally to: "${userMessage}"
@@ -8907,7 +8909,7 @@ Output JSON:
         console.log(
           `[Roleplay] Loop detected (similarity: ${loopCheck.similarity.toFixed(2)}), regenerating before display...`,
         );
-        context.updateStatus?.(`${companion.name} reconsiders...`);
+        context.updateStatus?.(`${companion.name} reconsiders...`, { key: "statusReconsidering", name: companion.name });
 
         // More aggressive variation prompt
         const variationPrompt = `You are ${companion.name}. The user just said: "${userMessage}"
@@ -9102,7 +9104,7 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
 
       // Unload LLM before media generation to free memory
       if (includeImage || includeAudio) {
-        context.updateStatus?.("Freeing memory...");
+        context.updateStatus?.("Freeing memory...", { key: "statusFreeingMemory" });
         await unloadLLM();
       }
 
@@ -9136,8 +9138,8 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
           .trim();
 
         if (textToSpeak.length > 0) {
-          context.updateStatus?.(`${companion.name} is speaking...`);
-          context.onProgress?.({type:"media-status",media:"audio",message:"Preparing voice"});
+          context.updateStatus?.(`${companion.name} is speaking...`, { key: "statusSpeaking", name: companion.name });
+          context.onProgress?.({type:"media-status",media:"audio",message:"Preparing voice",key:"mediaVoice"});
           try {
             // Use Chatterbox V3 for a high-quality companion voice.
             const audioResult = await generateNarration(textToSpeak, {
@@ -9181,8 +9183,8 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
 
       // Generate character image based on content level (only if warranted)
       if (shouldGenerateImage && response.imagePrompt) {
-        context.updateStatus?.(`Visualizing ${companion.name}...`);
-          context.onProgress?.({type:"media-status",media:"image",message:"Preparing scene image"});
+        context.updateStatus?.(`Visualizing ${companion.name}...`, { key: "statusVisualizing", name: companion.name });
+          context.onProgress?.({type:"media-status",media:"image",message:"Preparing scene image",key:"mediaImage"});
         try {
           let imageResult;
 
@@ -9227,6 +9229,7 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
             isExplicitScene
               ? "Creating detailed scene description..."
               : "Building scene prompt...",
+            { key: isExplicitScene ? "statusSceneDetail" : "statusScenePrompt" },
           );
           let prompt = await generateEnhancedImagePrompt({
             responseText: response.response,
@@ -9327,7 +9330,7 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
         } catch (e) {
           console.warn("[Roleplay] Image generation failed:", e.message);
           response.image = null;
-          response.mediaErrors = [...(response.mediaErrors || []), `Image could not be generated: ${e.message}`];
+          response.mediaErrors = [...(response.mediaErrors || []), { media: "image", detail: e.message }];
         }
       }
 
@@ -9340,7 +9343,7 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
         (locationChanged || environmentChanged || forceLocationChange);
 
       if (shouldGenerateBackground) {
-        context.updateStatus?.("Changing scenery...");
+        context.updateStatus?.("Changing scenery...", { key: "statusScenery" });
         try {
           // Use new location if provided, otherwise use current setting
           const locationForBackground =
@@ -9408,7 +9411,7 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
         console.log(
           "[Roleplay] Video needs image - generating image first for video input",
         );
-        context.updateStatus?.(`Preparing visual for video...`);
+        context.updateStatus?.(`Preparing visual for video...`, { key: "statusVideoVisual" });
         try {
           // Generate image prompt if not available
           const vidUserAppearance = sceneState.userAppearance || "";
@@ -9489,8 +9492,8 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
       }
 
       if (includeVideo && response.image && isPeakEmotion) {
-        context.updateStatus?.(`Preparing cinematic video...`);
-          context.onProgress?.({type:"media-status",media:"video",message:"Preparing video"});
+        context.updateStatus?.(`Preparing cinematic video...`, { key: "statusVideo" });
+          context.onProgress?.({type:"media-status",media:"video",message:"Preparing video",key:"mediaVideo"});
         try {
           // Aggressively clear memory BEFORE video generation (preserve TTS for voice consistency)
           await clearGenerationMemory(true, true); // Use aggressive mode but preserve TTS
@@ -9504,7 +9507,7 @@ Now write YOUR own JSON in the same shape, in character as ${companion.name}, re
             );
           }
 
-          context.updateStatus?.(`Writing cinematographic script...`);
+          context.updateStatus?.(`Writing cinematographic script...`, { key: "statusVideoScript" });
 
           // Use LLM to create a detailed cinematographic video prompt
           // LTX-2 needs highly detailed, chronological descriptions
@@ -9599,7 +9602,8 @@ Write ONLY the video description paragraph, nothing else:`;
                     baseUrl: `http://localhost:${port}`, videoPath: finalVideoPath, headers: videoHeaders,
                     onProgress: progress => context.updateStatus?.(progress.stage === "downloading"
                       ? `Downloading SeedVR2… ${progress.percent}%`
-                      : "Enhancing video with SeedVR2…"),
+                      : "Enhancing video with SeedVR2…",
+                    progress.stage === "downloading" ? { key: "statusEnhanceDownload", percent: progress.percent } : { key: "statusEnhance" }),
                   });
                   finalVideoPath = enhanced.video_path;
                   response.videoEnhancement = { status: "completed", backend: enhanced.backend,
@@ -9656,7 +9660,7 @@ Write ONLY the video description paragraph, nothing else:`;
           );
           response.video = null;
           response.mediaErrors = [...(response.mediaErrors || []),
-            `Video could not be generated: ${e.message || String(e)}`];
+            { media: "video", detail: e.message || String(e) }];
         }
       } else if (includeVideo && !response.image) {
         console.log(
@@ -9745,13 +9749,13 @@ Write ONLY the video description paragraph, nothing else:`;
      * @param {Object} context - Execution context
      */
     async initSession({ companion, scenario, settings }, context) {
-      context.updateStatus?.("Preparing scene...");
+      context.updateStatus?.("Preparing scene...", { key: "statusPreparingScene" });
 
       let backgroundImage = null;
 
       // Generate initial scenery background from scenario
       if (scenario && settings?.responseMode?.includes("image")) {
-        context.updateStatus?.("Setting the scene...");
+        context.updateStatus?.("Setting the scene...", { key: "settingScene" });
         backgroundImage = await generateSceneryBackground(scenario);
 
         // Clear memory after background generation (preserve TTS for voice consistency)
@@ -9760,7 +9764,7 @@ Write ONLY the video description paragraph, nothing else:`;
 
       // Initialize voice for companion (pre-cache for consistency)
       if (companion && settings?.responseMode?.includes("audio")) {
-        context.updateStatus?.("Preparing voice...");
+        context.updateStatus?.("Preparing voice...", { key: "statusPreparingVoice" });
         try {
           // Pre-generate voice prompt by synthesizing a short greeting
           await generateNarration(`Hello.`, {

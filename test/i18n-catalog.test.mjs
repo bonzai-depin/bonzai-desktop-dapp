@@ -49,3 +49,37 @@ test('generated locales share safe keys and contain no flagged untranslated pros
     for (const source of sourcePhrases) assert.equal(translationIssue(source, phrases[source], locale), null, `${locale}: ${source}`)
   }
 })
+
+// What a Roleplay companion is doing while a reply is made reaches the owner as a status. The run says it as an English
+// sentence for any caller and, beside it, a key of the Roleplay catalog with its values, which the view says in the
+// owner's language. A status added without its key would reach every owner in English.
+test('every status the roleplay run reports carries a Roleplay catalog key the catalog holds', async () => {
+  const { roleplayChatMessages } = await import('../src/i18n/roleplay-chat.js')
+  const held = new Set(Object.keys(roleplayChatMessages.en.roleplayChat))
+  const source = fs.readFileSync(new URL('../src/skills/flagship.js', import.meta.url), 'utf8')
+  const run = source.slice(source.indexOf('    async executeMessage('), source.indexOf('    async generateCompanion('))
+  const media = source.slice(source.indexOf('async function regenerateMessageMedia('), source.indexOf('async function regenerateMessageMedia(') + 6000)
+  const callsIn = (text, opener) => {
+    const calls = []
+    for (let at = text.indexOf(opener); at !== -1; at = text.indexOf(opener, at + 1)) {
+      let depth = 0
+      for (let end = at + opener.indexOf('('); end < text.length; end += 1) {
+        if (text[end] === '(' || text[end] === '{') depth += 1
+        if (text[end] === ')' || text[end] === '}') depth -= 1
+        if (depth === 0) { calls.push(text.slice(at, end + 1)); break }
+      }
+    }
+    return calls
+  }
+  const statuses = [
+    ...callsIn(run, 'updateStatus?.('),
+    ...callsIn(run, 'onProgress?.({type:"media-status"').map((call) => call.replace(/^onProgress\?\.\(/, '')),
+    ...callsIn(media, 'onProgress?.({').filter((call) => /type: "status"/.test(call)),
+  ]
+  assert.ok(statuses.length >= 20, `the run's statuses are found (${statuses.length})`)
+  for (const call of statuses) {
+    const keys = [...call.matchAll(/key\s*:\s*(?:[^"?]*\?\s*)?"([A-Za-z0-9]+)"(?:\s*:\s*"([A-Za-z0-9]+)")?/g)].flatMap((match) => match.slice(1).filter(Boolean))
+    assert.ok(keys.length, `a status without its key: ${call.replace(/\s+/g, ' ').slice(0, 120)}`)
+    for (const key of keys) assert.ok(held.has(key), `${key} is not in the Roleplay catalog`)
+  }
+})

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { roleplayChatMessages } from '../src/i18n/roleplay-chat.js';
@@ -323,7 +324,7 @@ test('Roleplay names its controls and headings in the owner\'s language, and a d
     assert.ok(!(await tipOf(send)).text, 'a message ready to send needs no reason');
     // While the companion is still replying, a message waits its turn, and the tip says so before it is sent.
     await chat.evaluate(() => { window.chat.setupState.isProcessingMessage = true; });
-    await chat.waitForFunction((text) => document.querySelector('.chat-input .bz-btn--agent-cta.is-large')?.__bzTip?.text === text, fr.sendQueued);
+    await chat.waitForFunction(({ name, text }) => [...document.querySelectorAll('.chat-input button')].find((button) => button.getAttribute('aria-label') === name)?.__bzTip?.text === text, { name: fr.send, text: fr.sendQueued });
     await chat.evaluate(() => { window.chat.setupState.isProcessingMessage = false; });
     assert.equal((await tipOf(button(chat, fr.upload))).text, fr.uploadTip);
     assert.equal(await button(chat, fr.fullscreenOn).count(), 1);
@@ -437,6 +438,165 @@ test('the roster asks before it deletes a companion or a saved session, plays a 
     await page.waitForFunction(() => !window.saved.roleplayCompanions.some((companion) => companion.id === 'mira-sol'));
     assert.ok(await page.evaluate((key) => key in window.saved.roleplaySessions, market), 'her saved chat stays');
     await portrait.waitFor({ state: 'detached' });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The conversation and the composer (Roleplay, stage 3, second region). While a reply is made, what the companion is
+// doing is said in the owner's language; what could not be made says so, with what the system said in its tip; and
+// every control of the composer, the chat's settings included, reads in French.
+test('a reply being made, a medium that failed and the composer read in French, with what the system said in the tip', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('dialog', (dialog) => { errors.push(`a native dialog: ${dialog.message()}`); dialog.dismiss(); });
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    await mountDemoChat(page, 'fr');
+    await page.locator('.chat-input').waitFor();
+    const common = messages.fr.common;
+    const tipOf = (locator) => locator.evaluate((element) => element.__bzTip);
+    const name = await page.evaluate(() => window.chat.setupState.selectedCompanion.name);
+
+    // The field, named for the companion, and what it asks while a reply is still being made.
+    const field = page.getByRole('textbox', { name: fill(fr.messageLabel, { name }), exact: true });
+    assert.equal(await field.getAttribute('placeholder'), fill(fr.placeholder, { name }));
+    await page.evaluate(() => { window.chat.setupState.isProcessingMessage = true; });
+    await page.waitForFunction((text) => document.querySelector('input.send')?.placeholder === text, fr.placeholderQueued);
+    await page.evaluate(() => { window.chat.setupState.isProcessingMessage = false; });
+
+    // What can be made in the chat, each with what it does, and the choice it leaves.
+    const tools = page.getByRole('group', { name: fr.createInChat });
+    assert.equal((await tools.locator('summary').first().innerText()).includes(fr.create), true);
+    await tools.locator('summary').first().click();
+    const image = tools.getByRole('button', { name: fr.capImage, exact: true });
+    assert.deepEqual(await tipOf(image), { name: fr.capImage, text: fr.capabilityTip });
+    assert.equal(await tools.getByRole('button', { name: fr.capVision, exact: true }).count(), 1);
+    await image.click();
+    const chosen = page.locator('.chat-creation-selection');
+    assert.equal((await chosen.locator('span').first().textContent()).trim(), `${fr.create} · ${fr.capImage}`);
+    assert.equal(await chosen.getByText(fr.createHint, { exact: true }).count(), 1);
+    const cancel = chosen.getByRole('button', { name: common.cancel, exact: true });
+    assert.deepEqual(await tipOf(cancel), { name: common.cancel, text: fr.cancelCreationTip });
+    await cancel.click();
+    await chosen.waitFor({ state: 'detached' });
+
+    // The chat's settings, named rather than shown as their stored ids.
+    const level = await page.evaluate(() => window.chat.setupState.settings.contentLevel);
+    const chips = (await page.getByRole('group', { name: fr.sessionSettings }).innerText()).replace(/\s+/g, ' ');
+    assert.ok(chips.includes(fr[{ pg: 'levelPg', pg13: 'levelPg13', mature: 'levelMature', adult: 'levelAdult' }[level]]), chips);
+    assert.ok(chips.includes(fr.modeText) && !/\btext\b|\bpg13\b/.test(chips), chips);
+
+    // A reply being made: what the companion is doing, in French, then a picture that could not be made.
+    await page.evaluate(async () => {
+      const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+      const { roleplayCompanion } = await import(compiled.match(/from ["']([^"']*\/skills\/flagship\.js[^"']*)["']/)[1]);
+      roleplayCompanion.execution.executeMessage = async (input, context) => {
+        context.updateStatus?.(`${input.session.companion.name} is thinking...`, { key: 'statusThinking', name: input.session.companion.name });
+        await new Promise((resolve) => { window.finishReply = resolve; });
+        return { success: true, response: { response: 'Bonsoir.', mediaErrors: [{ media: 'image', detail: 'Not enough GPU memory' }] } };
+      };
+    });
+    await field.fill('Bonjour');
+    // One filled button: Send. Upload is the composer's second action.
+    const filled = await page.locator('.chat-input .bz-btn--agent-cta, .chat-input .bz-btn--primary').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
+    assert.deepEqual(filled, [fr.send]);
+    await field.press('Enter');
+    await page.waitForFunction((text) => [...document.querySelectorAll('.typing-status')].some((line) => line.textContent.trim() === text), fill(fr.statusThinking, { name }));
+    await page.waitForFunction(() => typeof window.finishReply === 'function');
+    await page.evaluate(() => window.finishReply());
+    const reply = page.locator('.chat-message.assistant').filter({ hasText: 'Bonsoir.' });
+    const notice = reply.locator('.roleplay-media-error');
+    await notice.waitFor();
+    assert.equal((await notice.textContent()).trim(), fr.imageFailed);
+    assert.deepEqual(await tipOf(notice), { name: fr.details, text: 'Not enough GPU memory' });
+
+    // A session saved before holds the sentence itself, and reads the same; a failure stands for the missing words.
+    await page.evaluate(() => window.chat.setupState.chatHistory.push({
+      id: 'saved-failure', ts: Date.now(), role: 'assistant', content: '',
+      mediaErrors: [{ media: 'video', detail: 'MiniMax H3 numerical failure in denoising step 6' }, 'Image could not be generated: CUDA out of memory'],
+    }));
+    const failed = page.locator('.chat-message.assistant').filter({ has: page.locator('.roleplay-media-error') }).last();
+    const notices = failed.locator('.roleplay-media-error');
+    await notices.nth(1).waitFor();
+    assert.deepEqual((await notices.allTextContents()).map((text) => text.trim()), [fr.videoFailed, fr.imageFailed]);
+    assert.deepEqual(await tipOf(notices.nth(0)), { name: fr.details, text: 'MiniMax H3 numerical failure in denoising step 6' });
+    assert.deepEqual(await tipOf(notices.nth(1)), { name: fr.details, text: 'CUDA out of memory' });
+    assert.equal(await failed.locator('.message-text').count(), 0, 'no empty bubble above a failure');
+    // A reply with nothing in it: the pause line, in French.
+    await page.evaluate(() => window.chat.setupState.chatHistory.push({ id: 'silent', ts: Date.now(), role: 'assistant', content: '' }));
+    await page.getByText(fill(fr.pauses, { name }), { exact: true }).waitFor();
+    // A purchase kept in a session saved before companion wallets became revenue-only: its words, link included,
+    // read at 4.5:1 or more over the scene, in every theme.
+    await page.evaluate(() => window.chat.setupState.chatHistory.push(
+      { id: 'bought', ts: Date.now(), role: 'assistant', content: 'Merci.', purchaseApproved: true, purchaseExecuted: true, purchaseType: 'bonzai_token', purchaseTxHash: '0xabc' },
+      { id: 'unpaid', ts: Date.now(), role: 'assistant', content: 'Tant pis.', purchaseApproved: true, purchaseError: 'insufficient funds for gas' }));
+    const bought = page.locator('.purchase-status-badge.is-executed');
+    await bought.waitFor();
+    assert.equal((await bought.getByRole('link').textContent()).trim(), fr.viewTransaction);
+    assert.equal(await bought.getByRole('link').getAttribute('rel'), 'noopener');
+    const unpaid = page.locator('.purchase-status-badge.is-failed [tabindex="0"]');
+    assert.equal((await unpaid.textContent()).trim(), fr.purchaseFailed);
+    assert.deepEqual(await tipOf(unpaid), { name: fr.details, text: 'insufficient funds for gas' });
+    const themes = [...new Set([...fs.readFileSync(new URL('../src/assets/themes.css', import.meta.url), 'utf8').matchAll(/data-theme=["']([a-z0-9-]+)["']/g)].map((m) => m[1]))];
+    const low = await page.evaluate((themes) => {
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const pixel = (colors) => { context.clearRect(0, 0, 1, 1); for (const color of colors) { context.fillStyle = color; context.fillRect(0, 0, 1, 1); } return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const luminance = (rgb) => rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      // What is behind the words, up to the badge: the scene is a picture behind the conversation, so a badge that lets
+      // it through has no contrast to measure, and fails.
+      const behind = (element) => {
+        const layers = [];
+        for (let at = element; at; at = at.parentElement) {
+          const bg = getComputedStyle(at).backgroundColor;
+          if (!/rgba\(.*, 0\)$|transparent/.test(bg)) { layers.unshift(bg); if (!bg.startsWith('rgba')) return pixel(layers); }
+          if (at.matches('.purchase-status-badge')) return null;
+        }
+        return null;
+      };
+      const found = [];
+      for (const theme of themes) {
+        document.documentElement.dataset.theme = theme;
+        for (const element of document.querySelectorAll('.purchase-status-badge, .purchase-status-badge > span:not(.material-symbols-outlined), .purchase-status-badge a')) {
+          const backdrop = behind(element);
+          if (!backdrop) { found.push(`${theme} ${element.textContent.trim()} sits on the scene`); continue; }
+          const [a, b] = [luminance(pixel([getComputedStyle(element).color])), luminance(backdrop)].sort((x, y) => y - x);
+          if ((a + 0.05) / (b + 0.05) < 4.5) found.push(`${theme} ${element.textContent.trim()} ${((a + 0.05) / (b + 0.05)).toFixed(2)}`);
+        }
+      }
+      delete document.documentElement.dataset.theme;
+      return found;
+    }, themes);
+    assert.ok(themes.length > 20, 'every theme');
+    assert.deepEqual(low, [], 'a past purchase reads at 4.5:1 or more');
+
+    // An image waiting to be sent sits in the composer, and the conversation keeps room to be read.
+    await page.evaluate(() => { const state = window.chat.setupState; state.uploadedImage = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="140"/>'); state.isAnalyzingImage = true; });
+    const waiting = page.locator('.chat-input .uploaded-image-preview');
+    await waiting.waitFor();
+    assert.equal(await waiting.getByRole('status').evaluate((line) => { const copy = line.cloneNode(true); copy.querySelectorAll('[aria-hidden="true"]').forEach((icon) => icon.remove()); return copy.textContent.trim(); }), fr.analyzingImage);
+    for (const viewport of [{ width: 1280, height: 1000 }, { width: 800, height: 600 }]) {
+      await page.setViewportSize(viewport);
+      const room = await page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        return { conversation: box('.chat-messages-container').height, composer: box('.chat-input').bottom, stage: box('.roleplay-stage').bottom };
+      });
+      assert.ok(room.conversation >= 260, `the conversation keeps room for a few replies at ${viewport.width}: ${JSON.stringify(room)}`);
+      assert.ok(room.composer <= room.stage, `the composer stays inside the chat at ${viewport.width}: ${JSON.stringify(room)}`);
+    }
+    // A long conversation scrolls inside its frame; the page does not grow with it.
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.evaluate(() => { const state = window.chat.setupState; state.uploadedImage = null; state.isAnalyzingImage = false;
+      for (let line = 0; line < 40; line += 1) state.chatHistory.push({ id: `long-${line}`, ts: Date.now(), role: line % 2 ? 'assistant' : 'user', content: `Réplique ${line}.` }); });
+    await page.locator('.chat-message').filter({ hasText: 'Réplique 39.' }).waitFor();
+    const long = await page.evaluate(() => ({ stage: document.querySelector('.roleplay-stage').getBoundingClientRect().height, window: innerHeight,
+      scrolls: (({ scrollHeight, clientHeight }) => scrollHeight > clientHeight)(document.querySelector('.chat-messages')) }));
+    assert.ok(long.scrolls && long.stage <= long.window, `the conversation scrolls inside: ${JSON.stringify(long)}`);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

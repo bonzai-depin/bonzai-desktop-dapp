@@ -59,7 +59,8 @@ export async function runChatCapability(request, { agent, channel = 'local', ima
     if (!CHAT_MEDIA.includes(request.pipeline) || !enabledMedia.includes(request.pipeline)) throw new Error('This media capability is not enabled for this session.');
     if (request.pipeline === 'vision' && !image) throw new Error('Attach an image to analyze it.');
     if (channel === 'x' && ['3d', 'vision'].includes(request.pipeline)) throw new Error('This output needs the local chat workspace. X cannot attach a 3D project or accept a private local image.');
-    updateStatus?.(`Creating ${request.pipeline}…`);
+    // The sentence, and beside it the catalog's key and the medium, for a view that says it in the owner's language.
+    updateStatus?.(`Creating ${request.pipeline}…`, { key: 'statusCreating', media: request.pipeline });
     const identityImage = request.pipeline === 'image' && referenceImage;
     const h3Video = request.pipeline === 'video' && mediaModes.video === 'sota';
     if (h3Video && globalThis.localStorage?.getItem('bonzai:minimax-h3-terms') !== 'accepted') {
