@@ -668,7 +668,9 @@ test("an amount is shown and sent in the currency its body carries, or nothing c
     // Item 4: documents are totalled as their provider totals them, and one the reader cannot total cannot be allowed.
     const qbo = (Line, extra = {}) => ({ type: "qbo.createInvoice", currency: "EUR", payload: { CustomerRef: { value: "1" }, Line, ...extra } });
     assert.equal(sentAmount("qbo.createInvoice", qbo([{ DetailType: "SalesItemLineDetail", Amount: 100 }, { DetailType: "DiscountLineDetail", Amount: 15 }, { DetailType: "SubTotalLineDetail", Amount: 100 }])).minor, "8500");
-    for (const action of [qbo([{ DetailType: "SalesItemLineDetail", Amount: 100, SalesItemLineDetail: { TaxCodeRef: { value: "TAX" } } }]), qbo([{ DetailType: "ShippingLineDetail", Amount: 5 }]),
+    // A sale QuickBooks would tax on its own says which figure is needed (review 34), where it said "unreadable".
+    assert.deepEqual(approvalCard(qbo([{ DetailType: "SalesItemLineDetail", Amount: 100, SalesItemLineDetail: { TaxCodeRef: { value: "TAX" } } }])).missing, ["taxAmount"]);
+    for (const action of [qbo([{ DetailType: "ShippingLineDetail", Amount: 5 }]),
       qbo([{ DetailType: "SalesItemLineDetail", Amount: 100 }, { DetailType: "DiscountLineDetail", Amount: 15, DiscountLineDetail: { PercentBased: true, DiscountPercent: 10 } }]),
       { type: "sage.createInvoice", currency: "EUR", payload: { invoice_lines: [{ quantity: 1, unit_price: "10", discount_percentage: "10" }] } },
       { type: "sage.createInvoice", currency: "EUR", payload: { invoice_lines: [{ quantity: 1, unit_price: "10", unit_price_includes_tax: true }] } },

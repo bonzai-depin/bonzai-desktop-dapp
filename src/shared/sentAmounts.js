@@ -117,6 +117,12 @@ function units(action, path, currencyPaths, { stripe = false, pays = false } = {
   return { minor, decimals: currency.decimals, currency: currency.code, read };
 }
 
+// A document its provider would tax on its own: a line names a tax code or a tax rate, and no tax amount is stated.
+// The provider would add its tax to the figure the card shows, so the total is one the reader cannot know, and the
+// card says which figure is needed (review 34).
+const TAX_NEEDED = Object.freeze({ taxNeeded: true });
+const untaxed = (value, list, read) => ({ unreadable: true, taxNeeded: true, value: list, read });
+
 /**
  * A document's lines, totalled the way its provider totals them: `figure(line, decimals)` gives a line's minor units,
  * null when the line cannot be read or totalled; or `document(list, decimals)` totals the whole list at once (a
@@ -138,11 +144,14 @@ function lines(action, path, currencyPaths, figure, { lineCurrency = null, docum
     // Array.from reads a hole as the nothing it is, where every() would skip it.
     const minor = Array.from(list).every(isObject) ? document(list, currency.decimals) : null;
     if (minor == null) return { unreadable: true, value: list, read };
+    if (minor === TAX_NEEDED) return untaxed(minor, list, read);
     total = BigInt(minor);
-  } else for (const line of list) {
-    const minor = isObject(line) ? figure(line, currency.decimals) : null;
-    if (minor == null) return { unreadable: true, value: list, read };
-    total += BigInt(minor);
+  } else {
+    // A line that cannot be read at all is said before one that only lacks its tax amount.
+    const figures = list.map((line) => (isObject(line) ? figure(line, currency.decimals) : null));
+    if (figures.some((minor) => minor == null)) return { unreadable: true, value: list, read };
+    if (figures.includes(TAX_NEEDED)) return untaxed(TAX_NEEDED, list, read);
+    for (const minor of figures) total += BigInt(minor);
   }
   if (total <= 0n) return { unreadable: true, value: list, read };
   return { minor: total.toString(), decimals: currency.decimals, currency: currency.code, read };
@@ -237,7 +246,8 @@ function quickBooksDocument(tax) {
       }
     }
     const stated = isObject(tax) && written(tax.TotalTax) ? minorOf(tax.TotalTax, decimals) : "0";
-    if (stated == null || (taxed && !(isObject(tax) && written(tax.TotalTax)))) return null;
+    if (stated == null) return null;
+    if (taxed && !(isObject(tax) && written(tax.TotalTax))) return TAX_NEEDED;
     return (sales - discounts + BigInt(stated)).toString();
   };
 }
@@ -246,7 +256,8 @@ function quickBooksDocument(tax) {
  * A Sage invoice line, as Sage computes it (Accounting API v3.1, invoicing guide): its quantity times its unit price,
  * less its discount amount, is its net; its tax amount, which the app computes and sends, is added. A line priced tax
  * included, discounted by a percentage alone, or stating a net or a total that says otherwise, is one this reader
- * cannot total.
+ * cannot total. A line that names a tax rate and states no tax amount would be sent at its net while Sage adds the
+ * VAT of that rate: its tax amount is needed, 0 when the rate adds none.
  */
 function sageLine(line, decimals) {
   const gross = product(line.quantity ?? 1, line.unit_price, decimals);
@@ -259,6 +270,7 @@ function sageLine(line, decimals) {
   if (net < 0n) return null;
   if (written(line.net_amount) && minorOf(line.net_amount, decimals) !== net.toString()) return null;
   if (written(line.total_amount) && minorOf(line.total_amount, decimals) !== total.toString()) return null;
+  if (written(line.tax_rate_id) && !written(line.tax_amount)) return TAX_NEEDED;
   return total.toString();
 }
 
@@ -406,6 +418,7 @@ export function sendable(type, action) {
   if (sent.noCurrency) throw new Error("NOT_SENT: the amount has no currency; name it before the action is sent.");
   if (sent.currencies) throw new Error("NOT_SENT: two currencies disagree; correct the action before it is sent.");
   if (sent.zero) throw new Error("NOT_SENT: an amount of 0 is not sent.");
+  if (sent.taxNeeded) throw new Error("NOT_SENT: the tax amount is needed; state it before the action is sent.");
   if (!readable(sent)) throw new Error("NOT_SENT: the amount cannot be read as written.");
   const beside = amountsBeside(type, action, sent);
   if (beside.length) throw new Error("NOT_SENT: two amounts disagree; correct the action before it is sent.");

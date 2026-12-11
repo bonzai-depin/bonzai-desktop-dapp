@@ -117,6 +117,8 @@ const MISSING = {
   // Two currencies that disagree where the executor reads one; a payment, charge or refund of 0 (review 30).
   currencies: "companyScreen.approvalCurrenciesDisagree",
   amountZero: "companyScreen.approvalAmountZero",
+  // A line names a tax rate or code and no tax amount: the accounting software would add tax to the amount shown.
+  taxAmount: "companyScreen.approvalTaxAmountNeeded",
 };
 const missingLine = (m) => m === "amounts"
   ? t(MISSING.amounts, { first: props.card.amounts?.[0] || "?", second: props.card.amounts?.slice(1).join(", ") || "?" })

@@ -170,7 +170,8 @@ export function approvalSummary(
   const shownAmount = !sent
     ? (action[amountKey] != null && action[amountKey] !== "" ? amountValue(amountKey, action[amountKey], { locale, currency: amountCurrency(action, teams) }) : null)
     : readable(sent) ? amountValue("amount", unitsText(sent), { locale, currency: sent.decimals == null ? "" : sent.currency })
-      : sent.none || sent.held ? null
+      // A document that only lacks its tax amount is not an unreadable figure: the card says what is needed instead.
+      : sent.none || sent.held || sent.taxNeeded ? null
         : sent.unreadable && !sent.zero ? operationText("{value} · unreadable amount", locale, { value: plain(sent.value) }) : plain(sent.value);
   add("Montant", shownAmount, amountKey, sent ? (topKey ? action[topKey] : undefined) : action[amountKey]);
   // A currency the gate took from the team's ledger, because the action named none, says so (review 30).

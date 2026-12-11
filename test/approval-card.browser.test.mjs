@@ -280,6 +280,31 @@ test('a decision never drops the focus to the page, and Deny waits for the name 
     const twice = page.locator('#twice .approval-card');
     await twice.getByText('Two amounts disagree: €5,000.00 and €10.00. Correct the action before it can be allowed.').waitFor();
     assert.equal(await twice.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), true, 'two amounts, no refund');
+
+    // Review 34: an invoice whose line names a tax rate and no tax amount would be taxed by Sage on top of what the
+    // card shows. The card says the tax amount is needed, in the owner's language, and cannot be allowed.
+    await page.evaluate(async () => {
+      const source = await fetch('/src/components/company/CompanyInbox.vue').then((r) => r.text());
+      const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+      const { default: ApprovalCard } = await import('/src/components/company/ApprovalCard.vue');
+      const { approvalCard } = await import('/src/services/company/approvalCard.js');
+      const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale('fr');
+      for (const id of ['named', 'twice']) document.getElementById(id)?.remove();
+      document.querySelector('#app')?.remove();
+      const host = document.createElement('div'); host.id = 'taxed'; host.style.cssText = 'max-width:760px;padding:var(--bz-space-5)'; document.body.append(host);
+      const card = approvalCard({ type: 'sage.createInvoice', currency: 'EUR', payload: { sales_invoice: { contact_id: 'c1', invoice_lines: [{ description: 'Visite', quantity: '2', unit_price: '45.50', tax_rate_id: 'FR_STANDARD' }] } } }, { locale: 'fr' });
+      createApp({ render: () => h(ApprovalCard, { card }) }).use(createI18nPlugin()).mount(host);
+    });
+    const taxed = page.locator('#taxed .approval-card');
+    await taxed.getByText('Montant de taxe requis : ce document indique un taux de taxe sans montant de taxe ; le logiciel comptable ajouterait lui-même la taxe, et le total ne peut pas être connu d’avance. Indiquez le montant de la taxe, 0 s’il n’y en a pas, avant de pouvoir l’autoriser.').waitFor();
+    assert.equal(await taxed.locator('.approval-card__decide button').first().isDisabled(), true, 'no tax amount, no invoice');
+    assert.equal(await taxed.getByText(/illisible|unreadable/).count(), 0, 'nothing is called unreadable: the tax amount is what is missing');
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.setViewportSize({ width, height: 1000 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: the sentence fits`);
+      if (shots) await taxed.screenshot({ path: `${shots}/approval-card-tax-needed-${theme}-${width}.png` });
+    }
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

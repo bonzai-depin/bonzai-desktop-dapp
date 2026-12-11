@@ -345,6 +345,7 @@ export function fieldOf(action = {}, path) {
  * - "currency" when its executor reads no currency for it, and "currencies" when two it reads disagree (review 30);
  * - "amountZero" when a payment, charge or refund is of 0;
  * - "amountUnreadable" when the figure the executor would send cannot be read as written ("1e3", "-5");
+ * - "taxAmount" when a line names a tax code or rate and no tax amount is stated: its provider would add the tax;
  * - "amountReader" when the action moves money and its executor declares no reader of the figure it sends;
  * - "amounts" when any other amount it carries, anywhere in it, says another figure than the one sent.
  * An action whose executor sends no amount is checked as before: two of its arguments that say the same amount with
@@ -363,6 +364,7 @@ export function missingFacts(action = {}, extra = {}) {
   if (sent?.noCurrency) missing.push("currency");
   if (sent?.currencies) missing.push("currencies");
   if (sent?.zero) missing.push("amountZero");
+  else if (sent?.taxNeeded) missing.push("taxAmount");
   else if (sent?.unreadable) missing.push("amountUnreadable");
   if (sent ? amountsBeside(action.type, action, sent).length : disagreeingAmounts(action).length) missing.push("amounts");
   return [...new Set(missing)];

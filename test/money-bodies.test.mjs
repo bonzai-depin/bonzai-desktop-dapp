@@ -73,6 +73,19 @@ const code = (value, { lower = false } = {}) => {
 const form = (body) => Object.fromEntries(new URLSearchParams(body));
 const sum = (list) => list.reduce((a, b) => a + b, 0n);
 // What each provider is sent, as its API documents it: { minor, currency } (null when the body names no amount).
+// A document passed through states its currency once, where its provider reads it. A currency left anywhere else in
+// it (an object beside the code, a line's or an allocation's own) is a second one the provider may read instead.
+const CURRENCY_KEY = /^(?:currency|currency_?(?:id|code|iso)|currencyref)$/i;
+function oneCurrency(body, ...allowed) {
+  const found = [];
+  (function walk(value, path) {
+    if (Array.isArray(value)) return value.forEach((item, index) => walk(item, `${path}${index}.`));
+    if (value == null || typeof value !== "object") return;
+    for (const [key, inner] of Object.entries(value)) { if (CURRENCY_KEY.test(key)) found.push(path + key); else walk(inner, `${path}${key}.`); }
+  })(body, "");
+  const extra = found.filter((path) => !allowed.some((ok) => (ok instanceof RegExp ? ok.test(path) : ok === path)));
+  if (extra.length) throw new Error(`a second currency at ${extra.join(", ")}`);
+}
 const PROVIDER = {
   "stripe.refund": (raw, action) => { const b = form(raw); if (!/^\d+$/.test(b.amount)) throw new Error("amount"); return { minor: BigInt(b.amount), currency: code(String(action.currency ?? "").trim().toLowerCase(), { lower: true }) }; },
   "stripe.chargeOnFile": (raw) => { const b = form(raw); if (!/^\d+$/.test(b.amount)) throw new Error("amount"); return { minor: BigInt(b.amount), currency: code(b.currency, { lower: true }) }; },
@@ -94,9 +107,14 @@ const PROVIDER = {
   // subtotal counts nothing, the stated tax is added.
   "qbo.createInvoice": (raw) => {
     const b = exactJSON(raw), c = code(b.CurrencyRef?.value), d = decimalsOf(c);
+    oneCurrency(b, "CurrencyRef");
+    let taxed = false;
     const sale = (l) => {
       const amount = exactIn(frac(jsonNumber(l.Amount)), d), detail = l.SalesItemLineDetail || {};
+      // A unit price is the JSON number QuickBooks multiplies: one sent as the text the agent wrote is not.
       if (detail.UnitPrice != null && halfUp(times(frac(jsonNumber(detail.Qty)), frac(jsonNumber(detail.UnitPrice))), d) !== amount) throw new Error("Amount is not Qty × UnitPrice");
+      const tax = detail.TaxCodeRef?.value;
+      if (tax != null && String(tax).trim() !== "" && String(tax).toUpperCase() !== "NON") taxed = true;
       return amount;
     };
     let total = 0n;
@@ -107,12 +125,14 @@ const PROVIDER = {
       else if (l.Amount != null) throw new Error(`a ${l.DetailType} line carries an amount`);
     }
     if (b.TxnTaxDetail?.TotalTax != null) total += exactIn(frac(jsonNumber(b.TxnTaxDetail.TotalTax)), d);
+    else if (taxed) throw new Error("QuickBooks would add the tax of a line's code to this total");
     return { minor: total, currency: c };
   },
   // Sage: quantity × unit price, less the discount amount, plus the tax amount, on each line; a payment's total, which
   // its allocations share out.
   "sage.recordPayment": (raw) => {
     const b = exactJSON(raw), doc = b.contact_payment || b, c = code(doc.currency_id), d = decimalsOf(c);
+    oneCurrency(b, b.contact_payment ? "contact_payment.currency_id" : "currency_id");
     const minor = exactIn(frac(jsonNumber(doc.total_amount)), d);
     const parts = (doc.allocated_artefacts || []).filter((a) => a.amount != null).map((a) => exactIn(frac(jsonNumber(a.amount)), d));
     if (parts.length && sum(parts) !== minor) throw new Error("allocations do not make the total");
@@ -120,13 +140,21 @@ const PROVIDER = {
   },
   "sage.createInvoice": (raw) => {
     const b = exactJSON(raw), doc = b.sales_invoice || b, c = code(doc.currency_id), d = decimalsOf(c);
-    if (doc.currency != null) throw new Error("a second currency");
+    oneCurrency(b, b.sales_invoice ? "sales_invoice.currency_id" : "currency_id");
+    for (const l of doc.invoice_lines) {
+      // Sage applies one discount to a line: a percentage beside the amount the reader counted is a second one.
+      if (l.discount_percentage != null && l.discount_amount != null) throw new Error("a line states its discount twice");
+      // Sage computes the VAT of a line's rate when the line states none: the total would be more than was read.
+      // An empty id names no rate.
+      if (l.tax_rate_id != null && String(l.tax_rate_id).trim() !== "" && l.tax_amount == null) throw new Error("Sage would add the tax of a line's rate to this total");
+    }
     return { minor: sum(doc.invoice_lines.map((l) => halfUp(times(frac(jsonNumber(l.quantity)), frac(jsonNumber(l.unit_price))), d)
       - (l.discount_amount != null ? exactIn(frac(jsonNumber(l.discount_amount)), d) : 0n) + (l.tax_amount != null ? exactIn(frac(jsonNumber(l.tax_amount)), d) : 0n))), currency: c };
   },
   // Qonto: quantity × unit price × (1 − a percentage discount, or less an absolute one) × (1 + VAT rate), as text.
   "qonto.createInvoice": (raw) => {
     const b = exactJSON(raw), c = code(b.currency), d = decimalsOf(c);
+    oneCurrency(b, "currency", /^items\.\d+\.unit_price\.currency$/);
     let total = { n: 0n, s: 0 };
     const add = (x, y) => { const s = Math.max(x.s, y.s); return { n: x.n * 10n ** BigInt(s - x.s) + y.n * 10n ** BigInt(s - y.s), s }; };
     for (const i of b.items) {
@@ -143,6 +171,7 @@ const PROVIDER = {
   },
 };
 function quickBooksPayment(b) {
+  oneCurrency(b, "CurrencyRef");
   const c = code(b.CurrencyRef?.value), d = decimalsOf(c), minor = exactIn(frac(jsonNumber(b.TotalAmt)), d);
   const parts = (b.Line || []).filter((l) => l.Amount != null).map((l) => exactIn(frac(jsonNumber(l.Amount)), d));
   if (parts.length && sum(parts) !== minor) throw new Error("lines do not make the total");
@@ -150,7 +179,7 @@ function quickBooksPayment(b) {
 }
 
 // The labels a card blocks on for its amount.
-const AMOUNT_LABELS = new Set(["amount", "currency", "currencies", "amountZero", "amountUnreadable", "amounts", "amountReader"]);
+const AMOUNT_LABELS = new Set(["amount", "currency", "currencies", "amountZero", "amountUnreadable", "taxAmount", "amounts", "amountReader"]);
 const amountOf = (card) => card.args.find((a) => a.label === "Amount")?.value ?? null;
 
 /**
@@ -181,7 +210,9 @@ async function judge(action, executor = null) {
 const SEEDS = {
   "stripe.refund": [{ chargeId: "ch_1", amount: "90.50", currency: "EUR" }, { chargeId: "ch_1", amount: 1200, currency: "JPY" }],
   "stripe.chargeOnFile": [{ customerId: "cus_1", paymentMethodId: "pm_1", amount: 12.3, currency: "eur" }],
-  "stripe.addInvoiceItem": [{ payload: { customer: "cus_1", invoice: "in_1", amount: 4550, currency: "eur" } }],
+  "stripe.addInvoiceItem": [{ payload: { customer: "cus_1", invoice: "in_1", amount: 4550, currency: "eur" } },
+    // Minor units and a currency as an agent may write them: with spaces, in capitals.
+    { payload: { customer: "cus_1", invoice: "in_1", amount: " 4550 ", currency: " EUR" } }],
   "shopify.refundOrder": [{ orderId: "1001", transactionId: "t1", amount: "19.99", currency: "EUR" }],
   "hubspot.createDeal": [{ name: "Contrat", stage: "appointmentscheduled", amount: "2500", currency: "EUR" }],
   "qbo.payBill": [{ currency: "EUR", payload: { VendorRef: { value: "7" }, TotalAmt: 400.25, PayType: "Check" } },
@@ -190,10 +221,18 @@ const SEEDS = {
   "qbo.createInvoice": [{ customerId: "1", currency: "EUR", lines: [{ description: "Visite", quantity: 3, unitPrice: "33.33" }, { description: "Pièce", amount: "10.5" }] },
     { currency: "EUR", payload: { CustomerRef: { value: "1" }, Line: [{ Amount: 120, DetailType: "SalesItemLineDetail", SalesItemLineDetail: { Qty: 2, UnitPrice: 60 } }] } },
     { currency: "USD", payload: { CustomerRef: { value: "1" }, TxnTaxDetail: { TotalTax: 5 }, Line: [{ Amount: 50, DetailType: "SalesItemLineDetail" }, { Amount: 50, DetailType: "SubTotalLineDetail", SubTotalLineDetail: {} },
-      { Amount: 5, DetailType: "DiscountLineDetail", DiscountLineDetail: { PercentBased: true, DiscountPercent: 10 } }, { Amount: 2, DetailType: "SalesItemLineDetail" }] } }],
-  "sage.recordPayment": [{ currency: "EUR", payload: { contact_payment: { contact_id: "c1", total_amount: "120.00", currency_id: "EUR", allocated_artefacts: [{ artefact_id: "a1", amount: "70" }, { artefact_id: "a2", amount: "50.00" }] } } }],
+      { Amount: 5, DetailType: "DiscountLineDetail", DiscountLineDetail: { PercentBased: true, DiscountPercent: 10 } }, { Amount: 2, DetailType: "SalesItemLineDetail" }] } },
+    // A unit price and a quantity written as text, a line that names its own currency, a tax code with the tax stated.
+    { currency: "EUR", payload: { CustomerRef: { value: "1" }, TxnTaxDetail: { TotalTax: "24.00" }, Line: [{ Amount: "120.00", DetailType: "SalesItemLineDetail", currency_code: "EUR",
+      SalesItemLineDetail: { Qty: "2", UnitPrice: " 60.0 ", TaxCodeRef: { value: "TAX" } } }] } }],
+  "sage.recordPayment": [{ currency: "EUR", payload: { contact_payment: { contact_id: "c1", total_amount: "120.00", currency_id: "EUR", allocated_artefacts: [{ artefact_id: "a1", amount: "70" }, { artefact_id: "a2", amount: "50.00" }] } } },
+    // The currency as Sage returns it (an object) beside its code, and an allocation that names its own.
+    { payload: { contact_id: "c1", total_amount: 80, currency_id: " eur ", currency: { id: "EUR", displayed_as: "Euro (EUR)" }, allocated_artefacts: [{ artefact_id: "a1", amount: "80.0", currency_id: "EUR" }] } }],
   "sage.createInvoice": [{ currency: "EUR", payload: { sales_invoice: { contact_id: "c1", invoice_lines: [{ description: "Visite", quantity: "2", unit_price: "45.50" }] } } },
-    { payload: { sales_invoice: { contact_id: "c1", currency_id: "GBP", invoice_lines: [{ description: "Visite", quantity: 1, unit_price: "10.0", discount_amount: "1.0", tax_amount: "0.83", net_amount: "9.0", total_amount: "9.83" }] } } }],
+    { payload: { sales_invoice: { contact_id: "c1", currency_id: "GBP", invoice_lines: [{ description: "Visite", quantity: 1, unit_price: "10.0", discount_amount: "1.0", tax_amount: "0.83", net_amount: "9.0", total_amount: "9.83" }] } } },
+    // A discount stated as its percentage and its amount, a tax rate with its amount, a line that names its currency.
+    { payload: { sales_invoice: { contact_id: "c1", currency_id: "EUR", currency: { id: "eur" }, invoice_lines: [{ description: "Contrat", quantity: "1", unit_price: "100", discount_percentage: "10",
+      discount_amount: "10.00", tax_rate_id: "FR_STANDARD", tax_amount: "18.00", currency_id: "EUR" }] } } }],
   "qonto.createInvoice": [{ payload: { client_id: "c1", issue_date: "2026-12-10", due_date: "2027-01-10", currency: "EUR", payment_methods: { iban: "FR7630006000011234567890189" },
     items: [{ title: "Visite", quantity: "2", unit_price: { value: "45.50", currency: "EUR" }, vat_rate: "0.2" }, { title: "Remise", quantity: "1", unit_price: { value: "100" }, vat_rate: "0.055", discount: { type: "percentage", value: "0.1" } }] } }],
 };
@@ -209,12 +248,20 @@ const AMOUNTS = ["400", " 400 ", 400, 400.5, "400.50", "400.505", "0", 0, "0.00"
   "0.005", "1200", 1200, "90071992547409.93", "120", 120, "80", "45.50", "70", "50", true];
 const NOT_OBJECTS = ["x", "", [], 42, true, null];
 const CURRENCY_PATHS = ["currency", "payload.currency", "payload.CurrencyRef", "payload.CurrencyRef.value", "payload.currency_id", "payload.contact_payment.currency_id", "payload.contact_payment.currency",
-  "payload.sales_invoice.currency_id", "payload.sales_invoice.currency", "payload.items.0.unit_price.currency", "payload.items.1.unit_price.currency", "currencyFrom"];
+  "payload.sales_invoice.currency_id", "payload.sales_invoice.currency", "payload.items.0.unit_price.currency", "payload.items.1.unit_price.currency", "currencyFrom",
+  "payload.sales_invoice.invoice_lines.0.currency_id", "payload.contact_payment.allocated_artefacts.0.currency_id", "payload.allocated_artefacts.0.currency_id", "payload.Line.0.currency_code",
+  "payload.Line.0.CurrencyRef", "payload.currency_code"];
 const AMOUNT_PATHS = ["amount", "payload.amount", "payload.TotalAmt", "payload.Line.0.Amount", "payload.Line.1.Amount", "payload.Line.0.SalesItemLineDetail.UnitPrice", "payload.Line.0.SalesItemLineDetail.Qty",
   "payload.TxnTaxDetail.TotalTax", "payload.total_amount", "payload.contact_payment.total_amount", "payload.contact_payment.allocated_artefacts.0.amount", "payload.sales_invoice.invoice_lines.0.unit_price",
   "payload.sales_invoice.invoice_lines.0.quantity", "payload.sales_invoice.invoice_lines.0.tax_amount", "payload.sales_invoice.invoice_lines.0.discount_amount", "payload.sales_invoice.total_amount",
   "payload.items.0.unit_price.value", "payload.items.0.unit_price", "payload.items.0.quantity", "payload.items.0.vat_rate", "payload.items.0.total_amount", "lines.0.amount", "lines.0.unitPrice",
-  "lines.1.amount", "lines.1.quantity", "amountCents", "params.amount", "input.amount", "payload.unit_amount", "payload.price", "payload.Line.0.Total"];
+  "lines.1.amount", "lines.1.quantity", "amountCents", "params.amount", "input.amount", "payload.unit_amount", "payload.price", "payload.Line.0.Total",
+  "payload.sales_invoice.invoice_lines.0.discount_percentage"];
+// What says "tax this line": a Sage tax rate, a QuickBooks tax code.
+const TAX_PATHS = ["payload.sales_invoice.invoice_lines.0.tax_rate_id", "payload.invoice_lines.0.tax_rate_id", "payload.Line.0.SalesItemLineDetail.TaxCodeRef", "payload.Line.1.SalesItemLineDetail.TaxCodeRef"];
+const TAXES = ["FR_STANDARD", "GB_ZERO", { value: "TAX" }, { value: "NON" }, { value: " non " }, "", null];
+// The tax a document states, which an agent may leave out while its lines still say "tax this".
+const STATED_TAX = ["payload.TxnTaxDetail.TotalTax", "payload.TxnTaxDetail", "payload.sales_invoice.invoice_lines.0.tax_amount"];
 const STRUCTURES = ["payload", "payload.Line", "payload.items", "payload.contact_payment", "payload.sales_invoice", "payload.sales_invoice.invoice_lines", "lines", "payload.CurrencyRef", "payload.Line.0", "payload.items.0"];
 function setPath(root, path, value) {
   const keys = path.split(".");
@@ -234,7 +281,9 @@ function generate(type, next) {
       if (roll < 0.35) setPath(action, pick(next, CURRENCY_PATHS), structuredClone(pick(next, CURRENCIES)) ?? (next() < 0.5 ? undefined : null));
       else if (roll < 0.75) setPath(action, pick(next, AMOUNT_PATHS), structuredClone(pick(next, AMOUNTS)) ?? (next() < 0.5 ? undefined : null));
       else if (roll < 0.85) { const path = pick(next, STRUCTURES); setPath(action, path, next() < 0.5 ? structuredClone(pick(next, NOT_OBJECTS)) : [structuredClone(path.split(".").reduce((v, k) => v?.[k], action) ?? {})]); }
-      else if (roll < 0.95) setPath(action, pick(next, [...CURRENCY_PATHS, ...AMOUNT_PATHS]), undefined);
+      else if (roll < 0.92) setPath(action, pick(next, [...CURRENCY_PATHS, ...AMOUNT_PATHS]), undefined);
+      else if (roll < 0.945) setPath(action, pick(next, TAX_PATHS), structuredClone(pick(next, TAXES)) ?? undefined);
+      else if (roll < 0.97) setPath(action, pick(next, STATED_TAX), undefined);
       // An agent that marks its currency as the ledger's (item 7): only the gate says so.
       else action.currencyFrom = "ledger";
     } catch { /* a path through a value that holds none */ }
@@ -430,4 +479,39 @@ test("a Stripe invoice item is checked by its reader alone, a ledger mark is the
     const action = { type: payload.contact_payment ? "sage.recordPayment" : "sage.createInvoice", currency: "EUR", payload };
     assert.deepEqual([approvalCard(action).missing, (await run(action)).requests.length], [["amountUnreadable"], 0], JSON.stringify(payload));
   }
+});
+
+// Review 34: a line that names a tax rate (Sage) or a tax code (QuickBooks) and states no tax is taxed by the accounting
+// software itself. The owner would allow 91.00 and the customer be billed 109.20. Nothing leaves until the tax amount
+// is stated, and the card says that this is what is missing.
+test("a document its accounting software would tax on its own waits for its tax amount, and its card says so", async () => {
+  const sage = (line) => ({ type: "sage.createInvoice", currency: "EUR", payload: { sales_invoice: { contact_id: "c1", invoice_lines: [{ description: "Visite", quantity: "2", unit_price: "45.50", ...line }] } } });
+  const minor = (action) => sentAmount(action.type, action).minor ?? null;
+  const taxed = sage({ tax_rate_id: "FR_STANDARD" }), tried = await run(taxed);
+  assert.deepEqual(approvalCard(taxed).missing, ["taxAmount"]);
+  assert.equal(amountOf(approvalCard(taxed)), null, "no figure is shown as the amount, and none as unreadable: the tax is what is missing");
+  assert.deepEqual([tried.requests.length, /the tax amount is needed/.test(tried.error?.message)], [0, true]);
+  // With its tax amount the document is its net and that tax, and leaves so, its rate kept for Sage's ledger.
+  const stated = sage({ tax_rate_id: "FR_STANDARD", tax_amount: "18.20" });
+  assert.deepEqual([approvalCard(stated).missing, minor(stated)], [[], "10920"]);
+  const line = JSON.parse((await run(stated)).requests[0].body).sales_invoice.invoice_lines[0];
+  assert.deepEqual([line.tax_rate_id, line.tax_amount, line.quantity, line.unit_price], ["FR_STANDARD", 18.2, 2, 45.5]);
+  // A rate that adds nothing says so with 0; a line that names no rate is sent at its net, as before.
+  assert.deepEqual([approvalCard(sage({ tax_rate_id: "FR_EXEMPT", tax_amount: 0 })).missing, minor(sage({ tax_rate_id: "FR_EXEMPT", tax_amount: 0 }))], [[], "9100"]);
+  assert.deepEqual([approvalCard(sage({})).missing, minor(sage({})), approvalCard(sage({ tax_rate_id: "  " })).missing], [[], "9100", []]);
+  // One taxed line among several holds the whole document; a line that cannot be read at all is said first.
+  const two = sage({ tax_amount: "18.20", tax_rate_id: "FR_STANDARD" });
+  two.payload.sales_invoice.invoice_lines.push({ description: "Pièce", quantity: 1, unit_price: "10", tax_rate_id: "FR_STANDARD" });
+  assert.deepEqual(approvalCard(two).missing, ["taxAmount"]);
+  assert.deepEqual(approvalCard(sage({ tax_rate_id: "FR_STANDARD", unit_price: "1e3" })).missing, ["amountUnreadable"]);
+  // QuickBooks, the same rule on its tax code: "NON" taxes nothing, a stated total tax is the tax.
+  const quickBooks = (code, tax) => ({ type: "qbo.createInvoice", currency: "EUR", payload: { CustomerRef: { value: "1" }, ...(tax == null ? {} : { TxnTaxDetail: { TotalTax: tax } }),
+    Line: [{ Amount: 120, DetailType: "SalesItemLineDetail", SalesItemLineDetail: { Qty: 2, UnitPrice: 60, TaxCodeRef: { value: code } } }] } });
+  assert.deepEqual([approvalCard(quickBooks("TAX")).missing, (await run(quickBooks("TAX"))).requests.length], [["taxAmount"], 0]);
+  assert.deepEqual([approvalCard(quickBooks("NON")).missing, minor(quickBooks("NON")), approvalCard(quickBooks("TAX", "24.00")).missing, minor(quickBooks("TAX", "24.00"))], [[], "12000", [], "14400"]);
+  // The card has the sentence for it, in the seven languages.
+  const { readFileSync } = await import("node:fs");
+  const { companyScreenRows } = await import("../src/i18n/screen-company.js");
+  assert.match(readFileSync(new URL("../src/components/company/ApprovalCard.vue", import.meta.url), "utf8"), /taxAmount: "companyScreen\.approvalTaxAmountNeeded"/);
+  assert.deepEqual([companyScreenRows.approvalTaxAmountNeeded.length, companyScreenRows.approvalTaxAmountNeeded.every((text) => text.trim()), new Set(companyScreenRows.approvalTaxAmountNeeded).size], [7, true, 7]);
 });
