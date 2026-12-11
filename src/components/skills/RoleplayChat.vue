@@ -859,21 +859,15 @@
       </div>
 
       <!-- Settings -->
-      <div class="models__activity--payouts roleplay-settings mb-5">
+      <div class="models__activity--payouts roleplay-settings roleplay-block">
         <header class="roleplay-settings__heading"><span class="bz-eyebrow">{{ $t('roleplayChat.experienceEyebrow') }}</span><h3 class="fira-sans-condensed-black-italic">{{ $t('roleplayChat.experienceTitle') }}</h3></header>
-        <div class="columns roleplay-settings__grid">
-          <div class="column is-6">
-            <div class="field has-text-left roleplay-settings__panel">
-              <label
-                class="label roleplay-settings__label fira-sans-condensed-black-italic"
-              >
-                <span class="material-symbols-outlined mr-2 is-size-1">
-                  mode_heat
-                </span>
-                Content Rating
-              </label>
-              <hr />
-              <div class="control content-level-selector">
+        <div class="roleplay-settings__grid">
+            <div class="roleplay-settings__panel">
+              <h4 class="roleplay-settings__label fira-sans-condensed-black-italic">
+                <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">mode_heat</span>
+                {{ $t('roleplayChat.contentRating') }}
+              </h4>
+              <div class="content-level-selector" role="group" :aria-label="$t('roleplayChat.contentRating')">
                 <button type="button"
                   :aria-pressed="settings.contentLevel === level"
                   v-for="(config, level) in contentLevels"
@@ -889,32 +883,25 @@
                     {{ config.icon }}
                   </span>
                   <div class="content-level-text">
-                    <strong>{{ config.label }}</strong>
-                    <p class="is-size-7">{{ config.description }}</p>
+                    <strong>{{ contentLevelLabel(level) }}</strong>
+                    <p>{{ contentLevelSummary(level) }}</p>
                   </div>
                 </button>
               </div>
             </div>
-          </div>
 
-          <div class="column is-6">
-            <div class="field has-text-left roleplay-settings__panel">
-              <label
-                class="label roleplay-settings__label fira-sans-condensed-black-italic"
-              >
-                <span class="material-symbols-outlined mr-2 is-size-1">
-                  chat
-                </span>
-                Media Support
-              </label>
-              <hr />
+            <div class="roleplay-settings__panel">
+              <h4 class="roleplay-settings__label fira-sans-condensed-black-italic">
+                <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">perm_media</span>
+                {{ $t('roleplayChat.mediaSupport') }}
+              </h4>
               <p class="media-download-intro">{{ $t('rcDownloads.mediaOption.intro') }}</p>
               <label v-if="!remoteVideoEnabled" class="roleplay-h3-terms"><input type="checkbox" :checked="h3TermsAccepted" @change="acceptRoleplayH3Terms" />
                 <span><template v-for="(part, index) in h3Terms" :key="index"><a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer">{{ part.text }}</a><template v-else>{{ part.text }}</template></template></span>
               </label>
-              <div class="control media-selector">
+              <div class="media-selector" role="group" :aria-label="$t('roleplayChat.mediaSupport')">
                 <div v-for="media in roleplayMedia" :key="media.key" class="roleplay-media-item">
-                  <button type="button" class="media-option" :class="{ 'is-selected': settings[media.key] && isModelAvailable(media.model) }" :aria-pressed="settings[media.key] && isModelAvailable(media.model)" :disabled="!isModelAvailable(media.model) || (media.key === 'enableVideo' && !remoteVideoEnabled && !h3TermsAccepted)" @click="toggleMediaOption(media.key, media.model)">
+                  <button type="button" class="media-option" :class="{ 'is-selected': settings[media.key] && isModelAvailable(media.model) }" :aria-pressed="settings[media.key] && isModelAvailable(media.model)" :disabled="!isModelAvailable(media.model) || (media.key === 'enableVideo' && !remoteVideoEnabled && !h3TermsAccepted)" v-tip="{ name: media.name, text: mediaOptionTip(media) }" @click="toggleMediaOption(media.key, media.model)">
                     <span class="material-symbols-outlined media-icon" aria-hidden="true">{{ media.icon }}</span>
                     <span class="media-option-content"><strong>{{ media.name }}</strong><span class="media-option-description">{{ media.description }}</span></span>
                     <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? $t('rcDownloads.mediaOption.recommended') : $t('rcDownloads.mediaOption.optional') : settings[media.key] ? $t('rcDownloads.mediaOption.on') : $t('rcDownloads.mediaOption.off') }}</span>
@@ -924,28 +911,27 @@
                 </div>
               </div>
             </div>
-          </div>
         </div>
 
         <!-- User Profile (global — applies to all companions and sessions) -->
         <div class="user-profile-section roleplay-settings__panel">
           <h4 class="roleplay-settings__label fira-sans-condensed-black-italic mb-4">
-            <span class="material-symbols-outlined mr-2 is-size-2">badge</span>
+            <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">badge</span>
             <span>{{ $t('roleplayChat.yourRole') }}</span>
           </h4>
-          <p class="role-profile-intro">Step into a character of your own. These details shape how your companion addresses you, remembers your story and responds to you. Every field is optional.</p>
+          <p class="role-profile-intro">{{ $t('roleplayChat.roleProfileIntro') }}</p>
           <div class="role-profile-grid">
-            <label v-for="field in roleProfileFields" :key="field.key" class="role-profile-field">
+            <label v-for="field in roleProfileFieldsShown" :key="field.key" class="role-profile-field">
               <span>{{ field.label }}</span>
-              <textarea v-if="field.multiline" v-model="userProfile[field.key]" :disabled="!profileLoaded" class="textarea" :placeholder="field.placeholder" rows="3" maxlength="2000" @blur="saveUserProfile()"></textarea>
-              <input v-else v-model="userProfile[field.key]" :disabled="!profileLoaded" class="input" :placeholder="field.placeholder" maxlength="160" @blur="saveUserProfile()" />
+              <textarea v-if="field.multiline" v-model="userProfile[field.key]" :disabled="!profileLoaded" class="bz-field-textarea" :placeholder="field.placeholder" rows="3" maxlength="2000" @blur="saveUserProfile()"></textarea>
+              <input v-else v-model="userProfile[field.key]" :disabled="!profileLoaded" class="bz-field-input" :placeholder="field.placeholder" maxlength="160" @blur="saveUserProfile()" />
             </label>
             <label class="role-profile-field role-profile-field--wide">
-              <span>Appearance and clothing</span>
-              <textarea v-model="userProfile.userDescription" :disabled="!profileLoaded" class="textarea" aria-label="Your role in the story" placeholder="Describe your appearance, clothing and distinctive details for scene images…" rows="3" maxlength="2000" @blur="saveUserProfile()"></textarea>
+              <span>{{ $t('roleplayChat.roleAppearance') }}</span>
+              <textarea v-model="userProfile.userDescription" :disabled="!profileLoaded" class="bz-field-textarea" :placeholder="$t('roleplayChat.roleAppearancePlaceholder')" rows="3" maxlength="2000" @blur="saveUserProfile()"></textarea>
             </label>
           </div>
-          <p class="role-profile-note">Saved on this device and shared across your roleplay sessions. You can use a fictional identity.</p>
+          <p class="role-profile-note">{{ $t('roleplayChat.roleProfileNote') }}</p>
           <p v-if="profileSaveError" class="bz-notice bz-notice--danger" role="alert" :tabindex="profileSaveError.detail ? 0 : undefined"
             v-tip="profileSaveError.detail ? { name: $t('agentScreen.errorDetail'), text: profileSaveError.detail } : ''">{{ said(profileSaveError) }}</p>
         </div>
@@ -2086,6 +2072,19 @@ export default {
       { key: 'enableVideo', category: 'video', model: 'video_sota', icon: 'movie', name: i18n.t('rcDownloads.mediaOption.video.name'), description: i18n.t('rcDownloads.mediaOption.video.description'), title: i18n.t('rcDownloads.mediaOption.video.title') },
       { key: 'enableVision', category: 'vision', model: 'vision', icon: 'visibility', name: i18n.t('rcDownloads.mediaOption.vision.name'), description: i18n.t('rcDownloads.mediaOption.vision.description'), title: i18n.t('rcDownloads.mediaOption.vision.title') },
     ]);
+    const ROLE_FIELD_KEYS = {
+      userName: "roleFieldUserName", pronouns: "roleFieldPronouns", role: "roleFieldRole", relationship: "roleFieldRelationship",
+      background: "roleFieldBackground", personality: "roleFieldPersonality", goals: "roleFieldGoals", boundaries: "roleFieldBoundaries",
+    };
+    const roleProfileFieldsShown = computed(() => roleProfileFields.map((field) => (ROLE_FIELD_KEYS[field.key]
+      ? { ...field, label: i18n.t(`roleplayChat.${ROLE_FIELD_KEYS[field.key]}`), placeholder: i18n.t(`roleplayChat.${ROLE_FIELD_KEYS[field.key]}Placeholder`) }
+      : field)));
+    // Why a media option cannot be turned on yet, or what it does.
+    const mediaOptionTip = (media) => {
+      if (!isModelAvailable(media.model)) return i18n.t("roleplayChat.mediaNeedsModelTip");
+      if (media.key === "enableVideo" && !remoteVideoEnabled.value && !h3TermsAccepted.value) return i18n.t("roleplayChat.mediaNeedsTermsTip");
+      return i18n.t("roleplayChat.mediaOptionTip");
+    };
     const acceptRoleplayH3Terms = event => {
       h3TermsAccepted.value = event.target.checked;
       if (event.target.checked) localStorage.setItem('bonzai:minimax-h3-terms', 'accepted');
@@ -5364,6 +5363,10 @@ export default {
     };
     // A content level's name in the owner's language; a level the catalog does not know keeps its stored label.
     const CONTENT_LEVEL_KEYS = { pg: "levelPg", pg13: "levelPg13", mature: "levelMature", adult: "levelAdult" };
+    // What each level allows, in the owner's language; the instructions it gives the model stay in flagship.js.
+    const contentLevelSummary = (level) => (CONTENT_LEVEL_KEYS[level]
+      ? i18n.t(`roleplayChat.${CONTENT_LEVEL_KEYS[level]}Summary`)
+      : contentLevels[level]?.description || "");
     const contentLevelLabel = (level) => (CONTENT_LEVEL_KEYS[level]
       ? i18n.t(`roleplayChat.${CONTENT_LEVEL_KEYS[level]}`)
       : CONTENT_LEVELS[level]?.label || level || "");
@@ -7054,6 +7057,9 @@ export default {
       previewSpendingHabits,
       formatResponseMode,
       contentLevelLabel,
+      contentLevelSummary,
+      roleProfileFieldsShown,
+      mediaOptionTip,
       capabilityLabel,
       mediaErrorOf,
       endChat,
@@ -9467,12 +9473,15 @@ hr {
 }
 
 .roleplay-settings__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--bz-space-4);
   align-items: stretch;
-  margin-bottom: 0;
 }
+@media (max-width: 720px) { .roleplay-settings__grid { grid-template-columns: 1fr; } }
 
 .roleplay-settings__panel {
-  height: 100%;
+  text-align: left;
   padding: var(--bz-space-4);
   border: 1px solid var(--bz-border);
   border-radius: var(--bz-r);
@@ -9496,21 +9505,6 @@ hr {
 .roleplay-settings hr,
 .roleplay-away-mode > hr {
   display: none;
-}
-
-.roleplay-settings .textarea,
-.roleplay-settings .select select {
-  background: var(--bz-panel);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-sm);
-  color: var(--bz-fg);
-  box-shadow: none;
-}
-
-.roleplay-settings .textarea:focus,
-.roleplay-settings .select select:focus {
-  border-color: var(--bz-border-brand);
-  box-shadow: var(--bz-elev-brand);
 }
 
 .content-level-selector,
@@ -9563,6 +9557,7 @@ hr {
 .content-level-text p,
 .media-option p {
   margin-top: var(--bz-space-1);
+  font-size: var(--bz-size-meta);
   color: var(--bz-fg-mid);
   line-height: 1.35;
 }
@@ -9874,7 +9869,6 @@ button:is(.card-action-btn,
 .media-option-state { margin-left:auto; font-size:12px; color:var(--bz-fg); }
 .roleplay-settings .is-selected { border-color:var(--bz-accent); background:var(--bz-accent-soft); box-shadow:none; }
 .roleplay-settings .user-profile-section { margin-top:var(--bz-space-6)!important; }
-.roleplay-settings .textarea { min-height:120px; padding:16px; }
 .stage-tile:focus-visible,.roleplay-settings button:focus-visible { outline:2px solid var(--bz-fg); outline-offset:2px; }
 .companion-selector__featured .spending-chart-container { justify-content:center; }
 @media(max-width:720px) { .stage-selector__featured .scenario-card { grid-template-columns:1fr; } .stage-selector__featured .scenario-image,.stage-selector__featured .scenario-no-image { min-height:220px; } }
@@ -9889,10 +9883,8 @@ button:is(.card-action-btn,
 .role-profile-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .role-profile-field { display:flex; flex-direction:column; gap:8px; color:var(--bz-fg); font-size:14px; min-width:0; }
 .role-profile-field--wide { grid-column:1 / -1; }
-.role-profile-field .input { min-height:40px; padding:8px 12px; font:inherit; background:var(--bz-panel); color:var(--bz-fg); border:1px solid var(--bz-border-strong); border-radius:var(--bz-r-sm); box-shadow:none; }
 .user-profile-section .roleplay-settings__label { font-size:22px; }
-.role-profile-field .textarea { min-height:112px; font:inherit; line-height:1.5; }
-.role-profile-field .input:focus { border-color:var(--bz-accent); }
+.role-profile-field :is(.bz-field-input, .bz-field-textarea) { box-sizing: border-box; width: 100%; }
 .role-profile-field :is(input,textarea)::placeholder { color:var(--bz-fg-mid); opacity:1; }
 @media(max-width:720px) { .role-profile-grid { grid-template-columns:1fr; } }
 .roleplay-h3-terms{display:flex;align-items:flex-start;gap:10px;margin:16px 0;font-size:13px;line-height:1.5}.roleplay-h3-terms input{flex-shrink:0;margin-top:4px}

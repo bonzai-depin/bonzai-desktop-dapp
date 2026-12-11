@@ -66,7 +66,7 @@ test('companion and scenario carousels select immediately with pointer and keybo
   await page.waitForFunction(() => !document.querySelector('button.media-option').disabled);
   assert.equal(await imageMedia.getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('button.media-option').nth(1).isDisabled(), true);
-  await page.getByRole('textbox', {name:'Your role in the story'}).fill('A visiting researcher.');
+  await page.getByLabel('Appearance and clothing', {exact:true}).fill('A visiting researcher.');
   await page.getByLabel('Character name', {exact:true}).fill('Alex');
   await page.getByLabel('Backstory', {exact:true}).fill('Returning to the archive after years away.');
   await page.getByLabel('Motivation', {exact:true}).fill('Find the missing letter.');

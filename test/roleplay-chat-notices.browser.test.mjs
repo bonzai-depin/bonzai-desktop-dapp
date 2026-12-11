@@ -1039,3 +1039,88 @@ test('the scenarios read in French: the list, a delete that asks, and the creato
     await browser.close();
   }
 });
+
+// The experience settings and the role profile, in French: each group named, each content level with what it allows,
+// each media option with a tip saying what it does or why it waits, and the profile's fields labelled and described.
+// What the owner types is saved under the keys the model reads, and the fields stay inside the panel in the smallest
+// window.
+test('the settings and the role profile read in French, and the profile saves what is typed', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('dialog', (dialog) => { errors.push(`a native dialog: ${dialog.message()}`); dialog.dismiss(); });
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    await mountRoster(page);
+    await page.evaluate(() => window.setLocale('fr'));
+    const tipOf = (locator) => locator.evaluate((element) => element.__bzTip);
+
+    // The content rating: each level named, with what it allows.
+    const rating = page.getByRole('group', { name: fr.contentRating });
+    const levels = rating.locator('button.content-level-option');
+    const shown = await levels.evaluateAll((buttons) => buttons.map((button) => [...button.querySelectorAll('strong, p')].map((part) => part.textContent.trim())));
+    assert.deepEqual(shown, ['Pg', 'Pg13', 'Mature', 'Adult'].map((level) => [fr[`level${level}`], fr[`level${level}Summary`]]));
+    await levels.nth(1).click();
+    assert.equal(await levels.nth(1).getAttribute('aria-pressed'), 'true');
+
+    // The media: each option says what it does, or why it cannot be turned on yet.
+    const media = page.getByRole('group', { name: fr.mediaSupport });
+    const options = media.locator('button.media-option');
+    assert.equal(await options.count(), 4);
+    for (const option of await options.all()) {
+      const name = (await option.locator('strong').textContent()).trim();
+      const tip = await tipOf(option);
+      assert.equal(tip.name, name);
+      assert.equal(tip.text, await option.isDisabled() ? tip.text : fr.mediaOptionTip, name);
+      assert.ok([fr.mediaOptionTip, fr.mediaNeedsModelTip, fr.mediaNeedsTermsTip].includes(tip.text), `${name}: ${tip.text}`);
+      if (await option.isDisabled()) assert.notEqual(tip.text, fr.mediaOptionTip, `${name} says why it waits`);
+    }
+
+    // The role profile: its words in French, each field labelled and described.
+    const profile = page.locator('.user-profile-section');
+    assert.equal(await profile.getByRole('heading', { name: fr.yourRole, exact: true }).count(), 1);
+    assert.equal(await page.getByRole('heading', { name: fr.contentRating, exact: true }).count(), 1);
+    assert.equal(await page.getByRole('heading', { name: fr.mediaSupport, exact: true }).count(), 1);
+    assert.equal((await profile.locator('.role-profile-intro').textContent()).trim(), fr.roleProfileIntro);
+    assert.equal((await profile.locator('.role-profile-note').textContent()).trim(), fr.roleProfileNote);
+    for (const key of ['UserName', 'Pronouns', 'Role', 'Relationship', 'Background', 'Personality', 'Goals', 'Boundaries']) {
+      const field = profile.getByLabel(fr[`roleField${key}`], { exact: true });
+      assert.equal(await field.count(), 1, key);
+      assert.equal(await field.getAttribute('placeholder'), fr[`roleField${key}Placeholder`], key);
+    }
+    const appearance = profile.getByLabel(fr.roleAppearance, { exact: true });
+    assert.equal(await appearance.getAttribute('placeholder'), fr.roleAppearancePlaceholder);
+    // What is typed is saved under the keys the model reads.
+    await profile.getByLabel(fr.roleFieldUserName, { exact: true }).fill('Camille');
+    await appearance.fill('Grande, manteau de pluie jaune.');
+    await appearance.blur();
+    await page.waitForFunction(() => window.saved.roleplayUserProfile?.userDescription === 'Grande, manteau de pluie jaune.');
+    assert.equal(await page.evaluate(() => window.saved.roleplayUserProfile.userName), 'Camille');
+
+    // The panels and fields end inside the settings, beside each other at desktop width and stacked in the smallest window;
+    // the two panels end inside their row, and the role profile starts below it.
+    await waitForFonts(page);
+    await page.evaluate(() => { document.body.style.background = 'var(--bz-canvas)'; });
+    for (const width of [1280, 712]) {
+      await page.setViewportSize({ width, height: 900 });
+      const fit = await page.locator('.roleplay-settings').evaluate((section) => {
+        const edge = section.getBoundingClientRect().right;
+        const past = [...section.querySelectorAll('.roleplay-settings__panel, input, textarea, button')]
+          .filter((element) => element.getBoundingClientRect().right > edge + 0.5).map((element) => element.className);
+        const grid = section.querySelector('.roleplay-settings__grid').getBoundingClientRect();
+        const cells = [...section.querySelectorAll('.roleplay-settings__grid > .roleplay-settings__panel')].map((panel) => panel.getBoundingClientRect());
+        const profile = section.querySelector('.user-profile-section').getBoundingClientRect();
+        return { past, sideBySide: cells.length === 2 && Math.round(cells[0].top) === Math.round(cells[1].top),
+          inRow: cells.every((cell) => cell.bottom <= grid.bottom + 0.5), apart: profile.top - grid.bottom >= 16 };
+      });
+      assert.deepEqual(fit, { past: [], sideBySide: width > 720, inRow: true, apart: true }, `${width}: ${JSON.stringify(fit)}`);
+      if (process.env.BONZAI_UI_SCREENSHOTS) await page.locator('.roleplay-settings').screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-settings-fr-${width}.png` });
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
