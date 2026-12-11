@@ -10,34 +10,74 @@
 import { visibleText } from "./visibleText.js";
 
 const CITE = /\[\s*(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\s*\]/g;
-const NONE = /\[\s*(?:no sources?|sans source|sin fuente)\s*\]/gi;
+// "[no source]" as the protocol asks for it, and as a model answering in the owner's language may write it.
+const NO_SOURCE = "no sources?|sans source|sin fuente|нет источника|без источника|无来源|無來源|没有来源|出典なし|ソースなし|출처 없음";
+const NONE = new RegExp(`\\[\\s*(?:${NO_SOURCE})\\s*\\]`, "gi");
 const MARK = new RegExp(`\\s*(?:${CITE.source}|${NONE.source})`, "gi");
-const LEAD = /^(?:\s*\[\s*(?:\d{1,3}(?:\s*[,;]\s*\d{1,3})*|no sources?|sans source|sin fuente)\s*\])+/i;
+const LEAD = new RegExp(`^(?:\\s*\\[\\s*(?:\\d{1,3}(?:\\s*[,;]\\s*\\d{1,3})*|${NO_SOURCE})\\s*\\])+`, "i");
 
-// Review 16, E2. A period after one of these words does not end a sentence, in any of the languages owners write in:
-// "M. Dupont a signé l'art. 3", "Réf. 2026-114", "Mr. Smith, Dec. 12", "la Sra. García", "ул. Ленина". Matched without
-// case, the word as written before its last period ("e.g", "т.е").
-const ABBREVIATIONS = new Set([
+// Review 16, E2. A period after one of these words never ends a sentence, in any of the languages owners write in:
+// each introduces what follows it, a capital included. "M. Dupont a signé l'art. 3", "Réf. 2026-114", "Mr. Smith",
+// "la Sra. García", "ул. Ленина". Matched without case, the word as written before its last period ("e.g", "т.е").
+const INTRODUCES = new Set([
   // French
-  "mm", "mme", "mmes", "mlle", "mlles", "me", "dr", "pr", "st", "ste", "art", "réf", "ref", "cf", "env", "tél", "tel", "pp", "av", "bd", "boul", "fg", "min", "max",
-  "etc", "ex", "vol", "chap", "éd", "coll", "cie", "sté", "ets", "hab", "n", "no", "nos", "janv", "févr", "fév", "avr", "juil", "sept", "oct", "nov", "déc",
+  "mm", "mme", "mmes", "mlle", "mlles", "me", "dr", "pr", "st", "ste", "art", "réf", "ref", "cf", "env", "tél", "tel", "pp", "av", "bd", "boul", "fg",
+  "ex", "vol", "chap", "éd", "coll", "sté", "ets", "n", "no", "nos",
   // English
-  "mr", "mrs", "ms", "prof", "vs", "e.g", "i.e", "inc", "ltd", "co", "corp", "jr", "sr", "approx", "dept", "fig", "est", "ave", "rd", "blvd", "mt", "ft", "ref",
-  "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "dec", "tel", "ext", "a.m", "p.m",
+  "mr", "mrs", "ms", "prof", "vs", "e.g", "i.e", "sr", "approx", "dept", "fig", "est", "mt", "ext",
   // Spanish
-  "sra", "srta", "dra", "dña", "ud", "uds", "núm", "num", "pág", "pag", "avda", "cía", "aprox", "tfno", "dpto", "ene", "abr", "ago", "dic",
+  "sra", "srta", "dra", "dña", "núm", "num", "pág", "pag", "avda", "aprox", "tfno", "dpto",
   // Russian
-  "гг", "ул", "кв", "т.е", "т.д", "т.п", "им", "руб", "коп", "тел", "стр", "см", "рис", "проф", "акад", "пр", "просп", "пер", "наб", "обл", "р-н",
+  "ул", "кв", "т.е", "им", "тел", "стр", "см", "рис", "проф", "акад", "пр", "просп", "пер", "наб", "тыс", "млн", "млрд", "г",
 ]);
+// Review 37. A period after one of these ends a sentence when a sentence starts after it, and not otherwise: a month
+// ("le 12 déc. Le client confirme", but "Dec. 12"), an hour ("à 9 h. Le client", "9 a.m. The customer"), a unit, the
+// end of a list or of a company's name.
+const CLOSES = new Set([
+  "min", "max", "etc", "cie", "hab", "h", "janv", "févr", "fév", "avr", "juil", "sept", "oct", "nov", "déc",
+  "inc", "ltd", "co", "corp", "jr", "ave", "rd", "blvd", "ft", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "dec", "a.m", "p.m", "am", "pm",
+  "ud", "uds", "cía", "ene", "abr", "ago", "set", "dic",
+  "гг", "т.д", "т.п", "руб", "коп", "обл", "р-н", "ч", "мин", "сек", "янв", "февр", "фев", "мар", "апр", "авг", "сент", "сен", "окт", "нояб", "ноя", "дек",
+]);
+// The words a sentence opens with that are never a surname: after "plan B." one of them starts a new sentence, where
+// "J. Martin" is a name (review 16, E2).
+const OPENERS = new Set(("le la les l un une des du ce cet cette ces il elle ils elles on nous vous je tu son sa ses leur leurs notre nos votre vos mon ma mes en au aux a dans pour par sur avec "
+  + "sans si mais et ou donc car puis ensuite cependant toutefois aucun aucune chaque tout tous toute toutes quel quelle c d j n s qu y voici voila merci apres avant depuis pendant lors "
+  + "the an this that these those he she it we they you i his her its their our your my in on at for with by from to if but and or so then however no not there here all each every when "
+  + "while after before once please el los las una unos unas este esta estos estas ese esa ella ellos ellas nosotros usted ustedes su sus mi mis nuestro con por para sin pero entonces "
+  + "luego cuando hay todo todos cada он она оно они мы вы я это этот эта эти в на по с к у о от для за из и но а или если когда так уже не все его ее их наш ваш после до").split(" "));
+// Capitalised in English inside a sentence: "9 a.m. Monday" goes on.
+const CALENDAR = new Set("monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "));
 const TERMINAL = /[.!?…]+(?=\s)|[。！？]+/gu;
+// What follows a full stop when a sentence starts there: its sources if any, an opening quote, then a capital or a
+// letter of a script that has none (Korean, Chinese, Japanese). The first word is kept.
+const OPENS = /^\s+(?:\[[^\]\n]{0,40}\]\s*)*["'«“‘(¿¡—–-]*\s*((?:\p{Lu}|\p{Lt}|\p{Lo})[\p{L}\p{M}]*)/u;
+const plain = (word) => word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-// Whether a period that ends `before` closes its sentence: not after a single letter, a number or an abbreviation.
-function ends(before, mark) {
+/**
+ * Whether a period that ends `before` closes its sentence, given what is written after it (`rest`).
+ *
+ * Review 37: a number or a single letter no longer keeps the sentence open whatever follows. "…le numéro 42. Le
+ * client a payé [1]." was one claim, so the first sentence borrowed the source of the second.
+ */
+function ends(before, mark, rest) {
   if (!mark.startsWith(".") || mark.length > 1) return true;
+  // A list's number or letter is not a sentence: "1. Appeler Dupont", "a) …", "- 2. …".
+  if (/^\s*(?:[-*•–—]\s*)?\(?(?:\d{1,3}|\p{L})$/u.test(before)) return false;
   // The word as written, without an opening bracket or quote, nor a French elision ("l'art." is "art.").
   const word = (before.match(/(\S+)$/)?.[1] || "").replace(/^[("«“'‘[]+/u, "").replace(/^\p{L}{1,2}['’](?=\p{L})/u, "");
-  if (/^\p{L}$/u.test(word) || /^\d+$/.test(word)) return false;
-  return !ABBREVIATIONS.has(word.toLowerCase());
+  const lower = word.toLowerCase(), letter = /^\p{L}$/u.test(word), number = /^\d+$/.test(word);
+  // Russian "г." is a town before its name ("г. Москва") and a year after its number ("в 2026 г. Клиент оплатил").
+  const year = lower === "г" && /\d\s*$/u.test(before.slice(0, before.length - word.length));
+  if (INTRODUCES.has(lower) && !year) return false;
+  if (!letter && !number && !CLOSES.has(lower)) return true;
+  const next = rest.match(OPENS)?.[1];
+  // Nothing but its sources after it: the line ends here.
+  if (!next) return !/[\p{L}\p{N}]/u.test(rest.replace(new RegExp(MARK.source, "gi"), ""));
+  // A capital letter before a name is its initial ("J. Martin"); before a word no one is named, the sentence's end.
+  if (letter && /^\p{Lu}$/u.test(word) && /^(?:\p{Lu}|\p{Lt})/u.test(next)) return OPENERS.has(plain(next));
+  if (CLOSES.has(lower) && CALENDAR.has(plain(next))) return false;
+  return true;
 }
 
 // The sentences of one line, each with what was written after it: its spaces, or nothing after a Chinese or Japanese
@@ -47,12 +87,29 @@ function sentencesOf(line) {
   let start = 0;
   for (const m of line.matchAll(TERMINAL)) {
     const end = m.index + m[0].length;
-    if (!/^[。！？]/u.test(m[0]) && !ends(line.slice(start, m.index), m[0])) continue;
+    if (!/^[。！？]/u.test(m[0]) && !ends(line.slice(start, m.index), m[0], line.slice(end))) continue;
     const gap = line.slice(end).match(/^\s*/)[0];
     out.push({ raw: line.slice(start, end), after: gap });
     start = end + gap.length;
   }
   if (start < line.length) out.push({ raw: line.slice(start), after: "" });
+  return out.flatMap(unsourcedApart);
+}
+
+// Review 37. "[no source]" belongs to the claim it ends: "Le devis est de 1200 [no source] et le client a signé [1]."
+// is two claims, the first with no source, where the whole sentence passed for one sourced by [1].
+const CLOSING = new RegExp(`(?:${NONE.source})(?:\\s*\\[[^\\]\\n]{0,40}\\])*[,;:]?`, "gi");
+function unsourcedApart(piece) {
+  const out = [];
+  let start = 0;
+  for (const m of piece.raw.matchAll(CLOSING)) {
+    const end = m.index + m[0].length, gap = piece.raw.slice(end).match(/^\s*/)[0];
+    // Only before more words: a full stop after the mark is its own claim's.
+    if (!/[\p{L}\p{N}]/u.test(piece.raw.slice(end)) || !/[\p{L}\p{N}]/u.test(piece.raw.slice(start, m.index))) continue;
+    out.push({ raw: piece.raw.slice(start, end), after: gap });
+    start = end + gap.length;
+  }
+  out.push({ raw: piece.raw.slice(start), after: piece.after });
   return out;
 }
 

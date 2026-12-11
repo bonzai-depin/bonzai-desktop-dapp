@@ -258,3 +258,29 @@ test('a reference no record holds is said under the answer and in what was not s
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Review 37. "La facture porte le numéro 42. Le client a payé [2]." was shown as one sentence sourced by the register:
+// the invoice number, which no record supports, read as checked. Each sentence now carries its own mark, and words
+// written before "[no source]" keep it though the rest of their sentence cites a record.
+test('a sentence that ends on a number is marked on its own, and a claim keeps its no-source mark inside a sentence', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await mountBrief(page, { locale: 'fr', text: 'La facture porte le numéro 42. Le client a payé [2]. Le devis est de 1200 [no source] et il attend notre relance [1]. Visite prévue le 12 déc. M. Dupont confirme [2].' });
+    const said = page.locator('.brief-handed').filter({ hasText: 'Relancer Dupont sur le devis' }).locator('.sourced__text');
+    await said.getByText('La facture porte le numéro 42.').waitFor();
+    const read = await said.evaluate((el) => [...el.children].filter((c) => !/^\s*$/.test(c.textContent)).map((c) => (c.classList.contains('sourced__none') ? '(none)' : c.classList.contains('sourced__cite') ? c.textContent.replace(/⁠/g, '') : c.textContent)));
+    assert.deepEqual(read, ['La facture porte le numéro 42.', '(none)', 'Le client a payé.', '[1]', 'Le devis est de 1200', '(none)', 'et il attend notre relance.', '[2]', 'Visite prévue le 12 déc.', '(none)', 'M. Dupont confirme.', '[1]']);
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 1000 });
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+        await page.locator('.brief-handed').filter({ hasText: 'Relancer Dupont sur le devis' }).screenshot({ path: `${shots}/sources-sentence-ends-${theme}-${width}.png` });
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

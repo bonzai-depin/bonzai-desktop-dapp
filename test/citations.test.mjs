@@ -176,3 +176,97 @@ test("reasoning a model left in its answer is removed from the whole answer befo
   assert.deepEqual(read.claims.map((c) => [c.text, c.sources]), [["Relance envoyée à Dupont.", [1]]]);
   assert.deepEqual(claimsOf("Bonjour.<thinking>\nPlan: call.\nThen write.\n</thinking> Au revoir [no source].").map((c) => c.text), ["Bonjour.", "Au revoir."]);
 });
+
+// Review 37, item 3. A period after a number or a single letter never ended a sentence, so "La facture porte le numéro
+// 42. Le client a payé [1]." was one claim: the first sentence, which no record supports, was shown as sourced by the
+// second one's record. The same after "plan B.", "9 h.", "12 déc.", "9 a.m.". And "[no source]" written before words
+// that cite a record passed, with them, for a sourced claim.
+test("a sentence ends after a number, a letter, an hour or a month when another starts, and never borrows its source", () => {
+  const claims = (text) => claimsOf(text).map((c) => [c.text, c.cites, c.marked]);
+  for (const [text, first, second, n] of [
+    ["La facture porte le numéro 42. Le client a payé [1].", "La facture porte le numéro 42.", "Le client a payé.", 1],
+    ["The invoice total is 1,200. The customer paid [1].", "The invoice total is 1,200.", "The customer paid.", 1],
+    ["Il s'agit du plan B. Le client confirme [2].", "Il s'agit du plan B.", "Le client confirme.", 2],
+    ["Visite prévue le 12 déc. Le client confirme [1].", "Visite prévue le 12 déc.", "Le client confirme.", 1],
+    ["Le technicien passera à 9 h. Le client confirme [1].", "Le technicien passera à 9 h.", "Le client confirme.", 1],
+    ["Payment received at 9 a.m. The customer confirmed [1].", "Payment received at 9 a.m.", "The customer confirmed.", 1],
+    ["Objet : OT-2026-00007. Le client confirme [1].", "Objet : OT-2026-00007.", "Le client confirme.", 1],
+  ]) {
+    assert.deepEqual(claims(text), [[first, [], false], [second, [n], false]], text);
+    const read = citeAnswer(text, { items: [{ n: 1, kind: "register", label: "a" }, { n: 2, kind: "register", label: "b" }] });
+    assert.deepEqual(read.claims.map((c) => c.unsourced), [true, false], `${text}: the first sentence is said to have no source`);
+  }
+  // "[no source]" belongs to the claim it ends, after its full stop or before the words that follow it.
+  assert.deepEqual(claims("Le devis s'élève à 1200. [no source] Le client a signé [1]."), [["Le devis s'élève à 1200.", [], true], ["Le client a signé.", [1], false]]);
+  assert.deepEqual(claims("Le devis est de 1200 [no source] et le client a signé [1]."), [["Le devis est de 1200", [], true], ["et le client a signé.", [1], false]]);
+  assert.deepEqual(claims("Le devis est de 1200 [no source], que le client a signé [1]."), [["Le devis est de 1200,", [], true], ["que le client a signé.", [1], false]]);
+  assert.deepEqual(citeAnswer("Le devis est de 1200 [no source] et le client a signé [1].", { items: [{ n: 1, kind: "register", label: "a" }] }).claims.map((c) => c.unsourced), [true, false]);
+  assert.deepEqual(claims("Il a appelé [no source]."), [["Il a appelé.", [], true]], "a mark before its own full stop splits nothing");
+  // The mark as a model answering in the owner's language writes it.
+  for (const mark of ["no source", "no sources", "sans source", "sin fuente", "нет источника", "без источника", "无来源", "没有来源", "出典なし", "출처 없음"])
+    assert.deepEqual(claims(`Dupont a appelé [${mark}]. Il attend [1].`), [["Dupont a appelé.", [], true], ["Il attend.", [1], false]], mark);
+  // What still does not end a sentence: what introduces a name or a number, a list's number, an initial, a date.
+  for (const text of ["M. Dupont a signé l'art. 3 du contrat [1].", "Contactez J. Martin au plus vite [1].", "Mr. Smith signed on Dec. 12 at 9 a.m. Monday [1].", "La Sra. García llamó al núm. 12 [1].",
+    "Он живёт в г. Москва, ул. Ленина, д. 5 [1].", "Env. 3 jours après la réf. 2026-114 [1].", "1. Appeler Dupont [1]", "Le montant est de 2.5 k€ [1]."])
+    assert.equal(claims(text).length, 1, text);
+});
+
+// The same over generated answers, in the seven languages an answer is read in. Each sentence is written with its own
+// source, with "[no source]" or with nothing, before or after its full stop; read back, each claim is one sentence
+// with exactly what was written for it.
+test("in every language, each sentence of an answer is one claim with its own sources and no other's", () => {
+  // closes: sentences that end on a number, a letter, an hour, a month or a unit. letter: on a capital letter, which
+  // only a sentence opened by a word no one is named ends ("opener"). holds: periods inside that end nothing.
+  const LANGUAGES = {
+    fr: { join: " ", stop: ".", sentences: [
+      ["La facture porte le numéro 42", "closes"], ["Il s'agit du plan B", "letter"], ["La visite est prévue le 12 déc", "closes"], ["Le technicien passera à 9 h", "closes"], ["Il reste 3 filtres, 2 courroies, etc", "closes"],
+      ["Le client a payé", "opener"], ["Il attend notre réponse", "opener"], ["Une relance est prête", "opener"], ["Dupont a signé le devis", ""], ["M. Dupont a signé l'art. 3 du contrat", "holds"],
+      ["Mme Laurent a écrit à J. Martin", "holds"], ["La réf. 2026-114 est jointe", "holds opener"], ["Relance prévue env. 3 jours après", ""]] },
+    en: { join: " ", stop: ".", sentences: [
+      ["The invoice total is 1,200", "closes opener"], ["We chose plan B", "letter opener"], ["The visit is on 12 Dec", "closes opener"], ["Payment came at 9 a.m", "closes"], ["Acme Ltd", "closes"],
+      ["The customer paid", "opener"], ["He is waiting for our answer", "opener"], ["A reminder is ready", ""], ["Dupont signed the quote", ""], ["Mr. Smith signed on Dec. 12", "holds"],
+      ["Mrs. Lee wrote to J. Smith", "holds"], ["They want a visit, e.g. on Monday", "holds opener"], ["Call back at 9 a.m. Monday", "holds"]] },
+    es: { join: " ", stop: ".", sentences: [
+      ["La factura lleva el número 42", "closes opener"], ["Elegimos el plan B", "letter"], ["La visita es el 12 dic", "closes opener"], ["El técnico pasará a las 9 h", "closes opener"],
+      ["El cliente pagó", "opener"], ["Su respuesta llegó ayer", "opener"], ["Una visita está prevista", "opener"], ["Dupont firmó el presupuesto", ""], ["La Sra. García llamó al Dr. Pérez", "holds opener"],
+      ["Llame al núm. 12 de la lista", ""], ["El Sr. López escribió a J. García", "holds opener"]] },
+    ru: { join: " ", stop: ".", sentences: [
+      ["Счёт выставлен на 1200 руб", "closes"], ["Мы выбрали план B", "letter"], ["Договор подписан в 2026 г", "closes"], ["Мастер придёт в 9 ч", "closes"], ["Номер счёта 42", "closes"],
+      ["Он ждёт ответа", "opener"], ["Это подтверждено", "opener"], ["Клиент оплатил", ""], ["Иванов живёт на ул. Ленина, д. 5", "holds"], ["Офис находится в г. Москва", "holds"],
+      ["Письмо получил И. Иванов", "holds"]] },
+    ko: { join: " ", stop: ".", sentences: [
+      ["송장 번호는 42", "closes"], ["플랜 B", "letter"], ["고객이 결제했습니다", "opener"], ["기술자가 내일 도착합니다", "opener"], ["점검 일정을 확인했습니다", "opener"], ["총액은 1,200", "closes"]] },
+    zh: { join: "", stop: "。", sentences: [
+      ["发票号码是42", "closes"], ["我们选了方案B", "letter"], ["客户已付款", "opener"], ["技术员明天到", "opener"], ["杜邦先生已签字", "opener"], ["总额为1,200", "closes"]] },
+    ja: { join: "", stop: "。", sentences: [
+      ["請求書番号は42", "closes"], ["プランB", "letter"], ["お客様が支払いました", "opener"], ["技術者は明日到着します", "opener"], ["デュポン様が署名しました", "opener"], ["合計は1,200", "closes"]] },
+  };
+  assert.deepEqual(Object.keys(LANGUAGES).sort(), ["en", "es", "fr", "ja", "ko", "ru", "zh"]);
+  let state = 0x9e3779b9;
+  const next = () => { state |= 0; state = (state + 0x6d2b79f5) | 0; let t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (list) => list[Math.floor(next() * list.length)];
+  for (const [language, { join, stop, sentences }] of Object.entries(LANGUAGES)) {
+    const seen = { closes: 0, letter: 0, holds: 0 }, space = join === " ";
+    for (let run = 0; run < 400; run++) {
+      const chosen = [];
+      for (let i = 0, count = 2 + Math.floor(next() * 3); i < count; i++) {
+        // After a sentence that ends on a capital letter, only a word no one is named opens the next. In a script
+        // with no capitals, every sentence does.
+        const after = chosen.at(-1)?.[1].includes("letter") && space && language !== "ko";
+        chosen.push(pick(after ? sentences.filter(([, kind]) => kind.includes("opener")) : sentences));
+      }
+      let text = "";
+      const expected = [];
+      chosen.forEach(([words, kind], i) => {
+        for (const key of Object.keys(seen)) if (kind.includes(key)) seen[key]++;
+        const mode = Math.floor(next() * 5), n = 1 + Math.floor(next() * 9), mark = mode === 1 || mode === 2 ? `[${n}]` : mode ? "[no source]" : "";
+        // Before the full stop, or after it: both are the sentence's own.
+        const written = !mark ? `${words}${stop}` : mode === 1 || mode === 3 ? `${words}${space ? " " : ""}${mark}${stop}` : `${words}${stop}${space ? " " : ""}${mark}`;
+        text += (i ? (space && next() < 0.15 ? "\n" : join) : "") + written;
+        expected.push([`${words}${stop}`, mode === 1 || mode === 2 ? [n] : [], mode === 3 || mode === 4]);
+      });
+      assert.deepEqual(claimsOf(text).map((c) => [c.text, c.cites, c.marked]), expected, `${language}: ${JSON.stringify(text)}`);
+    }
+    assert.ok(seen.closes > 100 && seen.letter > 50, `${language}: ${JSON.stringify(seen)} sentences that end on a number or a letter`);
+  }
+});
