@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -74,42 +74,95 @@ test('every browser test loads a shared helper at its top, where the address is 
   assert.deepEqual(without, [], "import './helpers/local-host.mjs' with the file's first imports");
 });
 
-// The app's own servers. A test that mounts the whole app or the Roleplay view makes the calls the app makes, to the
-// media server (65000) and the local model server (3002), and the owner may be running BonzAI while tests run: a call
-// that went through would read or change their models, history and running work. Such a test loads
-// helpers/local-servers.mjs and guards its browser with it, so every call is answered by the test or refused by name.
-// "Mounts" is what the test does, not what it reads: opening the server's root loads the main entry; importing
-// /src/App.vue or /src/renderer.ts in the page does; importing the Roleplay view does. Reading App.vue's source or
-// its style sheet, or mounting the small video player, calls nothing.
-const mountsApp = (text) => /\.goto\(\s*(?:url|`\$\{url\}\/?(?:[#?][^`]*)?`|url\s*\+\s*["'`]\/?(?:[#?][^"'`]*)?["'`])\s*[,)]/.test(text)
-  || /import\(\s*["'`]\/src\/(?:App\.vue|renderer\.ts)["'`]\s*\)/.test(text);
-const mountsRoleplay = (text) => /import\(\s*["'`]\/src\/components\/skills\/RoleplayChat\.vue["'`]\s*\)/.test(text);
+// The app's own servers. A test that mounts the whole app, the company workspace or the Roleplay view makes the calls
+// the app makes, to the media server (65000) and the local model server (3002), and the owner may be running BonzAI
+// while tests run: a call that went through would read or change their models, history and running work. Such a test
+// guards its browser with helpers/local-servers.mjs, so every call is answered by the test or refused by name.
+// Which tests those are is read from what each loads in its page and everything that imports, never from its name:
+// the main entry when it opens the server's root, another page's script, each address under /src it imports, and from
+// there every import on disk, static or on demand, until App.vue, Company.vue, CompanyDashboard.vue or
+// RoleplayChat.vue is reached. Reading a view's source from disk, or importing only its style sheet, mounts nothing.
+const repo = join(dir, '..');
+const GUARDED_VIEWS = ['src/App.vue', 'src/components/Company.vue', 'src/components/company/CompanyDashboard.vue', 'src/components/skills/RoleplayChat.vue'];
+const onDisk = (path) => [path, `${path}.js`, `${path}.ts`, `${path}.vue`, `${path}.mjs`, join(path, 'index.js'), join(path, 'index.ts')].find((p) => existsSync(p) && statSync(p).isFile());
+/** What a source imports: at once, re-exported, or on demand. */
+const specifiersOf = (code) => [...code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["'`]([^"'`\n]+)["'`]/g)].map((m) => m[1]);
+const sourceImports = new Map();
+/** The files under src a source file imports, at once or on demand: a view loaded on demand is still mounted. */
+function importedBy(file) {
+  if (sourceImports.has(file)) return sourceImports.get(file);
+  const out = [];
+  sourceImports.set(file, out);
+  if (!/\.(?:vue|m?js|ts)$/.test(file)) return out;
+  for (const spec of specifiersOf(readFileSync(join(repo, file), 'utf8'))) {
+    const path = spec.replace(/[?#].*$/, '');
+    const found = path.startsWith('.') ? onDisk(resolve(repo, dirname(file), path)) : path.startsWith('/src/') ? onDisk(join(repo, path)) : null;
+    if (found?.startsWith(join(repo, 'src/'))) out.push(found.slice(repo.length + 1));
+  }
+  return out;
+}
+const opensRoot = (text) => /\.goto\(\s*(?:url|`\$\{url\}\/?(?:[#?][^`]*)?`|url\s*\+\s*["'`]\/?(?:[#?][^"'`]*)?["'`])\s*[,)]/.test(text);
+/** What a test loads in its page: the scripts of the pages it opens and the addresses under /src it names. */
+function loadedInPage(text) {
+  const out = new Set();
+  for (const [, address, style] of text.matchAll(/(?<=["'`}])(\/src\/[\w@./-]+\.(?:vue|m?js|ts))(?![\w.-])(\?vue&type=style)?/g)) if (!style && existsSync(join(repo, address))) out.add(address.slice(1));
+  const pages = [...(opensRoot(text) ? ['index.html'] : []), ...[...text.matchAll(/\$\{url\}\/([\w.-]+\.html)/g)].map((m) => m[1]).filter((page) => existsSync(join(repo, page)))];
+  for (const page of pages) for (const [, script] of readFileSync(join(repo, page), 'utf8').matchAll(/src=["'](\/src\/[^"']+)["']/g)) out.add(script.slice(1));
+  return [...out];
+}
+/** The imports that lead from what a test loads to a guarded view, or null where its tree reaches none. */
+function reachesGuardedView(text) {
+  const seen = new Set(), queue = loadedInPage(text), via = new Map();
+  while (queue.length) {
+    const file = queue.shift();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (GUARDED_VIEWS.includes(file)) { const path = [file]; while (via.has(path[0])) path.unshift(via.get(path[0])); return path; }
+    for (const next of importedBy(file)) if (!seen.has(next)) { if (!via.has(next)) via.set(next, file); queue.push(next); }
+  }
+  return null;
+}
 const guardsServers = (text) => /^import [^;\n]*\bguardLocalServers\b[^;\n]*["']\.\/helpers\/local-servers\.mjs["']/m.test(text) && /\bguardLocalServers\(/.test(text.replace(/^import [^\n]*\n/gm, ''));
 
-test('a browser test that mounts the whole app or Roleplay answers or refuses every call to the app\'s own servers', () => {
-  // What counts as mounting, and what does not.
-  for (const mounting of ["await page.goto(url);", "await page.goto(url, { waitUntil: 'load' });", "await page.goto(`${url}/`);", "await page.goto(`${url}/#/company`);", "await page.goto(url + '/');",
-    "const { default: App } = await import('/src/App.vue');", 'await import("/src/renderer.ts");']) assert.equal(mountsApp(mounting), true, mounting);
-  for (const reading of ["await page.goto(`${url}/src/assets/tokens.css`);", "await page.goto(url + '/src/assets/tokens.css');", "await page.goto(new URL('/src/assets/tokens.css', url).href);",
-    "await import('/src/App.vue?vue&type=style&index=0&lang.css');", "readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8');", "await page.goto(`${url}/company-runtime.html`);", "await page.goto(dev.url);"])
-    assert.equal(mountsApp(reading), false, reading);
-  assert.equal(mountsRoleplay("const { default: Chat } = await import('/src/components/skills/RoleplayChat.vue');"), true);
-  for (const beside of ["await import('/src/components/skills/RoleplayVideoPlayer.vue');", "readFileSync(new URL('../src/components/skills/RoleplayChat.vue', import.meta.url), 'utf8');"]) assert.equal(mountsRoleplay(beside), false, beside);
+test('a browser test whose page reaches the app, the company workspace or Roleplay answers or refuses every call to the app\'s own servers', () => {
+  for (const view of GUARDED_VIEWS) assert.ok(existsSync(join(repo, view)), `${view} is where the rule looks for it`);
+  // Reached at once, through the main entry, through another page's script, and through a view that imports one.
+  const last = (text) => reachesGuardedView(text)?.at(-1) ?? null;
+  assert.equal(last("const { default: Dashboard } = await import('/src/components/company/CompanyDashboard.vue');"), 'src/components/company/CompanyDashboard.vue');
+  assert.equal(last("const { default: Chat } = await import('/src/components/skills/RoleplayChat.vue');"), 'src/components/skills/RoleplayChat.vue');
+  for (const opening of ["await page.goto(url);", "await page.goto(url, { waitUntil: 'load' });", "await page.goto(`${url}/`);", "await page.goto(`${url}/#/company`);", "await page.goto(url + '/');"])
+    assert.deepEqual(reachesGuardedView(opening)?.slice(0, 2), ['src/renderer.ts', 'src/App.vue'], opening);
+  assert.equal(last("const { default: App } = await import('/src/App.vue');"), 'src/App.vue');
+  const through = reachesGuardedView("const { default: Company } = await import(`${url}/src/components/Company.vue`);");
+  assert.deepEqual(through, ['src/components/Company.vue']);
+  // An import is followed however it is written: at once, re-exported, or on demand, where a view loaded later is
+  // still mounted; and to its file whether or not the import writes the extension.
+  assert.deepEqual(specifiersOf("import './a.css';\nimport B from \"./B.vue\";\nexport { c } from './c.js';\nconst D = defineAsyncComponent(() => import('./D.vue'));\nconst e = await import(`./e.js`);"),
+    ['./a.css', './B.vue', './c.js', './D.vue', './e.js']);
+  assert.deepEqual([onDisk(join(repo, 'src/renderer')), onDisk(join(repo, 'src/i18n')), onDisk(join(repo, 'src/App.vue')), onDisk(join(repo, 'src/no-such-file'))].map((found) => found?.slice(repo.length + 1)),
+    ['src/renderer.ts', 'src/i18n/index.js', 'src/App.vue', undefined]);
+  // A view of the workspace that imports the dashboard or the chat reaches it; one that imports none does not.
+  const parents = readdirSync(join(repo, 'src/components')).filter((name) => name.endsWith('.vue')).map((name) => `src/components/${name}`)
+    .filter((file) => !GUARDED_VIEWS.includes(file) && importedBy(file).some((next) => GUARDED_VIEWS.includes(next)));
+  for (const parent of parents) assert.ok(reachesGuardedView(`await import('/${parent}');`)?.length === 2, `${parent} imports a guarded view`);
+  for (const apart of ["await page.goto(`${url}/src/assets/tokens.css`);", "await page.goto(new URL('/src/assets/tokens.css', url).href);", "await import('/src/App.vue?vue&type=style&index=0&lang.css');",
+    "readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8');", "readFileSync(new URL('../src/components/skills/RoleplayChat.vue', import.meta.url), 'utf8');", "await page.goto(dev.url);",
+    "await import('/src/components/company/CompanyContextSent.vue');", "await import('/src/components/skills/RoleplayVideoPlayer.vue');", "await import('/src/i18n/index.js');"])
+    assert.equal(reachesGuardedView(apart), null, apart);
   // Loading the helper is not guarding: the browser, or its context, is handed to it.
-  const guarded = "import { guardLocalServers } from './helpers/local-servers.mjs';\nconst browser = await guardLocalServers(await chromium.launch());\n";
-  assert.equal(guardsServers(guarded), true);
+  assert.equal(guardsServers("import { guardLocalServers } from './helpers/local-servers.mjs';\nconst browser = await guardLocalServers(await chromium.launch());\n"), true);
   assert.equal(guardsServers("import { guardLocalServers } from './helpers/local-servers.mjs';\nconst browser = await chromium.launch();\n"), false, 'imported and never called');
   assert.equal(guardsServers("const browser = await guardLocalServers(await chromium.launch());\n"), false, 'called and never imported');
   assert.equal(guardsServers("test('x', async () => { const { guardLocalServers } = await import('./helpers/local-servers.mjs'); await guardLocalServers(browser); });\n"), false, 'loaded inside a test, after its hooks could count');
 
   const unguarded = [], covered = [];
   for (const name of readdirSync(dir).filter((file) => file.endsWith('.browser.test.mjs'))) {
-    const text = readFileSync(join(dir, name), 'utf8');
-    if (!mountsApp(text) && !mountsRoleplay(text)) continue;
+    const text = readFileSync(join(dir, name), 'utf8'), path = reachesGuardedView(text);
+    if (!path) continue;
     covered.push(name);
-    if (!guardsServers(text)) unguarded.push(name);
+    if (!guardsServers(text)) unguarded.push(`${name}: ${path.join(' > ')}`);
   }
-  assert.ok(covered.length >= 20, `the rule reads the tests that mount the app (${covered.length})`);
+  assert.ok(covered.length >= 40, `the rule reads the tests that reach those views (${covered.length})`);
   assert.deepEqual(unguarded, [], "import { guardLocalServers } from './helpers/local-servers.mjs' and guard the browser with it");
 });
 
