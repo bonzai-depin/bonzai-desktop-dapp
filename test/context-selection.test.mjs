@@ -411,11 +411,44 @@ test("a reference or a name no record holds is said, and no record is sent in it
     assert.ok(r.text.includes(`- ${said}: no matching record`), `${text}: the call says it`);
   }
 
-  // Written another way, a reference still names its record: in small letters, with spaces, exactly as held.
-  for (const w of sources.interventions) for (const form of [w.workOrderNumber.toLowerCase(), w.workOrderNumber.replace(/-/g, " ")]) {
+  // Written another way, a reference still names its record: in small letters, with spaces, exactly as held. Review
+  // 49: and in any mix of the two. An owner types "ot 2026 00007" as readily as OT-2026-00007, and a number read
+  // only in one spelling sent every recent record for the others.
+  const spellings = (number) => {
+    const [letters, ...groups] = number.split("-");
+    const loose = [number.toLowerCase(), number.replace(/-/g, " "), number.toLowerCase().replace(/-/g, " "), `${letters} ${groups.join("-")}`, `${letters.toLowerCase()} ${groups.join("-")}`,
+      `${letters.toLowerCase()}-${groups.join(" ")}`, `${letters}-${groups.join(" ")}`, `${letters[0]}${letters.slice(1).toLowerCase()} ${groups.join(" ")}`, `${letters}${groups.join("-")}`, `${letters.toLowerCase()}${groups.join(" ")}`];
+    return [...new Set(loose)].filter((form) => form !== number);
+  };
+  assert.deepEqual(spellings("OT-2026-00007"), ["ot-2026-00007", "OT 2026 00007", "ot 2026 00007", "OT 2026-00007", "ot 2026-00007", "ot-2026 00007", "OT-2026 00007", "Ot 2026 00007", "OT2026-00007", "ot2026 00007"]);
+  for (const w of sources.interventions) for (const form of spellings(w.workOrderNumber)) {
     const r = await call(sources, `Envoyer le rapport de ${form} au client`);
     assert.ok(r.sent.some((s) => s.id === w.id), `${form} names ${w.workOrderNumber}`);
     assert.deepEqual(r.unsent.unmatched, [], `${form} is held`);
+    assert.deepEqual(r.sent.filter((s) => s.why === "recent").map((s) => s.id), [], `${form}: the latest records are not sent in its place`);
+  }
+  // An order number and a contract number, read the same way, bring the same record as when written as held.
+  for (const [number, id] of [["BC-7781", "register:Bernard|email"], ["M-2025-003", "register:Contrat d’entretien (Dupont)|market_number"]]) for (const form of spellings(number)) {
+    const r = await call(sources, `Préparer le dossier ${form} pour demain`);
+    assert.ok(ids(r).includes(id), `${form} names ${number}`);
+    assert.deepEqual(r.unsent.unmatched, [], `${form} is held`);
+  }
+  // One written as loosely and held by no record is still said, as it was written, and brings no record.
+  for (const [text, said] of [["Envoyer le rapport de ot 2026 0007 au client", "ot 2026 0007"], ["Envoyer le rapport de OT 2026-0007 au client", "OT 2026-0007"],
+    ["Envoyer le rapport de ot 2026-0007 au client", "ot 2026-0007"], ["Envoyer le rapport de Ot 2026 0007 au client", "Ot 2026 0007"], ["Livrer la commande bc 7782", "bc 7782"]]) {
+    const r = await call(sources, text);
+    assert.deepEqual(r.unsent.unmatched, [said], text);
+    assert.ok(r.text.includes(`- ${said}: no matching record`), `${text}: the call says it`);
+    assert.deepEqual(r.sent.filter((s) => s.why === "recent").map((s) => s.id), [], `${text}: no latest records in its place`);
+  }
+  // Figures after a small letter are everyday writing, never a reference: a length, a quantity, a year.
+  // Nor is a number read across a comma: "bc, 7781 pièces" is no order.
+  for (const text of ["Poser 3 m 12 500 de gaine chez Dupont", "Poser 2 m 2025 de gaine chez Dupont", "Commander 12 m 2025 mm de tube pour Dupont", "Rappeler Dupont au sujet des 3 bc 120 du devis",
+    "Compter pour Dupont les bc, 7781 pièces au total"]) {
+    const r = await call(sources, text);
+    assert.deepEqual(r.unsent.unmatched, [], text);
+    assert.ok(ids(r).some((id) => id.startsWith("register:Dupont|")), `${text}: Dupont's records`);
+    assert.ok(!ids(r).includes("register:Bernard|email"), `${text}: not the customer of order BC-7781`);
   }
   // An address names a record only whole: one word of it names no one.
   const bernard = await call(sources, "Écrire à x.bernard@orange.fr pour confirmer");

@@ -294,17 +294,43 @@ function namedBy(text, graph, known = [], { found: results = "", answers = [], q
     if (of && startsAt.has(i)) sp.of = startsAt.get(i);
   }
   const prefixes = new Set([...nodes.values()].flatMap((n) => [...n.refs].map((r) => r.match(/^(\p{L}{1,4})[-\s]?\d/u)?.[1]).filter(Boolean).map(fold)));
+  // Review 49. A number a record holds is read however it is cased or spaced: "ot 2026 00007", "OT 2026-00007",
+  // "Ot-2026 00007" are OT-2026-00007. Both sides are compared without case, spaces or hyphens, over a run of words a
+  // space or a hyphen joins. Only a whole number some record holds is read this way: small letters followed by
+  // figures are otherwise everyday writing ("3 m 12 500"), and no reference.
+  const recordNumbers = [...nodes.values()].flatMap((n) => [...n.refs]).filter((r) => !r.includes("@") && !isPhone(r) && /^\p{L}/u.test(r) && /\d/.test(r) && r.length >= 4 && !/[./]/.test(r));
+  const numbers = new Set(recordNumbers.map(compact));
+  const starts = new Set([...numbers].flatMap((number) => Array.from(number, (_, i) => number.slice(0, i + 1))));
+  const heldRun = (source, toks, i) => {
+    let said = "", end = 0;
+    for (let j = i; j < toks.length && j < i + 6; j++) {
+      if (j > i && !/^[ \u00a0\u202f]$/.test(source.masked.slice(toks[j - 1].end, toks[j].start))) break;
+      said += compact(toks[j].f);
+      if (!starts.has(said)) break;
+      if (numbers.has(said)) end = j + 1;
+    }
+    return end;
+  };
+  // One written the same loose way and held by no record ("ot 2026 0007", one zero short) is still a reference, and
+  // is said: in small letters only where a held number has those letters, two at least (one letter before figures
+  // is a unit: "2 m 2025"), and a first group of as many figures.
+  const shapes = new Set(recordNumbers.map((r) => fold(r).match(/^(\p{L}{1,4})[-\s]?(\d+)/u)).filter(Boolean).map((m) => `${m[1]}|${m[2].length}`));
   const referencesOf = (source, toks) => {
     const emails = source.emails.map((e) => e.name.toLowerCase());
     const phones = [...source.masked.matchAll(PHONE)].map((m) => ({ at: m.index, name: m[0].trim(), digits: digitsOf(m[0]) })).filter((p) => p.digits.length >= 8);
     const codes = [];
+    let read = 0;
     toks.forEach((t, i) => {
+      if (i < read) return;
       const raw = source.masked.slice(t.start, t.end);
+      const end = /^\p{L}/u.test(raw) ? heldRun(source, toks, i) : 0;
+      if (end) { codes.push({ at: t.start, name: source.masked.slice(t.start, toks[end - 1].end), s: i, e: end }); read = end; return; }
       if (codeShaped(raw)) { codes.push({ at: t.start, name: raw, s: i, e: i + 1 }); return; }
-      // "OT 2026 00007": capitals some record's number starts with, then groups of digits.
-      if (!/^\p{Lu}{1,4}$/u.test(raw) || !prefixes.has(t.f)) return;
+      // "OT 2026 00007", "OT 2026-00007": capitals some record's number starts with, then groups of digits.
+      if (!/^\p{L}{1,4}$/u.test(raw) || !prefixes.has(t.f)) return;
+      if (!/^\p{Lu}+$/u.test(raw) && (raw.length < 2 || !shapes.has(`${t.f}|${toks[i + 1]?.f.split("-")[0].length}`))) return;
       let e = i + 1;
-      while (e < toks.length && /^\d{2,}$/.test(toks[e].f) && /^ ?$/.test(source.masked.slice(toks[e - 1].end, toks[e].start))) e++;
+      while (e < toks.length && /^\d{2,}(?:-\d+)*$/.test(toks[e].f) && /^ ?$/.test(source.masked.slice(toks[e - 1].end, toks[e].start))) e++;
       if (e - i >= 2 && digitsOf(source.masked.slice(t.start, toks[e - 1].end)).length >= 3) codes.push({ at: t.start, name: source.masked.slice(t.start, toks[e - 1].end), s: i, e });
     });
     return { emails, webs: source.webs, phones, codes, toks };
