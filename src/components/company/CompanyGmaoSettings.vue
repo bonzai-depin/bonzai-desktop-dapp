@@ -228,7 +228,7 @@ import { readMaintenanceFile } from "../../services/company/maintenanceImport.js
 import { readInventoryFile } from "../../services/company/inventoryImport.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
-import { clockAt, shortTime, slotWords, typedInstant, zoneSuffix } from "../../shared/proposalDay.js";
+import { clockAt, dateIn, shortTime, slotWords, typedInstant, zoneSuffix } from "../../shared/proposalDay.js";
 const mt=(fr,en)=>i18n.state.locale?.startsWith('fr')?fr:en;
 const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch } from "vue";
@@ -329,8 +329,12 @@ const siteName = (id) =>
 // The clock the team's hours and on-call periods are read on, as main sends it.
 const dutyZone = computed(() => data.value.duty?.zone || data.value.timeZone || "");
 const fmtSlot = (v) => slotWords(v, i18n.state.locale, dutyZone.value, { day: "numeric", month: "short", ...shortTime(i18n.state.locale) }) ?? ui("À définir");
+// A day the owner typed (a plan's next visit, the day a document is valid until) is a calendar day, kept as that
+// day's midnight in UTC (`save`). It is said and read back as that day, never through this device's clock: west of
+// UTC that clock showed the day before, and each time a record was opened and saved its day moved one day earlier.
 const fmtDate = (v) =>
-  v ? new Date(v).toLocaleDateString(i18n.state.locale) : ui("À définir");
+  v ? new Date(v).toLocaleDateString(i18n.state.locale, { timeZone: "UTC" }) : ui("À définir");
+const typedDay = (v) => (v ? dateIn(v, "UTC") : "");
 const money = (c) =>
   new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(
     Number(c || 0) / 100,
@@ -569,13 +573,6 @@ const fields = computed(() => {
     }[editor.value?.type] || []
   );
 });
-function inputDate(v, time = false) {
-  if (!v) return "";
-  const d = new Date(v);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, time ? 16 : 10);
-}
 function edit(type, row = {}) {
   notice.value = "";
   error.value = false;
@@ -598,8 +595,9 @@ function edit(type, row = {}) {
   });
   for (const k of ["checklist", "evidenceRequirements"])
     form[k] = (row[k] || []).join("\n");
-  for (const k of ["nextDueAt", "validUntil"]) form[k] = inputDate(row[k]);
-  for (const k of ["startsAt", "endsAt"]) form[k] = type === "onCall" ? clockAt(row[k], dutyZone.value) : inputDate(row[k], true);
+  for (const k of ["nextDueAt", "validUntil"]) form[k] = typedDay(row[k]);
+  // Only an on-call period has a start and an end: a time on the team's clock.
+  for (const k of ["startsAt", "endsAt"]) form[k] = type === "onCall" ? clockAt(row[k], dutyZone.value) : "";
   form.enteredBy = "";
   if (type === "rate")
     form.value =
