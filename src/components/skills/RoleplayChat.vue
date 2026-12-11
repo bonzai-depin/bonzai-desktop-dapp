@@ -582,14 +582,10 @@
       </div>
 
       <!-- Scenario Selection -->
-      <div class="models__activity--payouts mb-5">
+      <div class="models__activity--payouts roleplay-block">
         <div class="section-header">
-          <h3
-            class="fira-sans-condensed-black-italic has-text-white has-text-left is-size-3 mb-4"
-          >
-            <span class="material-symbols-outlined mr-2 is-size-1">
-              landscape
-            </span>
+          <h3 class="bz-h2 roleplay-section-title">
+            <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">landscape</span>
             {{ $t('roleplayChat.chooseScenario') }}
           </h3>
           <div class="import-export-buttons">
@@ -599,21 +595,21 @@
               @click="openCustomScenario"
               v-tip="{ name: $t('roleplayChat.createScenario'), text: $t('roleplayChat.createScenarioTip') }"
             >
-              <span class="material-symbols-outlined">add</span>
+              <span class="material-symbols-outlined" aria-hidden="true">add</span>
             </button>
             <button
               class="bz-iconbtn"
               @click="triggerScenarioImport"
               v-tip="{ name: $t('roleplayChat.importScenarios'), text: $t('roleplayChat.importScenariosTip') }"
             >
-              <span class="material-symbols-outlined">upload</span>
+              <span class="material-symbols-outlined" aria-hidden="true">upload</span>
             </button>
             <button
               class="bz-iconbtn"
               @click="exportScenarios"
               v-tip="{ name: $t('roleplayChat.exportScenarios'), text: $t('roleplayChat.exportScenariosTip') }"
             >
-              <span class="material-symbols-outlined">download</span>
+              <span class="material-symbols-outlined" aria-hidden="true">download</span>
             </button>
           </div>
         </div>
@@ -621,14 +617,15 @@
         <RoleplayImportNotice v-if="importNotice?.source === 'scenarios'" :notice="importNotice" :text="importNoticeText" @close="importNotice = null" />
         <hr />
         <!-- Scenarios (unified list - all user-created) -->
-        <p v-if="scenarioImageError" class="bz-notice bz-notice--danger" role="alert">{{ scenarioImageError }}</p>
-        <section v-if="!showCustomScenario" class="stage-selector" aria-label="Scenario selector" aria-roledescription="carousel">
+        <p v-if="scenarioImageError" class="bz-notice bz-notice--danger" role="alert" :tabindex="scenarioImageError.detail ? 0 : undefined"
+          v-tip="scenarioImageError.detail ? { name: $t('agentScreen.errorDetail'), text: scenarioImageError.detail } : ''">{{ said(scenarioImageError) }}</p>
+        <section v-if="!showCustomScenario" class="stage-selector" :aria-label="$t('roleplayChat.scenarioSelector')" :aria-roledescription="$t('roleplayChat.carousel')">
           <div class="stage-selector__nav">
             <div><span class="bz-eyebrow">{{ $t('roleplayChat.stageEyebrow') }}</span></div>
             <div class="companion-selector__navigation">
               <span class="bz-metric">{{ scenarios.length ? stageIndex + 1 : 0 }} / {{ scenarios.length }}</span>
-              <button class="bz-iconbtn" aria-label="Previous scenario" :disabled="scenarios.length < 2" @click="moveStage(-1)"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
-              <button class="bz-iconbtn" aria-label="Next scenario" :disabled="scenarios.length < 2" @click="moveStage(1)"><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+              <button class="bz-iconbtn" :disabled="scenarios.length < 2" v-tip="{ name: $t('roleplayChat.previousScenario'), text: $t('roleplayChat.previousScenarioTip') }" @click="moveStage(-1)"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
+              <button class="bz-iconbtn" :disabled="scenarios.length < 2" v-tip="{ name: $t('roleplayChat.nextScenario'), text: $t('roleplayChat.nextScenarioTip') }" @click="moveStage(1)"><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
             </div>
           </div>
           <div class="stage-selector__roster">
@@ -636,10 +633,10 @@
               <img v-if="stage.image" :src="getImageSrc(stage.image)" alt="" loading="lazy" />
               <span v-else class="material-symbols-outlined" aria-hidden="true">landscape</span>
               <span class="stage-tile__name">{{ stage.name }}</span>
-              <span v-if="selectedScenario?.id === stage.id" class="stage-tile__selected" aria-label="Selected">✓</span>
+              <span v-if="selectedScenario?.id === stage.id" class="stage-tile__selected material-symbols-outlined" aria-hidden="true">check_circle</span>
             </button>
           </div>
-          <p v-if="!scenarios.length" class="companion-selector__empty">Create or import a scenario to set the scene.</p>
+          <p v-if="!scenarios.length" class="companion-selector__empty">{{ $t('roleplayChat.scenariosEmpty') }}</p>
           <div class="scenario-grid stage-selector__featured">
           <div
             v-for="scenario in featuredScenarios"
@@ -661,10 +658,10 @@
               <!-- Delete button -->
               <button
                 class="delete-scenario-btn"
-                @click.stop="deleteScenario(scenario.id)"
+                @click.stop="askDelete('scenario', scenario.id, scenario.name)"
                 v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenario.name }) }"
               >
-                <span class="material-symbols-outlined" style="font-size: 14px">
+                <span class="material-symbols-outlined" aria-hidden="true">
                   close
                 </span>
               </button>
@@ -680,14 +677,14 @@
                 <span
                   v-if="isRegeneratingImage && regeneratingId === scenario.id"
                   class="material-symbols-outlined rotating"
-                  style="font-size: 14px"
+                  aria-hidden="true"
                 >
                   progress_activity
                 </span>
                 <span
                   v-else
                   class="material-symbols-outlined"
-                  style="font-size: 14px"
+                  aria-hidden="true"
                 >
                   refresh
                 </span>
@@ -698,25 +695,20 @@
                 @click.stop="exportScenario(scenario)"
                 v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenario.name }) }"
               >
-                <span class="material-symbols-outlined" style="font-size: 14px">
+                <span class="material-symbols-outlined" aria-hidden="true">
                   download
                 </span>
               </button>
             </div>
             <div v-else class="scenario-no-image">
-              <span
-                class="material-symbols-outlined"
-                style="font-size: 48px; opacity: 0.3"
-              >
-                landscape
-              </span>
+              <span class="material-symbols-outlined scenario-no-image__icon" aria-hidden="true">landscape</span>
               <!-- Delete button -->
               <button
                 class="delete-scenario-btn"
-                @click.stop="deleteScenario(scenario.id)"
+                @click.stop="askDelete('scenario', scenario.id, scenario.name)"
                 v-tip="{ name: $t('roleplayChat.deleteScenario'), text: $t('roleplayChat.deleteScenarioTip', { name: scenario.name }) }"
               >
-                <span class="material-symbols-outlined" style="font-size: 14px">
+                <span class="material-symbols-outlined" aria-hidden="true">
                   close
                 </span>
               </button>
@@ -731,14 +723,14 @@
                 <span
                   v-if="isRegeneratingImage && regeneratingId === scenario.id"
                   class="material-symbols-outlined rotating"
-                  style="font-size: 14px"
+                  aria-hidden="true"
                 >
                   progress_activity
                 </span>
                 <span
                   v-else
                   class="material-symbols-outlined"
-                  style="font-size: 14px"
+                  aria-hidden="true"
                 >
                   image
                 </span>
@@ -749,7 +741,7 @@
                 @click.stop="exportScenario(scenario)"
                 v-tip="{ name: $t('roleplayChat.exportScenario'), text: $t('roleplayChat.exportScenarioTip', { name: scenario.name }) }"
               >
-                <span class="material-symbols-outlined" style="font-size: 14px">
+                <span class="material-symbols-outlined" aria-hidden="true">
                   download
                 </span>
               </button>
@@ -767,7 +759,7 @@
               <p class="scenario-desc">
                 {{ scenario.description }}
               </p>
-              <button class="bz-btn bz-btn--primary stage-selector__choose" @click="selectScenario(scenario)">{{ selectedScenario?.id === scenario.id ? 'Selected stage' : 'Choose stage' }}</button>
+              <button class="bz-btn bz-btn--primary stage-selector__choose" @click="selectScenario(scenario)">{{ selectedScenario?.id === scenario.id ? $t('roleplayChat.chosen') : $t('roleplayChat.chooseThisScenario') }}</button>
               <!-- Animated keyword cycling for mood -->
               <div class="keyword-cycler scenario-mood">
                 <transition name="keyword-fade" mode="out-in">
@@ -784,234 +776,78 @@
         </div>
 
         </section>
-        <!-- Custom Scenario Generator -->
-        <div v-if="showCustomScenario" class="custom-scenario-form mt-5 p-5">
-          <div class="field">
-            <div class="control">
-              <textarea
-                v-model="customScenarioPrompt"
-                class="textarea is-large"
-                placeholder="Describe the scenario..."
-                rows="3"
-              ></textarea>
-            </div>
-          </div>
-          <div class="buttons mt-2">
-            <div class="select is-medium mr-5">
-              <select v-model="customScenarioMood">
-                <option value="intimate">Intimate & Cozy</option>
-                <option value="suspenseful">Suspenseful & Thrilling</option>
-                <option value="whimsical">Whimsical & Playful</option>
-                <option value="dramatic">Dramatic & Intense</option>
-                <option value="serene">Serene & Peaceful</option>
-                <option value="noir">Noir & Mysterious</option>
-                <option value="fantastical">Fantastical & Epic</option>
-                <option value="melancholic">Melancholic & Reflective</option>
+        <!-- The scenario creator: a description and a mood in; a titled scene with its setting and picture out. -->
+        <div v-if="showCustomScenario" class="custom-scenario-form">
+          <label class="custom-scenario-form__field">
+            <span class="custom-scenario-form__label">{{ $t('roleplayChat.scenarioPromptLabel') }}</span>
+            <textarea v-model="customScenarioPrompt" class="bz-field-textarea" rows="3" :placeholder="$t('roleplayChat.scenarioPromptPlaceholder')"></textarea>
+          </label>
+          <div class="custom-scenario-form__row">
+            <label class="custom-scenario-form__field custom-scenario-form__mood">
+              <span class="custom-scenario-form__label">{{ $t('roleplayChat.scenarioMood') }}</span>
+              <select v-model="customScenarioMood" class="bz-field-input">
+                <option v-for="mood in scenarioMoods" :key="mood.value" :value="mood.value">{{ mood.label }}</option>
               </select>
-            </div>
-            <!-- Generate scenario button - gated by access level -->
-            <template v-if="hasAccess">
+            </label>
+            <div class="custom-scenario-form__actions">
+              <button type="button" class="bz-btn bz-btn--ghost" v-tip="$t('roleplayChat.scenarioCancelTip')" @click="cancelCustomScenario">{{ $t('common.cancel') }}</button>
+              <!-- Filled until a scenario is written; then "Use this scenario" is the step, and this writes another. -->
               <button
-                class="bz-btn bz-btn--primary is-medium mr-5"
+                type="button"
+                class="bz-btn"
+                :class="{ 'bz-btn--primary': !customScenario, 'bz-btn--ghost': customScenario }"
+                :disabled="!customScenarioPrompt.trim() || isGenerating"
+                v-tip="!customScenarioPrompt.trim() ? $t('roleplayChat.scenarioGenerateEmpty') : $t('roleplayChat.scenarioGenerateTip')"
                 @click="generateCustomScenario"
-                :disabled="!customScenarioPrompt || isGenerating"
               >
-                <span
-                  v-if="isGenerating"
-                  class="material-symbols-outlined rotating mr-1"
-                >
-                  progress_activity
-                </span>
-                <span v-else class="material-symbols-outlined mr-1">
-                  magic_button
-                </span>
-                Generate
+                <span v-if="isGenerating" class="material-symbols-outlined rotating" aria-hidden="true">progress_activity</span>
+                <span v-else class="material-symbols-outlined" aria-hidden="true">magic_button</span>
+                {{ $t('roleplayChat.scenarioGenerate') }}
               </button>
-            </template>
-            <button
-              v-else
-              class="bz-btn bz-btn--agent-cta is-medium fira-sans-condensed-black-italic mr-5"
-              @click="openUnlockModal"
-            >
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 18px"
-              >
-                lock_open
-              </span>
-              UNLOCK LVL4
-              <span
-                v-for="icon in skillContentIcons"
-                :key="icon"
-                class="material-symbols-outlined ml-1"
-                style="font-size: 16px"
-              >
-                {{ icon }}
-              </span>
-            </button>
-            <button
-              class="bz-btn bz-btn--destructive is-medium"
-              @click="cancelCustomScenario"
-            >
-              Cancel
-            </button>
+            </div>
           </div>
-          <!-- Generation Error -->
-          <div v-if="generationError" class="bz-notice bz-notice--danger mt-4 mb-0">
-            <BzCloseButton size="sm" aria-label="Close" @click="generationError = null" />
-            <p class="is-size-7">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 14px; vertical-align: middle"
-              >
-                error
-              </span>
-              {{ generationErrorText }}
+          <p v-if="generationError" class="bz-notice bz-notice--danger custom-scenario-form__error" role="alert" :tabindex="generationErrorDetail ? 0 : undefined"
+            v-tip="generationErrorDetail ? { name: $t('agentScreen.errorDetail'), text: generationErrorDetail } : ''">{{ generationErrorText }}</p>
+
+          <!-- The scenario as it is written, step by step. -->
+          <div v-if="customScenario || isGenerating" class="custom-scenario-preview">
+            <p v-if="isGenerating && typingStatus" class="generation-status custom-scenario-preview__status" role="status">
+              <span class="material-symbols-outlined rotating" aria-hidden="true">progress_activity</span>
+              <span>{{ typingStatus }}</span>
             </p>
-          </div>
-
-          <!-- Generated Custom Scenario Preview (Progressive) -->
-          <div
-            v-if="customScenario || (isGenerating && showCustomScenario)"
-            class="custom-scenario-preview mt-4 has-text-left"
-          >
-            <!-- Progress Status -->
-            <div
-              v-if="isGenerating && typingStatus"
-              class="generation-status mb-3 mx-4 mt-3"
-            >
-              <span
-                class="material-symbols-outlined rotating mr-2"
-                style="font-size: 16px; vertical-align: middle"
-              >
-                progress_activity
-              </span>
-              <span class="has-text-warning is-size-7">{{ typingStatus }}</span>
+            <div v-if="customScenario?.image" class="custom-preview-image">
+              <img :src="getImageSrc(customScenario.image)" :alt="customScenario.name || ''" />
             </div>
-
-            <!-- Scene image -->
-            <div v-if="customScenario?.image" class="custom-preview-image mb-3">
-              <img
-                :src="getImageSrc(customScenario.image)"
-                :alt="customScenario?.name || 'Scenario'"
-              />
+            <div v-else-if="isGenerating" class="custom-preview-image custom-preview-image--pending skeleton-pulse" aria-hidden="true">
+              <span class="material-symbols-outlined">landscape</span>
             </div>
-            <div
-              v-else-if="isGenerating"
-              class="custom-preview-image-placeholder mb-3"
-            >
-              <div
-                class="skeleton-pulse"
-                style="
-                  width: 100%;
-                  height: 200px;
-                  background: rgba(97, 55, 142, 0.3);
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                "
-              >
-                <span
-                  class="material-symbols-outlined"
-                  style="font-size: 48px; opacity: 0.3"
-                >
-                  landscape
-                </span>
+            <div class="custom-scenario-preview__body">
+              <h4 v-if="customScenario?.name || isGenerating" class="custom-scenario-preview__name fira-sans-condensed-black-italic">
+                <span v-if="customScenario?.name">{{ customScenario.name }}</span>
+                <span v-else class="skeleton-text custom-scenario-skeleton custom-scenario-skeleton--name" aria-hidden="true"></span>
+              </h4>
+              <p v-if="customScenario?.description" class="custom-scenario-preview__summary">{{ customScenario.description }}</p>
+              <p v-if="customScenario?.setting" class="custom-scenario-preview__setting">{{ scenarioSettingText(customScenario.setting) }}</p>
+              <div v-else-if="isGenerating" class="skeleton-lines custom-scenario-preview__lines" aria-hidden="true">
+                <span class="skeleton-text custom-scenario-skeleton custom-scenario-skeleton--line"></span>
+                <span class="skeleton-text custom-scenario-skeleton custom-scenario-skeleton--line custom-scenario-skeleton--short"></span>
               </div>
-            </div>
-            <div class="p-4">
-              <!-- Name -->
-              <h5
-                class="fira-sans-condensed-black-italic has-text-success is-size-4"
-              >
-                <span v-if="customScenario?.name">
-                  {{ customScenario.name }}
-                </span>
-                <span
-                  v-else-if="isGenerating"
-                  class="skeleton-text"
-                  style="width: 200px; height: 28px"
-                ></span>
-              </h5>
-
-              <!-- Description -->
-              <p
-                v-if="customScenario?.description"
-                class="is-size-7 has-text-grey mt-1"
-              >
-                {{ customScenario.description }}
-              </p>
-
-              <!-- Setting -->
-              <div class="mt-2">
-                <p
-                  v-if="customScenario?.setting"
-                  class="is-size-6 has-text-grey-light"
-                >
-                  {{
-                    typeof customScenario.setting === "object"
-                      ? customScenario.setting.environment
-                      : customScenario.setting
-                  }}
-                  {{
-                    typeof customScenario.setting === "object"
-                      ? customScenario.setting.atmosphere
-                      : ""
-                  }}
-                </p>
-                <div v-else-if="isGenerating" class="skeleton-lines">
-                  <span
-                    class="skeleton-text"
-                    style="width: 100%; height: 16px"
-                  ></span>
-                  <span
-                    class="skeleton-text mt-1"
-                    style="width: 70%; height: 16px"
-                  ></span>
-                </div>
-              </div>
-
-              <!-- Action Buttons (only when generation complete) -->
-              <div
-                v-if="!isGenerating && customScenario?.name"
-                class="buttons mt-4"
-              >
-                <button
-                  class="bz-btn bz-btn--agent-cta is-medium"
-                  @click="useCustomScenario"
-                >
-                  <span class="material-symbols-outlined mr-1">check</span>
-                  Pick
-                </button>
-                <button
-                  class="bz-btn bz-btn--primary is-medium mr-3"
-                  @click="saveCustomScenarioToStore"
-                  :disabled="isScenarioAlreadySaved(customScenario)"
-                >
-                  <span class="material-symbols-outlined mr-2">save</span>
-                  {{
-                    isScenarioAlreadySaved(customScenario) ? "Saved" : "Save"
-                  }}
-                </button>
+              <div v-if="!isGenerating && customScenario?.name" class="custom-scenario-preview__actions">
                 <button
                   v-if="!customScenario.image"
-                  class="bz-btn bz-btn--primary is-medium"
-                  @click="regenerateScenarioImage(customScenario)"
+                  type="button"
+                  class="bz-btn bz-btn--ghost"
                   :disabled="isRegeneratingImage"
+                  v-tip="$t('roleplayChat.sceneTip', { name: customScenario.name })"
+                  @click="regenerateScenarioImage(customScenario)"
                 >
-                  <span
-                    v-if="
-                      isRegeneratingImage &&
-                      regeneratingId === customScenario.id
-                    "
-                    class="material-symbols-outlined rotating mr-1"
-                  >
-                    progress_activity
-                  </span>
-                  <span v-else class="material-symbols-outlined mr-1">
-                    image
-                  </span>
-                  Generate Scene
+                  <span v-if="isRegeneratingImage && regeneratingId === customScenario.id" class="material-symbols-outlined rotating" aria-hidden="true">progress_activity</span>
+                  <span v-else class="material-symbols-outlined" aria-hidden="true">image</span>
+                  {{ $t('roleplayChat.scene') }}
+                </button>
+                <button type="button" class="bz-btn bz-btn--agent-cta" v-tip="$t('roleplayChat.scenarioUseTip')" @click="useCustomScenario">
+                  <span class="material-symbols-outlined" aria-hidden="true">check</span>
+                  {{ $t('roleplayChat.scenarioUse') }}
                 </button>
               </div>
             </div>
@@ -2049,6 +1885,17 @@ export default {
     const showCustomScenario = ref(false);
     const customScenarioPrompt = ref("");
     const customScenarioMood = ref("intimate");
+    // The moods a scenario can be written in: the value goes to the language model, the label to the owner.
+    const SCENARIO_MOODS = {
+      intimate: "roleplayChat.moodIntimate", suspenseful: "roleplayChat.moodSuspenseful", whimsical: "roleplayChat.moodWhimsical",
+      dramatic: "roleplayChat.moodDramatic", serene: "roleplayChat.moodSerene", noir: "roleplayChat.moodNoir",
+      fantastical: "roleplayChat.moodFantastical", melancholic: "roleplayChat.moodMelancholic",
+    };
+    const scenarioMoods = computed(() => Object.entries(SCENARIO_MOODS).map(([value, key]) => ({ value, label: i18n.t(key) })));
+    // A scenario's setting: older scenarios keep it as { environment, atmosphere }.
+    const scenarioSettingText = (setting) => typeof setting === "object" && setting
+      ? [setting.environment, setting.atmosphere].filter(Boolean).join(" ")
+      : setting;
     const customScenario = ref(null);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -3300,20 +3147,22 @@ export default {
       }
     };
 
-    // A companion or a saved session is deleted only once the owner confirms: neither can be undone. The question
-    // names what goes, and a companion's saved chats stay (deleteCompanion keeps them).
+    // A companion, a scenario or a saved session is deleted only once the owner confirms: none can be undone. The
+    // question names what goes; a companion's or a scenario's saved chats stay (each session keeps its own copy of both).
     const pendingDelete = ref(null);
     const askDelete = (kind, id, name) => { pendingDelete.value = { kind, id, name }; };
+    const DELETE_QUESTIONS = { session: "roleplayChat.deleteSessionAsk", companion: "roleplayChat.deleteCompanionAsk", scenario: "roleplayChat.deleteScenarioAsk" };
     const deleteQuestion = computed(() => {
       const pending = pendingDelete.value;
       if (!pending) return "";
-      return i18n.t(pending.kind === "session" ? "roleplayChat.deleteSessionAsk" : "roleplayChat.deleteCompanionAsk", { name: pending.name });
+      return i18n.t(DELETE_QUESTIONS[pending.kind], { name: pending.name });
     });
     const confirmDelete = async () => {
       const pending = pendingDelete.value;
       pendingDelete.value = null;
       if (pending?.kind === "session") await deleteSession(pending.id);
       else if (pending?.kind === "companion") await deleteCompanion(pending.id);
+      else if (pending?.kind === "scenario") await deleteScenario(pending.id);
     };
     // A card's lines about the companion: its short bio, or the start of its description, cut at 160 characters.
     const cardBio = (companion) => companion.shortBio
@@ -3328,39 +3177,6 @@ export default {
     // ═══════════════════════════════════════════════════════════════════════════
     // SCENARIO OPERATIONS (unified list)
     // ═══════════════════════════════════════════════════════════════════════════
-
-    // Save a generated custom scenario to the store
-    const saveCustomScenarioToStore = async () => {
-      if (!customScenario.value) return;
-
-      // Generate a unique ID if not present
-      const scenarioToSave = {
-        ...structuredClone(toRaw(customScenario.value)),
-        id: customScenario.value.id || `scenario_${Date.now()}`,
-        createdAt: Date.now(),
-      };
-
-      // Check if already saved (by name)
-      const existingIdx = scenarios.value.findIndex(
-        (s) => s.name.toLowerCase() === scenarioToSave.name.toLowerCase(),
-      );
-
-      if (existingIdx >= 0) {
-        // Update existing
-        scenarios.value[existingIdx] = scenarioToSave;
-      } else {
-        // Add new
-        scenarios.value.push(scenarioToSave);
-      }
-
-      await saveScenarios();
-      console.log(`[Roleplay] Scenario saved: ${scenarioToSave.name}`);
-
-      // Select the saved scenario and close the form
-      selectedScenario.value = scenarioToSave;
-      showCustomScenario.value = false;
-      customScenario.value = null;
-    };
 
     // Delete a scenario
     const deleteScenario = async (scenarioId) => {
@@ -3378,14 +3194,6 @@ export default {
       if (selectedScenario.value?.id === scenarioId) {
         selectedScenario.value = null;
       }
-    };
-
-    // Check if a scenario name already exists
-    const isScenarioAlreadySaved = (scenario) => {
-      if (!scenario?.name) return false;
-      return scenarios.value.some(
-        (s) => s.name?.toLowerCase() === scenario.name.toLowerCase(),
-      );
     };
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -4164,7 +3972,7 @@ export default {
     const isLoadingNFTCompanions = ref(false);
     const scenarios = ref([]);
     const stageId = ref(null);
-    const scenarioImageError = ref('');
+    const scenarioImageError = ref(null); // { key, detail }: the catalog's sentence, and what the image service said
     const stageButtons = ref({});
     const stageIndex = computed(() => Math.max(0, scenarios.value.findIndex(stage => stage.id === stageId.value)));
     const featuredScenarios = computed(() => scenarios.value.length ? [scenarios.value[stageIndex.value]] : []);
@@ -4717,9 +4525,10 @@ export default {
     };
 
     const generateCustomScenario = async () => {
-      if (!customScenarioPrompt.value || isGenerating.value) return;
+      if (!customScenarioPrompt.value.trim() || isGenerating.value) return;
       isGenerating.value = true;
       generationError.value = null;
+      scenarioImageError.value = null;
       generationCancelled.value = false;
       customScenario.value = null; // Clear any previous
 
@@ -4729,14 +4538,10 @@ export default {
           await roleplayCompanion.execution.generateScenarioProgressive(
             {
               description: customScenarioPrompt.value,
-              mood: customScenarioMood?.value || "romantic",
+              mood: customScenarioMood.value,
+              // Each step names itself with a catalog key; its words are the owner's language.
               onProgress: (update) => {
-                console.log(
-                  "[Roleplay] Scenario progress:",
-                  update.phase,
-                  update.message,
-                );
-                typingStatus.value = update.message || "";
+                if (update.key && update.phase !== "error") typingStatus.value = i18n.t(`roleplayChat.${update.key}`);
 
                 // Update the preview card in real-time
                 if (update.scenario) {
@@ -4759,7 +4564,7 @@ export default {
           if (generationCancelled.value) return;
           const { generateScenarioPicture } =
             await import("../../skills/flagship.js");
-          typingStatus.value = "Generating scene...";
+          typingStatus.value = i18n.t("roleplayChat.scenarioStatusPicture");
 
           const imageResult = await generateScenarioPicture(result, {
             width: 1024,
@@ -4769,12 +4574,12 @@ export default {
 
           if (generationCancelled.value) return;
 
-          if (imageResult.success && imageResult.image) {
-            result.image = imageResult.image;
-            console.log(`[Roleplay] Generated scene for ${result.name}`);
-          }
+          if (!imageResult.success || !imageResult.image) throw new Error(imageResult.error || "No image was returned.");
+          result.image = imageResult.image;
         } catch (imgErr) {
+          // The scenario is written without its picture: it says so, and "Generate scene" paints it again.
           console.warn("[Roleplay] Scene generation failed:", imgErr.message);
+          scenarioImageError.value = { key: "roleplayChat.scenePictureFailed", detail: imgErr.message };
         }
 
         if (generationCancelled.value) return;
@@ -4782,7 +4587,7 @@ export default {
       } catch (e) {
         console.error("[Roleplay] Failed to generate scenario:", e);
         if (!generationCancelled.value) {
-          generationError.value = `Failed to generate scenario: ${e.message}`;
+          generationError.value = { key: "roleplayChat.scenarioFailed", detail: e.message };
         }
       } finally {
         isGenerating.value = false;
@@ -5022,7 +4827,7 @@ export default {
      */
     const regenerateScenarioImage = async (scenario) => {
       if (!scenario || isRegeneratingImage.value) return;
-      scenarioImageError.value = "";
+      scenarioImageError.value = null;
       isRegeneratingImage.value = true;
       regeneratingId.value = scenario.id;
 
@@ -5056,7 +4861,7 @@ export default {
           console.log(`[Roleplay] Regenerated scene for ${scenario.name}`);
         }
       } catch (e) {
-        scenarioImageError.value = `Unable to generate or save this scene: ${e.message}`;
+        scenarioImageError.value = { key: "roleplayChat.scenePictureFailed", detail: e.message };
         console.error("[Roleplay] Failed to regenerate scenario image:", e);
       } finally {
         isRegeneratingImage.value = false;
@@ -6684,7 +6489,7 @@ export default {
     });
     const {
       showCustomCompanion, customCompanionPrompt, customCompanionStyle, customCompanionGender, customCompanion,
-      isGenerating, generationError, generationErrorText, generationCancelled, isSavingCompanion,
+      isGenerating, generationError, generationErrorText, generationErrorDetail, generationCancelled, isSavingCompanion,
       generateCustomCompanion, retryAgentCompletion, restoreAgentCreation,
       openCustomCompanion, cancelCustomCompanion, useCustomCompanion, saveCustomCompanionToStore,
       managedCompanions, managementSavedCompanion, selectManagedCompanion, setupSlot, prepareOwnedSlot,
@@ -7030,6 +6835,9 @@ export default {
       customCompanionGender,
       customScenarioPrompt,
       customScenarioMood,
+      scenarioMoods,
+      scenarioSettingText,
+      generationErrorDetail,
       customCompanion,
       managedCompanions, setupSlot,
       managementSavedCompanion,
@@ -7094,9 +6902,7 @@ export default {
       cardBio,
       isCompanionAlreadySaved,
       // Scenario operations
-      saveCustomScenarioToStore,
       deleteScenario,
-      isScenarioAlreadySaved,
       // Import/Export companions and scenarios
       companionImportInput,
       scenarioImportInput,
@@ -8236,14 +8042,23 @@ hr {
   aspect-ratio: 1;
 }
 
-.custom-companion-form,
-.custom-scenario-form {
+.custom-companion-form {
   background: var(--bz-scrim);
   border-radius: 8px;
 }
+/* The scenario creator: the description, then the mood beside the actions, then the scenario as it is written. */
+.custom-scenario-form { display: grid; gap: var(--bz-space-4); margin-top: var(--bz-space-4); padding: var(--bz-space-5); border: 1px solid var(--bz-border); border-radius: var(--bz-radius-md); background: var(--bz-card); text-align: left; }
+.custom-scenario-form__field { display: grid; gap: var(--bz-space-2); margin: 0; }
+/* The fields end inside the form whatever reset the page has; the actions stand as tall as the mood beside them. */
+.custom-scenario-form :is(.bz-field-input, .bz-field-textarea) { box-sizing: border-box; width: 100%; }
+.custom-scenario-form__actions .bz-btn { height: 42px; }
+.custom-scenario-form__label { color: var(--bz-fg-mid); font-size: var(--bz-size-meta); line-height: var(--bz-line-tight); }
+.custom-scenario-form__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--bz-space-3); }
+.custom-scenario-form__mood { flex: 1 1 240px; }
+.custom-scenario-form__actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); margin-left: auto; }
+.custom-scenario-form__error { margin: 0; }
 
-:deep(.custom-companion-preview),
-.custom-scenario-preview {
+:deep(.custom-companion-preview) {
   /* background: var(--bz-purple-soft); */
   background: linear-gradient(
     135deg,
@@ -8397,8 +8212,7 @@ hr {
 }
 
 .scenario-mood {
-  margin-top: 0.5rem;
-  opacity: 0.7;
+  margin-top: var(--bz-space-2);
 }
 
 /* Custom scenario preview image */
@@ -8413,6 +8227,21 @@ hr {
   height: 100%;
   object-fit: cover;
 }
+.custom-scenario-preview { overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-radius-md); background: var(--bz-panel); }
+.custom-scenario-preview__status { margin: var(--bz-space-3); color: var(--bz-fg); font-size: var(--bz-size-meta); }
+.custom-preview-image--pending { display: flex; align-items: center; justify-content: center; background: var(--bz-scrim-soft); color: var(--bz-fg-mid); }
+.custom-preview-image--pending .material-symbols-outlined { font-size: calc(var(--bz-type-24) * 2); }
+.custom-scenario-preview__body { display: grid; gap: var(--bz-space-2); padding: var(--bz-space-4); }
+.custom-scenario-preview__name { margin: 0; color: var(--bz-fg); font-size: var(--bz-size-h2); line-height: var(--bz-line-display); }
+.custom-scenario-preview__summary, .custom-scenario-preview__setting { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-size-body); line-height: var(--bz-line-body); }
+.custom-scenario-preview__lines { gap: var(--bz-space-1); }
+.custom-scenario-skeleton { display: block; border-radius: var(--bz-r-xs); }
+.custom-scenario-skeleton--name { width: min(320px, 70%); height: var(--bz-type-24); }
+.custom-scenario-skeleton--line { width: 100%; height: var(--bz-type-16); }
+.custom-scenario-skeleton--short { width: 70%; }
+.custom-scenario-preview__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--bz-space-2); margin-top: var(--bz-space-2); }
+.scenario-no-image__icon { color: var(--bz-fg-mid); font-size: calc(var(--bz-type-24) * 2); }
+.scenario-card :is(.delete-scenario-btn, .regenerate-image-btn, .export-single-btn) .material-symbols-outlined { font-size: var(--bz-type-14); }
 
 /* Keyword Cycling Animation */
 .keyword-cycler {
@@ -10002,7 +9831,7 @@ button:is(.card-action-btn,
 .stage-tile__name { position:absolute; inset:auto 0 0; padding:7px; background:var(--bz-panel); font-size:12px; line-height:1.2; text-align:left; }
 .stage-tile.is-active { border-color:var(--bz-accent); }
 .stage-tile.is-active .stage-tile__name { background:var(--bz-control-selected-bg); color:var(--bz-control-selected-fg); }
-.stage-tile__selected { position:absolute; top:5px; right:5px; background:var(--bz-panel); padding:2px 6px; border-radius:50%; }
+.stage-tile__selected { position:absolute; top:var(--bz-space-1); right:var(--bz-space-1); font-size:var(--bz-size-h3); background:var(--bz-panel); border-radius:50%; color:var(--bz-accent); }
 .stage-selector__featured { display:block; }
 .stage-selector__featured .scenario-card { display:grid; grid-template-columns:1.25fr 1fr; gap:24px; padding:20px; cursor:default; background:var(--bz-panel); }
 .stage-selector__featured .scenario-image,.stage-selector__featured .scenario-no-image { min-height:300px; height:100%; border-radius:var(--bz-r-sm); }

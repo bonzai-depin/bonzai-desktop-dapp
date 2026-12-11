@@ -59,6 +59,9 @@ test('every status the roleplay run reports carries a Roleplay catalog key the c
   const source = fs.readFileSync(new URL('../src/skills/flagship.js', import.meta.url), 'utf8')
   const run = source.slice(source.indexOf('    async executeMessage('), source.indexOf('    async generateCompanion('))
   const media = source.slice(source.indexOf('async function regenerateMessageMedia('), source.indexOf('async function regenerateMessageMedia(') + 6000)
+  // The scenario creator's steps, which the view shows while a scenario is written.
+  const scenarioStart = source.indexOf('    async generateScenarioProgressive(')
+  const scenario = source.slice(scenarioStart, source.indexOf('    regenerateMessageMedia,', scenarioStart))
   const callsIn = (text, opener) => {
     const calls = []
     for (let at = text.indexOf(opener); at !== -1; at = text.indexOf(opener, at + 1)) {
@@ -75,8 +78,10 @@ test('every status the roleplay run reports carries a Roleplay catalog key the c
     ...callsIn(run, 'updateStatus?.('),
     ...callsIn(run, 'onProgress?.({type:"media-status"').map((call) => call.replace(/^onProgress\?\.\(/, '')),
     ...callsIn(media, 'onProgress?.({').filter((call) => /type: "status"/.test(call)),
+    ...callsIn(scenario, 'onProgress?.({'),
+    ...callsIn(scenario, 'updateStatus?.('),
   ]
-  assert.ok(statuses.length >= 20, `the run's statuses are found (${statuses.length})`)
+  assert.ok(statuses.length >= 31, `the run's and the scenario creator's statuses are found (${statuses.length})`)
   for (const call of statuses) {
     const keys = [...call.matchAll(/key\s*:\s*(?:[^"?]*\?\s*)?"([A-Za-z0-9]+)"(?:\s*:\s*"([A-Za-z0-9]+)")?/g)].flatMap((match) => match.slice(1).filter(Boolean))
     assert.ok(keys.length, `a status without its key: ${call.replace(/\s+/g, ' ').slice(0, 120)}`)

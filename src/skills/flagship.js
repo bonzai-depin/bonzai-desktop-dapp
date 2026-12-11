@@ -10236,15 +10236,17 @@ Return ONLY the JSON object, no other text.`;
 
       onProgress?.({
         phase: "init",
+        key: "scenarioStatusStart",
         scenario: { ...scenario },
         message: "Creating scenario...",
       });
 
       try {
         // STAGE 1: Name
-        context.updateStatus?.("Creating scenario title...");
+        context.updateStatus?.("Creating scenario title...", { key: "scenarioStatusTitle" });
         onProgress?.({
           phase: "name",
+          key: "scenarioStatusTitle",
           scenario: { ...scenario },
           message: "Creating title...",
         });
@@ -10261,14 +10263,16 @@ Respond with ONLY the title, nothing else.`;
         scenario.name = scenario.name.replace(/^["']|["']$/g, "").trim();
         onProgress?.({
           phase: "name_done",
+          key: "scenarioStatusSummary",
           scenario: { ...scenario },
           message: `${scenario.name}...`,
         });
 
         // STAGE 2: Description
-        context.updateStatus?.("Writing description...");
+        context.updateStatus?.("Writing description...", { key: "scenarioStatusSummary" });
         onProgress?.({
           phase: "description",
+          key: "scenarioStatusSummary",
           scenario: { ...scenario },
           message: "Writing description...",
         });
@@ -10288,14 +10292,16 @@ Respond with ONLY the description, nothing else.`;
           .trim();
         onProgress?.({
           phase: "description_done",
+          key: "scenarioStatusSetting",
           scenario: { ...scenario },
           message: "Crafting setting...",
         });
 
         // STAGE 3: Setting
-        context.updateStatus?.("Crafting setting...");
+        context.updateStatus?.("Crafting setting...", { key: "scenarioStatusSetting" });
         onProgress?.({
           phase: "setting",
+          key: "scenarioStatusSetting",
           scenario: { ...scenario },
           message: "Crafting setting...",
         });
@@ -10316,6 +10322,7 @@ Respond with ONLY the setting description (2-3 sentences), nothing else.`;
 
         onProgress?.({
           phase: "complete",
+          key: "scenarioStatusDone",
           scenario: { ...scenario },
           message: "Scenario complete!",
         });
@@ -10325,6 +10332,7 @@ Respond with ONLY the setting description (2-3 sentences), nothing else.`;
       } catch (error) {
         onProgress?.({
           phase: "error",
+          key: "scenarioFailed",
           scenario: { ...scenario },
           message: error.message,
         });

@@ -79,7 +79,7 @@ export default useBonzaiWeb3;`);
     await stageNotice.filter({ hasText: 'Juno Vale breaks a companion rule. Companions must be human. Its chats so far continue; a new chat waits until it is fixed.' }).waitFor();
     assert.match(await described(stageNotice.getByRole('button', { name: 'Fix' })), /new version of Juno Vale that follows the rules/);
     // The first stage is chosen as the view opens.
-    await page.locator('.stage-selector__choose', { hasText: 'Selected stage' }).first().waitFor({ state: 'attached' });
+    await page.locator('.stage-selector__choose', { hasText: 'Selected' }).first().waitFor({ state: 'attached' });
     const start = page.locator('.roleplay-primary-start');
     await start.waitFor();
     assert.ok(await start.isDisabled(), 'a new chat with Juno waits until Juno is fixed');

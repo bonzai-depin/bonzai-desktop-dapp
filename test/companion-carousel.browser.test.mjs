@@ -55,7 +55,7 @@ test('companion and scenario carousels select immediately with pointer and keybo
   assert.equal(await stages.locator('.scenario-card').count(), 1);
   await stages.getByRole('button', {name:'Next scenario', exact:true}).click();
   assert.equal(await stages.locator('.stage-tile').nth(1).getAttribute('aria-pressed'), 'true');
-  await stages.getByRole('button', {name:'Selected stage', exact:true}).waitFor();
+  await stages.getByRole('button', {name:'Selected', exact:true}).waitFor();
   const ratings = page.locator('button.content-level-option');
   await ratings.nth(1).click();
   assert.equal(await ratings.nth(1).getAttribute('aria-pressed'), 'true');

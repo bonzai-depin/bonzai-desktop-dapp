@@ -322,7 +322,7 @@ test('Roleplay names its controls and headings in the owner\'s language, and a d
       assert.equal((await tipOf(button(page, fr[key]))).text, fr[`${key}Tip`], key);
     }
     assert.equal((await page.locator('.stage-selector__nav .bz-eyebrow').textContent()).trim(), fr.stageEyebrow);
-    const sceneExport = button(page.getByRole('region', { name: 'Scenario selector' }), fr.exportScenario).first();
+    const sceneExport = button(page.getByRole('region', { name: fr.scenarioSelector }), fr.exportScenario).first();
     assert.match((await tipOf(sceneExport)).text, /^Enregistre .+ et son image dans un fichier à importer plus tard\.$/);
 
     // What the conversation can be augmented with, in French.
@@ -795,6 +795,211 @@ test('a companion’s wallet reads in French: the address copies, the balance is
         await wallet.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-wallet-fr-${theme}.png` });
       }
     }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The scenarios, in French. The list names its controls and says when it is empty; deleting a scenario asks first, and
+// its saved chats stay (each keeps its own copy of the scene). The creator labels its fields and moods, names each step
+// as the scenario is written, has one filled button at a time, and says what failed with what the system said in the
+// tip. The mood tag under a scene is legible in every theme.
+test('the scenarios read in French: the list, a delete that asks, and the creator’s steps, failures and one filled button', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ headless: true, channel: 'chrome' }), STOPPED);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('dialog', (dialog) => { errors.push(`a native dialog: ${dialog.message()}`); dialog.dismiss(); });
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: { ok: false } }));
+    await page.route('**/pipelines/prefetch', (route) => route.fulfill({ json: { ok: true } }));
+    // The image service refuses the scene's picture.
+    await page.route('**/image/turbo', (route) => route.fulfill({ status: 500, headers: cors, json: { error: 'CUDA out of memory while painting' } }));
+    await mountRoster(page);
+    // The language model, stood in for: each step of the scenario names itself, and the test lets it finish.
+    await page.evaluate(async () => {
+      const compiled = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+      const from = (path) => compiled.match(new RegExp(`from ["']([^"']*${path}[^"']*)["']`))[1];
+      const { roleplayCompanion } = await import(from('/skills/flagship\\.js'));
+      roleplayCompanion.execution.generateScenarioProgressive = async ({ description, mood, onProgress }) => {
+        window.asked = { description, mood };
+        const scenario = { id: 'custom_lighthouse', isCustom: true, mood, name: null, description: null, setting: null };
+        onProgress({ phase: 'init', key: 'scenarioStatusStart', scenario: { ...scenario } });
+        onProgress({ phase: 'name', key: 'scenarioStatusTitle', scenario: { ...scenario } });
+        await new Promise((resolve, reject) => { window.finishScenario = resolve; window.failScenario = reject; });
+        Object.assign(scenario, { name: 'Le phare au crépuscule', description: 'Un gardien attend un bateau qui ne vient pas.', setting: 'Le vent siffle dans la lanterne.' });
+        onProgress({ phase: 'complete', key: 'scenarioStatusDone', scenario: { ...scenario } });
+        return scenario;
+      };
+    });
+    await page.evaluate(() => window.setLocale('fr'));
+    const tipOf = (locator) => locator.evaluate((element) => element.__bzTip);
+    const button = (where, name) => where.getByRole('button', { name, exact: true });
+    const common = messages.fr.common;
+
+    // The list's controls, named in French, each with what it does.
+    const selector = page.getByRole('region', { name: fr.scenarioSelector });
+    assert.equal(await selector.getAttribute('aria-roledescription'), fr.carousel);
+    for (const key of ['previousScenario', 'nextScenario']) {
+      assert.deepEqual(await tipOf(button(selector, fr[key])), { name: fr[key], text: fr[`${key}Tip`] });
+    }
+    const featured = selector.locator('.stage-selector__featured .scenario-card').first();
+    const scene = (await featured.locator('.scenario-name').textContent()).trim();
+    const tiles = await selector.locator('.stage-tile').count();
+    // The featured scene's button chooses it, or says it is the one chosen.
+    const choose = featured.locator('.stage-selector__choose');
+    assert.ok([fr.chooseThisScenario, fr.chosen].includes((await choose.textContent()).trim()));
+    if ((await choose.textContent()).trim() === fr.chooseThisScenario) await choose.click();
+    await button(featured, fr.chosen).waitFor();
+    assert.equal(await selector.locator('.stage-tile__selected').count(), 1);
+
+    // Deleting a scenario asks first, in French; cancelled, nothing goes; confirmed, the scene leaves the list.
+    const remove = button(featured, fr.deleteScenario);
+    assert.equal((await tipOf(remove)).text, fill(fr.deleteScenarioTip, { name: scene }));
+    // The card's corner buttons keep their icons inside their circles.
+    const corners = await featured.locator(':is(.delete-scenario-btn, .regenerate-image-btn, .export-single-btn)').evaluateAll((buttons) => buttons.map((corner) => {
+      const icon = corner.querySelector('.material-symbols-outlined').getBoundingClientRect(), box = corner.getBoundingClientRect();
+      return { icon: Math.round(icon.height), box: Math.round(box.height) };
+    }));
+    assert.ok(corners.length >= 2 && corners.every(({ icon, box }) => icon <= box * 0.6), JSON.stringify(corners));
+    await remove.click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.bz-confirm__ask').textContent(), fill(fr.deleteScenarioAsk, { name: scene }));
+    await dialog.getByRole('button', { name: common.cancel, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await selector.locator('.stage-tile').count(), tiles);
+    await button(featured, fr.deleteScenario).click();
+    await dialog.getByRole('button', { name: common.delete, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await selector.locator('.stage-tile').count(), tiles - 1);
+    assert.equal(await selector.locator('.stage-tile', { hasText: scene }).count(), 0);
+    assert.equal(await page.evaluate((scene) => (window.saved.roleplayScenarios || []).some((saved) => saved.name === scene), scene), false);
+
+    // The mood tag under a scene is legible in every theme.
+    const themes = [...new Set([...fs.readFileSync(new URL('../src/assets/themes.css', import.meta.url), 'utf8').matchAll(/data-theme=["']([a-z0-9-]+)["']/g)].map((m) => m[1]))];
+    const low = await page.evaluate((themes) => {
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const pixel = (colors) => { context.clearRect(0, 0, 1, 1); for (const color of colors) { context.fillStyle = color; context.fillRect(0, 0, 1, 1); } return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const luminance = (rgb) => rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const canvasColor = () => { const probe = document.createElement('i'); probe.style.background = 'var(--bz-canvas)'; document.body.appendChild(probe); const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; };
+      const layered = (element) => {
+        const layers = []; let opacity = 1;
+        for (let at = element; at; at = at.parentElement) {
+          opacity *= Number(getComputedStyle(at).opacity);
+          const bg = getComputedStyle(at).backgroundColor;
+          if (!/rgba\(.*, 0\)$|transparent/.test(bg)) { layers.unshift(bg); if (!bg.startsWith('rgba')) return { behind: pixel(layers), opacity }; }
+        }
+        return { behind: pixel([canvasColor(), ...layers]), opacity };
+      };
+      // The cards fade between colours; measured at once, each theme is read in its own colours.
+      const still = document.head.appendChild(document.createElement('style'));
+      still.textContent = '*, *::before, *::after { transition: none !important; }';
+      const found = [];
+      for (const theme of themes) {
+        document.documentElement.dataset.theme = theme;
+        for (const element of document.querySelectorAll('.stage-selector__featured .scenario-mood .keyword-item')) {
+          const { behind, opacity } = layered(element);
+          // Text drawn at partial opacity is blended over what is behind it.
+          const color = pixel([`rgb(${behind.join(',')})`, getComputedStyle(element).color.replace(/rgba?\(([^)]+)\)/, (_, v) => `rgba(${v.split(',').slice(0, 3).join(',')}, ${opacity * (v.split(',')[3] === undefined ? 1 : Number(v.split(',')[3]))})`)]);
+          const [a, b] = [luminance(color), luminance(behind)].sort((x, y) => y - x);
+          if ((a + 0.05) / (b + 0.05) < 4.5) found.push(`${theme} ${element.textContent.trim()} ${((a + 0.05) / (b + 0.05)).toFixed(2)}`);
+        }
+      }
+      delete document.documentElement.dataset.theme;
+      still.remove();
+      return found;
+    }, themes);
+    assert.ok(themes.length > 20, 'every theme');
+    assert.deepEqual(low, []);
+    if (process.env.BONZAI_UI_SCREENSHOTS) {
+      await page.evaluate(() => { document.body.style.background = 'var(--bz-canvas)'; });
+      for (const theme of ['default', 'light']) {
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+        await page.waitForTimeout(300);
+        await selector.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-scenarios-fr-${theme}.png` });
+      }
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; document.body.style.background = ''; });
+    }
+
+    // The creator: its fields labelled, its moods in French, Generate off until there is a description.
+    await button(page, fr.createScenario).click();
+    const creator = page.locator('.custom-scenario-form');
+    await creator.waitFor();
+    const describe = creator.getByLabel(fr.scenarioPromptLabel);
+    assert.equal(await describe.getAttribute('placeholder'), fr.scenarioPromptPlaceholder);
+    const moods = creator.getByLabel(fr.scenarioMood);
+    assert.deepEqual((await moods.locator('option').allTextContents()).map((text) => text.trim()),
+      ['moodIntimate', 'moodSuspenseful', 'moodWhimsical', 'moodDramatic', 'moodSerene', 'moodNoir', 'moodFantastical', 'moodMelancholic'].map((key) => fr[key]));
+    const generate = button(creator, fr.scenarioGenerate);
+    assert.equal(await generate.isDisabled(), true);
+    assert.equal(await tipOf(generate), fr.scenarioGenerateEmpty);
+    assert.equal(await tipOf(button(creator, common.cancel)), fr.scenarioCancelTip);
+    await describe.fill('Un phare au crépuscule, un orage arrive de la mer');
+    await moods.selectOption('noir');
+    assert.equal(await tipOf(generate), fr.scenarioGenerateTip);
+    const filled = () => creator.locator('.bz-btn--primary, .bz-btn--agent-cta, .bz-btn--destructive').count();
+    // The fields end inside the form, and the actions stand as tall as the mood beside them.
+    const fit = await creator.evaluate((form) => {
+      const inner = form.getBoundingClientRect().right - parseFloat(getComputedStyle(form).paddingRight);
+      return { inner, fields: [...form.querySelectorAll('textarea, select')].map((field) => field.getBoundingClientRect().right),
+        heights: [form.querySelector('select'), ...form.querySelectorAll('.custom-scenario-form__actions .bz-btn')].map((element) => Math.round(element.getBoundingClientRect().height)) };
+    });
+    assert.ok(fit.fields.every((right) => right <= fit.inner + 0.5), JSON.stringify(fit));
+    assert.equal(new Set(fit.heights).size, 1, JSON.stringify(fit));
+    assert.equal(await filled(), 1);
+
+    // Each step names itself while the scenario is written.
+    await generate.click();
+    const status = creator.locator('.custom-scenario-preview').getByRole('status');
+    await status.filter({ hasText: fr.scenarioStatusTitle }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.asked), { description: 'Un phare au crépuscule, un orage arrive de la mer', mood: 'noir' });
+    await page.evaluate(() => window.finishScenario());
+    // Written, without its picture: the image service refused it, and the view says so with what it said in the tip.
+    const pictureFailed = page.locator('.bz-notice--danger').filter({ hasText: fr.scenePictureFailed });
+    await pictureFailed.waitFor();
+    assert.equal((await tipOf(pictureFailed)).name, agentScreenMessages.fr.agentScreen.errorDetail);
+    assert.ok((await tipOf(pictureFailed)).text, 'what the image service said is in the tip');
+    const preview = creator.locator('.custom-scenario-preview');
+    assert.equal((await preview.locator('.custom-scenario-preview__name').textContent()).trim(), 'Le phare au crépuscule');
+    assert.equal((await preview.locator('.custom-scenario-preview__setting').textContent()).trim(), 'Le vent siffle dans la lanterne.');
+    // One filled button: using the scenario. Painting the scene again and writing another are secondary.
+    const use = button(preview, fr.scenarioUse);
+    assert.equal(await tipOf(use), fr.scenarioUseTip);
+    assert.equal(await button(preview, fr.scene).count(), 1);
+    assert.equal(await filled(), 1);
+    assert.equal(await use.evaluate((element) => element.classList.contains('bz-btn--agent-cta')), true);
+    if (process.env.BONZAI_UI_SCREENSHOTS) await creator.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-scenario-creator-fr.png` });
+    // In the smallest window, beside the app's compact sidebar, the creator still fits: nothing runs past its edge.
+    await page.setViewportSize({ width: 712, height: 600 });
+    const narrow = await creator.evaluate((form) => {
+      const edge = form.getBoundingClientRect().right;
+      return { edge, overflow: form.scrollWidth - form.clientWidth,
+        past: [...form.querySelectorAll('textarea, select, button, h4, p')].filter((element) => element.getBoundingClientRect().right > edge + 0.5).map((element) => element.className) };
+    });
+    assert.deepEqual([narrow.overflow, narrow.past], [0, []], JSON.stringify(narrow));
+    if (process.env.BONZAI_UI_SCREENSHOTS) await creator.screenshot({ path: `${process.env.BONZAI_UI_SCREENSHOTS}/roleplay-scenario-creator-fr-712.png` });
+    await page.setViewportSize({ width: 1280, height: 1000 });
+
+    // A scenario that could not be written says so, with what the model said in the tip.
+    await generate.click();
+    await status.filter({ hasText: fr.scenarioStatusTitle }).waitFor();
+    await page.evaluate(() => window.failScenario(new Error('context window exceeded (4096 tokens)')));
+    const failed = creator.locator('.custom-scenario-form__error');
+    await failed.waitFor();
+    assert.equal((await failed.textContent()).trim(), fr.scenarioFailed);
+    assert.deepEqual(await tipOf(failed), { name: agentScreenMessages.fr.agentScreen.errorDetail, text: 'context window exceeded (4096 tokens)' });
+
+    // Written again, and used: it joins the list, chosen, and the creator closes.
+    await generate.click();
+    await status.filter({ hasText: fr.scenarioStatusTitle }).waitFor();
+    await page.evaluate(() => window.finishScenario());
+    await use.click();
+    await creator.waitFor({ state: 'detached' });
+    await selector.locator('.stage-tile', { hasText: 'Le phare au crépuscule' }).locator('.stage-tile__selected').waitFor();
+    assert.equal(await page.evaluate(() => window.saved.roleplayScenarios.some((saved) => saved.name === 'Le phare au crépuscule')), true);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
