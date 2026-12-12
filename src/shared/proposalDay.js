@@ -103,6 +103,14 @@ export function noonOf(date, timeZone = "UTC") {
   const day = dateDay(date);
   return Number.isFinite(day) ? instantOf(day, 12 * 60, zoneOf(timeZone)) : NaN;
 }
+/**
+ * The instant a kept calendar day begins in a time zone. A day a person typed is kept as its midnight in UTC (a
+ * contract's first and last days, a plan's due day): it begins when that date does where the sites are, not at UTC
+ * midnight, which is 20:00 the evening before in Fort-de-France and 13:00 the same day in Auckland. NaN for none.
+ */
+export function dayStartIn(ms, timeZone = "UTC") {
+  return Number.isFinite(ms) ? instantOf(calendarDay(ms, "UTC"), 0, zoneOf(timeZone)) : NaN;
+}
 
 /**
  * Review 34, item 4. A slot is a time on the contract's clock: the technician keeps 09:00 where the site is, wherever

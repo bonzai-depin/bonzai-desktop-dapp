@@ -11,7 +11,7 @@ import { parseQuestion, answers, periodField } from "../../../shared/maintenance
 import { validateQuery, runQuery, wordQuery } from "../../../shared/maintenanceQueries.js";
 import { repeatFailures, deadlineDrift, lateAcknowledgements, HISTORY_RULES } from "../../../shared/maintenanceHistory.js";
 import { proposeSlot } from "../../../shared/maintenanceSlots.js";
-import { slotProblem, calendarDay } from "../../../shared/proposalDay.js";
+import { slotProblem, calendarDay, dayStartIn } from "../../../shared/proposalDay.js";
 import { workOrderZone, sitesZone } from "./companyZone.js";
 import * as automation from "./gmaoAutomation.js";
 
@@ -305,10 +305,12 @@ function queryRecords(companyId, entity, sites, now) {
       states: r.status === "received" ? ["received"] : r.status === "cancelled" ? ["cancelled"] : r.status === "ordered" ? ["ordered", "waiting"] : ["waiting"], texts: { supplier: r.supplier || r.supplier_name || "" },
       dates: { requested: r.requested_at, ordered: r.ordered_at, received: r.received_at, due: r.due_at }, amounts: { amount: r.amount_cents || 0 } }));
   if (entity === "contracts") {
-    const daysTo = contractDays(companyId, now);
+    // A question about a period reads a contract's days as its state does: each begins where the sites are. Kept as
+    // UTC midnights, a contract ending on 1 February was counted among January's in Fort-de-France.
+    const daysTo = contractDays(companyId, now), zone = sitesZone(companyId), begins = (day) => (day ? dayStartIn(day, zone) : day);
     return all("SELECT id, client_id, name, reference, starts_at, ends_at FROM gmao_service_contracts WHERE company_id=? ORDER BY name").map((r) => ({
       id: r.id, label: [r.name, r.reference].filter(Boolean).join(" · ").slice(0, 160), open: null, refs: { client: r.client_id },
-      states: [r.ends_at && daysTo(r.ends_at) < 0 ? "ended" : r.starts_at && daysTo(r.starts_at) > 0 ? "upcoming" : "active"], dates: { starts: r.starts_at, ends: r.ends_at }, amounts: {} }));
+      states: [r.ends_at && daysTo(r.ends_at) < 0 ? "ended" : r.starts_at && daysTo(r.starts_at) > 0 ? "upcoming" : "active"], dates: { starts: begins(r.starts_at), ends: begins(r.ends_at) }, amounts: {} }));
   }
   return all("SELECT id, site_id, asset_code, equipment_type, brand, operational, criticality, last_service_at, next_service_at FROM gmao_assets WHERE company_id=? ORDER BY asset_code").map((r) => ({
     id: r.id, label: [r.asset_code, r.equipment_type].filter(Boolean).join(" · ").slice(0, 160), open: null, refs: { client: clientOf.get(r.site_id) || null, site: r.site_id },

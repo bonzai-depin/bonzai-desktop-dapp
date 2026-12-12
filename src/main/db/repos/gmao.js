@@ -15,10 +15,10 @@ import { owned, scopeInput, validateSchedule } from "./gmaoIntegrity.js";
 import { assertDispatch, assertCompletion, assertScheduleChange, policyFor, fieldDetails } from "./gmaoMaintenance.js";
 import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
-import { charterZone, recordZones } from "./companyZone.js";
+import { charterZone, recordZones, sitesZone } from "./companyZone.js";
 import * as dutyRepo from "./gmaoDuty.js";
 import * as audit from "./audit.js";
-import { deviceZone } from "../../../shared/proposalDay.js";
+import { deviceZone, dayStartIn } from "../../../shared/proposalDay.js";
 import * as purchasingTeams from "./teamCommunication.js";
 import {
   assertQuoteTransition,
@@ -307,8 +307,11 @@ export function snapshot(companyId, now = Date.now()) {
       )
       .map((item) => item.workOrderId),
   );
+  // A plan's due day is a calendar day, kept as its midnight in UTC: the plan is due once that day has begun where
+  // the sites are. Read as an instant, a plan due on the 15th counted as due from 20:00 on the 14th in Fort-de-France.
+  const planZone = sitesZone(companyId);
   const duePreventive = plans.filter(
-    (plan) => plan.active && plan.nextDueAt && plan.nextDueAt <= now,
+    (plan) => plan.active && plan.nextDueAt && dayStartIn(plan.nextDueAt, planZone) <= now,
   ).length;
   const validCompliance = compliance.filter(
     (record) => record.effectiveStatus === "valid",
@@ -2578,12 +2581,16 @@ export function generatePreventive(
     horizon > now + 366 * 86400000
   )
     throw new Error("Horizon préventif invalide.");
+  // A due day begins where the sites are (dayStartIn): it is inside the horizon when it has begun there by then.
+  // The query reads a day further than the horizon, more than any zone is ahead of UTC; the day itself decides.
+  const zone = sitesZone(companyId), begun = (day) => dayStartIn(day, zone) <= horizon;
   const plans = db
     .prepare(
       "SELECT * FROM gmao_maintenance_plans WHERE company_id=? AND active=1 AND next_due_at IS NOT NULL AND next_due_at<=?",
     )
-    .all(companyId, horizon)
-    .map(planRow);
+    .all(companyId, horizon + 86400000)
+    .map(planRow)
+    .filter((plan) => begun(plan.nextDueAt));
   const created = [];
   const skipped = [];
   const norm = (v) =>
@@ -2614,7 +2621,7 @@ export function generatePreventive(
       }
       let due = plan.nextDueAt,
         cycles = 0;
-      while (due <= horizon && cycles++ < (plan.metadata?.periodicityDays ? 3660 : 120)) {
+      while (begun(due) && cycles++ < (plan.metadata?.periodicityDays ? 3660 : 120)) {
         for (const asset of assets) {
           const duplicate = db
             .prepare(

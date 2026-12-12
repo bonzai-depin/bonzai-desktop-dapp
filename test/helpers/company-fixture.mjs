@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
  * Bundles a fixture under test/fixtures/company with the repositories on an in-memory database
  * that took every migration, runs it in a plain Node process, and expects its last line.
  */
-export async function runFixture(entry, passed, { connection = "test/fixtures/company/connection.js" } = {}) {
+export async function runFixture(entry, passed, { connection = "test/fixtures/company/connection.js", env = {} } = {}) {
   // Built where Node still resolves the project's packages, and where nothing is ever tracked: a run that is
   // killed leaves no folder in the repository root. (The system temp folder cannot resolve the external packages.)
   const cache = path.join(process.cwd(), "node_modules", ".cache");
@@ -77,7 +77,9 @@ export async function runFixture(entry, passed, { connection = "test/fixtures/co
       cwd: process.cwd(),
       encoding: "utf8",
       timeout: 120000,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      // `env` sets what the fixture's process is given beside this one's: the device's clock (TZ), for a rule that
+      // must hold wherever the owner's computer is.
+      env: { ...process.env, ...env, ELECTRON_RUN_AS_NODE: "1" },
     });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.match(result.stdout, passed);
