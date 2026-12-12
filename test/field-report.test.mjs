@@ -291,7 +291,8 @@ test("the phone page's shell, words and script are one version, and the worker k
 // The page's worker is what lets the technician open the page again in a plant room with no signal. One attempt to
 // register it, made at the first opening, could fail on a weak signal and was never made again during that visit.
 test("the phone page registers its worker again until it holds, when the signal returns and at each sending pass", () => {
-  const hold = /function holdPage\(\) \{ if \(!held && "serviceWorker" in navigator\) navigator\.serviceWorker\.register\("sw\.js"\)\.then\(function \(\) \{ held = true; \}, function \(\) \{\}\); \}/;
+  // It holds only once a worker is active: registering resolves before the worker has kept the page.
+  const hold = /function holdPage\(\) \{ if \(!held && "serviceWorker" in navigator\) navigator\.serviceWorker\.register\("sw\.js"\)\.then\(function \(r\) \{ if \(r && r\.active\) held = true; \}, function \(\) \{\}\); \}/;
   assert.match(TECHNICIAN_APP_JS, hold);
   assert.match(TECHNICIAN_APP_JS, /window\.addEventListener\("online", function \(\) \{[^}]*holdPage\(\); \}\);/);
   assert.match(TECHNICIAN_APP_JS, /setInterval\(function \(\) \{ flush\(\); holdPage\(\); \}, 30000\);\n  holdPage\(\);/);

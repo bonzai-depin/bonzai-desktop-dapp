@@ -643,9 +643,10 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   }
 
   // The page's worker keeps it on the phone, to open it again with no signal. A first attempt can fail on a weak
-  // signal: it is tried again when the signal returns and at each sending pass, until it holds.
+  // signal: it is tried again when the signal returns and at each sending pass, until it holds. It holds once a
+  // worker is active: registering resolves before the worker has kept the page, and that step can fail too.
   var held = false;
-  function holdPage() { if (!held && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(function () { held = true; }, function () {}); }
+  function holdPage() { if (!held && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(function (r) { if (r && r.active) held = true; }, function () {}); }
   window.addEventListener("online", function () { bar(); flush(); load(); holdPage(); });
   window.addEventListener("offline", bar);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) flush(); });
