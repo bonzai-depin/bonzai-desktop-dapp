@@ -14,10 +14,19 @@ const messageLocks = new Set();
 const statusRuns = new Set();
 // A message sent under a standing approval is attempted once per app session.
 const attempted = new Set();
+// A provider's answer that refuses the message (4xx, a timeout apart): nothing left. Any other settles nothing.
+const refusedBy = (err) => err?.status >= 400 && err.status < 500 && err.status !== 408;
+// What the owner is told when a message does not go out. A refusal names what to do: check the key or the sender,
+// or, at 429, wait, since the provider is limiting the sendings. An answer that settles nothing (5xx, 408) is not
+// called a refusal: the provider may have taken the message, so it is checked there before anything is sent again.
 const publicError = (err) =>
-  err?.status
-    ? `Le fournisseur a refusé la demande (HTTP ${err.status}). Vérifiez sa configuration.`
-    : "La connexion a été interrompue. Vérifiez le fournisseur avant de réessayer.";
+  !err?.status
+    ? "La connexion a été interrompue. Vérifiez le fournisseur avant de réessayer."
+    : err.status === 429
+      ? "Le fournisseur limite les envois pour le moment (HTTP 429). Rien n’est parti : réessayez plus tard."
+      : refusedBy(err)
+        ? `Le fournisseur a refusé la demande (HTTP ${err.status}). Vérifiez sa configuration.`
+        : `Le fournisseur n’a pas confirmé l’envoi (HTTP ${err.status}). Vérifiez auprès de lui avant tout nouvel envoi.`;
 function connector(companyId, kind) {
   const rows = get()
     .db.prepare(
@@ -218,8 +227,7 @@ export function createDeliveryService({ request, printPdf }) {
           throw error;
         }
       } catch (err) {
-        const rejected =
-          err.status >= 400 && err.status < 500 && err.status !== 408;
+        const rejected = refusedBy(err);
         db.prepare(
           "UPDATE gmao_outbox SET status=?,error=?,updated_at=? WHERE id=?",
         ).run(

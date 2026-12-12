@@ -95,9 +95,10 @@ try {
   connect("mail-out", "sendgrid", "api_key", "sav@froid.example");
   connect("sms-out", "twilio", "basic", standIns.twilioAccount);
   connect("agenda", "google_calendar", "oauth", "planning@froid.example");
-  // The contract lets the acknowledgement go by email and SMS once the owner approved its text.
+  // The contract lets two notices go by email and SMS once the owner approved them: the acknowledgement of a
+  // request, and the notice that a work order is closed or cancelled.
   const contract = ops.saveServiceContract(id, { clientId: acme.id, name: "Contrat ACME", vatRate: 20, statusMailValidated: true,
-    settings: { statusMail: { auto: true, channels: ["email", "sms"], events: ["received"], sender: "sav@froid.example", smsSender: "+596596000000", approvedBy: owner } } });
+    settings: { statusMail: { auto: true, channels: ["email", "sms"], events: ["received", "closed"], sender: "sav@froid.example", smsSender: "+596596000000", approvedBy: owner } } });
   const site = gmao.saveSite(id, { name: "Siège", trigram: "SIE", clientId: acme.id, serviceContractId: contract.id, address: "12 rue Bleue", commune: "Fort-de-France" });
   automation.saveMailRoute(id, { conditions: { recipient: "depannage@froid.example" }, outcome: { action: "import", documentType: "request" } });
   for (const [rule, params] of [["acknowledge_within", { hours: 4, act: true }], ["schedule_within", { days: 2, act: true }]]) automation.savePolicy(id, { rule, params, approvedBy: owner, confirmed: true });
@@ -231,7 +232,7 @@ try {
   assert.deepEqual([held().filter((e) => e.id === calendar.eventId(id, third.id)).length, hold(third.id).status], [1, "held"]);
 
   // ── A cancelled visit leaves the calendar; one that took place stays ────────
-  gmao.transitionWorkOrder(id, third.id, "cancelled", { actorRole: "Owner", actorName: owner, note: "Annulée par le client", notifyCustomer: false });
+  gmao.transitionWorkOrder(id, third.id, "cancelled", { actorRole: "Owner", actorName: owner, note: "Annulée par le client" });
   // What took place is history: the team no longer writes it, even when its record is completed afterwards.
   db.prepare("UPDATE gmao_work_orders SET status='completed', completed_at=?, assignee_human='B. Petit' WHERE id=?").run(Date.now(), second.id);
   assert.deepEqual(await agenda.holdVisits(id, { now: now + HOLD_RETRY_MS }), { held: 0, released: 1, failed: 0 });
@@ -239,6 +240,27 @@ try {
   assert.deepEqual(held().map((e) => e.summary.split(" · ")[1]).sort(), ["Contrôle annuel", "Fuite sur le groupe froid", "Panne climatisation salle serveur"]);
   // Every request to the calendar was quiet, signed, and about this team's events.
   assert.ok(standIns.of("google_calendar").every((r) => r.query === "?sendUpdates=none" && r.auth === "Bearer" && r.path.startsWith("/calendar/v3/calendars/primary/events")));
+
+  // ── A provider refuses a message: said to the owner, nothing marked sent ────
+  // The cancellation is announced to the client under the contract's standing approval. The mail provider refuses
+  // the key (401) and the SMS provider is over its limit (429). Each message stays in the outbox as failed, with
+  // the reason in the owner's words, and what to do about it: check the configuration, or wait. No receipt, no
+  // journal line saying the client was told, nothing delivered, and nothing tried again by itself.
+  const outboxOf = (oid) => db.prepare("SELECT channel, status, error, provider_id, submitted_at, receipt FROM gmao_outbox WHERE company_id=? AND work_order_id=? ORDER BY channel").all(id, oid).map((o) => ({ ...o, receipt: JSON.parse(o.receipt || "{}") }));
+  const messaged = (oid) => events(oid, "%").filter(([type]) => type === "status_mail_sent" || type === "message_submitted").length;
+  const delivered = () => [standIns.state.mails.length, standIns.state.sms.length];
+  const beforeRefusal = delivered(), askedBeforeRefusal = standIns.state.requests.length;
+  standIns.plan("sendgrid", 401);
+  standIns.plan("twilio", 429);
+  assert.deepEqual(await delivery.sendStatusMails(id), { sent: 0, held: 2 });
+  const refusedOut = outboxOf(third.id);
+  assert.deepEqual(refusedOut.map((o) => [o.channel, o.status, o.error, o.provider_id, o.submitted_at, o.receipt.httpStatus ?? null]), [
+    ["email", "failed", "Le fournisseur a refusé la demande (HTTP 401). Vérifiez sa configuration.", null, null, null],
+    ["sms", "failed", "Le fournisseur limite les envois pour le moment (HTTP 429). Rien n’est parti : réessayez plus tard.", null, null, null]]);
+  assert.deepEqual([delivered(), messaged(third.id)], [beforeRefusal, 0]);
+  assert.deepEqual(standIns.state.requests.slice(askedBeforeRefusal).map((r) => [r.kind, r.method, r.status]), [["sendgrid", "POST", 401], ["twilio", "POST", 429]]);
+  // The owner reads the reason first: another pass asks the providers nothing.
+  assert.deepEqual([await delivery.sendStatusMails(id), standIns.state.requests.length], [{ sent: 0, held: 0 }, askedBeforeRefusal + 2]);
 
   // ── Taken back, or the account gone: nothing more is written ────────────────
   assert.throws(() => calendar.remove(id, { confirmed: true }), /Name who approves/);
@@ -259,6 +281,23 @@ try {
   db.prepare("DELETE FROM connectors WHERE id='agenda'").run();
   assert.equal(calendar.state(id).link, null);
   assert.deepEqual(db.prepare("SELECT status, extra FROM audit_entries WHERE company_id=? AND action='gmao.calendar' ORDER BY seq").all(id).map((e) => [e.status, JSON.parse(e.extra || "{}").approvedBy]), [["approved", owner], ["withdrawn", owner], ["approved", owner]]);
+
+  // ── A mail whose answer is lost: not claimed as sent, and not sent twice ────
+  // The provider takes the mail and answers 503. The product does not know whether it left, and says so: the
+  // message is kept as unknown, and the owner is not told it was refused (it was not) but to check with the
+  // provider before any new sending. It is not sent again.
+  // The SMS of the same notice is its own message, and goes out.
+  gmao.transitionWorkOrder(id, earlier.id, "cancelled", { actorRole: "Owner", actorName: owner, note: "Reportée à la demande du client" });
+  const beforeLost = delivered(), askedBeforeLost = standIns.state.requests.length;
+  standIns.plan("sendgrid", 503, { lost: true });
+  assert.deepEqual(await delivery.sendStatusMails(id), { sent: 1, held: 1 });
+  const lostOut = outboxOf(earlier.id);
+  assert.deepEqual(lostOut.map((o) => [o.channel, o.status, o.error, !!o.provider_id, o.receipt.httpStatus ?? null]), [
+    ["email", "unknown", "Le fournisseur n’a pas confirmé l’envoi (HTTP 503). Vérifiez auprès de lui avant tout nouvel envoi.", false, null],
+    ["sms", "submitted", null, true, 201]]);
+  // The stand-in holds the mail the product could not confirm, once; the client's journal names the SMS only.
+  assert.deepEqual([delivered(), messaged(earlier.id)], [[beforeLost[0] + 1, beforeLost[1] + 1], 2]);
+  assert.deepEqual([await delivery.sendStatusMails(id), standIns.state.requests.length, delivered()], [{ sent: 0, held: 0 }, askedBeforeLost + 2, [beforeLost[0] + 1, beforeLost[1] + 1]]);
 
   // ── The last hop refuses a host that is not the connector's ─────────────────
   // Nothing in the product moves a provider's host. A call built for another one, with a connector's name on it,
@@ -288,6 +327,8 @@ try {
       "- A write whose answer was lost (500 after the calendar took it) ended as one event: the next insert got 409 and was followed by a patch.",
       "- A cancelled visit was deleted from the calendar; a completed one stayed.",
       "- With the instruction taken back, or the account disconnected, nothing more was asked of the calendar.",
+      `- A cancellation notice the providers refused (mail 401, SMS 429) stayed in the outbox as ${refusedOut[0].status}, each with its reason for the owner: "${refusedOut[0].error}" and "${refusedOut[1].error}" Nothing was marked sent, the work order's journal names no message, and the next pass asked the providers nothing.`,
+      `- A mail the provider took without answering (503) is kept as ${lostOut[0].status}: "${lostOut[0].error}" It was not sent a second time. The SMS of the same notice went out (${lostOut[1].receipt.httpStatus}).`,
       "- A call built for a host that is not the connector's was refused before anything was sent (four hosts tried, and a send through the mailbox); none is below.", "",
       "## Every request, in order, as the product built it", "", ...standIns.state.requests.flatMap((r, i) => inFull(r, i + 1)),
     ].join("\n"));

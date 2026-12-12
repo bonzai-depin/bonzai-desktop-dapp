@@ -164,14 +164,21 @@ journal du dossier ne portent alors aucune mention d’essai.
   délivrabilité (un courrier accepté par SendGrid peut finir en indésirable, un SMS accepté par
   Twilio peut ne pas être remis), la vérification d’un expéditeur ou d’un numéro, et la forme exacte
   des refus réels. Le premier passage réel ci-dessus est fait pour cela.
-- Un refus du fournisseur sur un courrier ou un SMS n’est pas dans l’essai enregistré, qui ne
-  parcourt un refus que pour l’agenda (503, réponse perdue, 409). Pour les messages, un refus (401)
-  et une absence de réponse sont exercés dans `test/fixtures/company/gmao-operations.js`, sur un
-  transport simulé : le message reste dans la boîte d’envoi avec « Le fournisseur a refusé la
-  demande (HTTP 401). Vérifiez sa configuration. », rien n’est marqué envoyé ; sans réponse,
-  « Résultat à vérifier auprès du fournisseur avant tout nouvel envoi. ». Un 429 ou un 5xx sur un
-  message suit la même règle dans le code (`delivery.js` : 4xx refusé, le reste à vérifier) et n’a
-  pas de test propre.
+- **Quand un fournisseur ne prend pas un message**, l’essai enregistré le parcourt sur un avis
+  d’annulation envoyé sous l’accord permanent du contrat. Ce que lit le responsable dans les
+  messages à envoyer :
+  - 401 (ou un autre refus 4xx) : le message reste « Échec », « Le fournisseur a refusé la demande
+    (HTTP 401). Vérifiez sa configuration. » ;
+  - 429 : « Échec », « Le fournisseur limite les envois pour le moment (HTTP 429). Rien n’est
+    parti : réessayez plus tard. » ;
+  - 5xx ou 408 : rien n’est tranché, le fournisseur a peut-être pris le message. Il reste « À vérifier », « Le fournisseur n’a pas confirmé l’envoi (HTTP 503). Vérifiez auprès de lui avant
+    tout nouvel envoi. », et n’est pas envoyé une seconde fois ;
+  - connexion coupée, sans réponse : « La connexion a été interrompue. Vérifiez le fournisseur
+    avant de réessayer. » (`test/fixtures/company/gmao-operations.js`, sur un transport simulé).
+
+  Dans tous les cas rien n’est marqué envoyé, le journal de l’intervention ne dit pas que le client
+  a été prévenu, et le passage suivant ne redemande rien au fournisseur. Ces phrases sont en
+  français quelle que soit la langue de l’écran.
 - Outlook pour le courrier suit le même chemin dans le produit ; l’essai ne le parcourt pas. Aucun
   agenda Microsoft.
 - L’envoi à la main depuis les messages à envoyer (avec pièce jointe) n’est pas dans l’essai ; il
