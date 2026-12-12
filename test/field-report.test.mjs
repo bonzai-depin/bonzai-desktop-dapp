@@ -221,6 +221,15 @@ test("the phone page speaks seven languages, carries no record and runs a fixed 
     assert.doesNotMatch(html, /\son[a-z]+=/);
   }
   assert.equal(new Set(CLIENT_LOCALES.map((l) => technicianCopy(l).send)).size, 7);
+  // Review 72-B: a count is written as the language counts. No word leaves its plural to the reader ("envoyé(s)"),
+  // and the count that is said has a row for one and a row for the rest, each with its number.
+  for (const locale of CLIENT_LOCALES) {
+    const t = technicianCopy(locale);
+    for (const key of TECHNICIAN_COPY_KEYS) assert.doesNotMatch(t[key], /\((?:s|es|e|x|n)\)/i, `${locale}.${key}`);
+    for (const key of ["sent_one", "sent_other"]) assert.match(t[key], /\{n\}/, `${locale}.${key}`);
+  }
+  assert.deepEqual([technicianCopy("fr").sent_one, technicianCopy("fr").sent_other], ["{n} déjà envoyé", "{n} déjà envoyés"]);
+  assert.doesNotMatch(TECHNICIAN_APP_JS, /sentCount|\+ " " \+ j\.dueOn/);
   // The scripts parse, talk only to their own link, and hold nothing but code.
   new Function(TECHNICIAN_APP_JS);
   new Function(TECHNICIAN_WORKER_JS);

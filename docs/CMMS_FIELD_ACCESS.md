@@ -199,6 +199,11 @@ ensemble. Le service worker ne garde que ceux de la version courante, et un scri
 mots d’une coquille plus ancienne la redemande, une fois. À relever quand le script a besoin d’un
 mot nouveau ou lit autrement ce que le téléphone a gardé.
 
+Un jour et un compte sont écrits comme la langue de la page les écrit : « À faire avant le 13 déc.
+2026 », « 1 déjà envoyé », « 2 déjà envoyés ». Le jour vient de l’`Intl` du téléphone ; un compte a
+une ligne de mots par forme de pluriel que la langue distingue (`sent_one`, `sent_other`), et
+jamais de « (s) ».
+
 ## L’intervention nommée, et ce qui est refusé
 
 Un envoi nomme une intervention. Elle doit être de cette équipe, ouverte, et attribuée au

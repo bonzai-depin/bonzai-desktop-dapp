@@ -152,7 +152,10 @@ const COPY = {
   lacksIn: ["missing: {list}", "il manque : {list}", "缺少：{list}", "누락: {list}", "不足：{list}", "falta: {list}", "не хватает: {list}"],
   timesCheck: ["day or hours to check", "jour ou heures à vérifier", "日期或时间待核对", "날짜 또는 시간 확인 필요", "日付または時刻要確認", "día u horas por comprobar", "проверьте день или время"],
   completeIt: ["Complete it", "Compléter", "补全", "보완하기", "補う", "Completar", "Дополнить"],
-  sentCount: ["already sent", "déjà envoyé(s)", "已发送", "이미 전송", "送信済み", "ya enviado(s)", "уже отправлено"],
+  // A count is written as the language counts: one row for each plural form it has (Intl.PluralRules names them),
+  // "other" standing for the forms a language does not tell apart. Never "(s)".
+  sent_one: ["{n} already sent", "{n} déjà envoyé", "已发送 {n} 份", "{n}건 전송됨", "{n}件送信済み", "{n} ya enviado", "{n} уже отправлен"],
+  sent_other: ["{n} already sent", "{n} déjà envoyés", "已发送 {n} 份", "{n}건 전송됨", "{n}件送信済み", "{n} ya enviados", "{n} уже отправлено"],
 };
 
 export const TECHNICIAN_COPY_KEYS = Object.freeze(Object.keys(COPY));
@@ -170,7 +173,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
  * for the shell again when the words it finds are not its own. Raise it when the script needs a word, or reads the
  * phone's own records differently.
  */
-export const TECHNICIAN_PAGE_VERSION = 2;
+export const TECHNICIAN_PAGE_VERSION = 3;
 
 /** The page a field link opens: a shell with the words of one language. It carries no record. */
 export function technicianPageHtml(locale = "fr", { chosen = "" } = {}) {
@@ -219,7 +222,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   var form = null, photos = [], signature = "", plate = "";
   // This script and the shell's words are one version (TECHNICIAN_PAGE_VERSION). A phone can hold the shell of an
   // earlier one, kept to open with no signal: it is asked again, once, so that no word is missing on the screen.
-  var V = 2;
+  var V = 3;
   if (T.v !== V) { try { if (sessionStorage.getItem(LS + ":v") !== String(V)) { sessionStorage.setItem(LS + ":v", String(V)); location.reload(); return; } } catch (e) {} }
   function t(k) { return T[k] || k; }
   function el(tag, attrs, kids) {
@@ -354,9 +357,18 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     } catch (e) {}
     return "2-digit";
   })();
+  // A day as the page's language writes it ("13 déc. 2026"), from the day the records carry ("2026-12-13").
+  function dayText(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+    if (!m) return String(iso || "");
+    try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(T.lang, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); } catch (e) { return m[0]; }
+  }
+  // A count as the page's language counts: "1 déjà envoyé", "2 déjà envoyés".
+  var PLURAL = (function () { try { return new Intl.PluralRules(T.lang); } catch (e) { return null; } })();
+  function counted(key, n) { return (T[key + "_" + (PLURAL ? PLURAL.select(n) : "other")] || T[key + "_other"] || "").replace("{n}", n); }
   function when(j) {
     if (j.plannedAt) return t("planned") + " " + new Date(j.plannedAt).toLocaleString(T.lang, { weekday: "short", day: "numeric", month: "short", hour: HOUR, minute: "2-digit" });
-    if (j.dueOn) return t("due") + " " + j.dueOn;
+    if (j.dueOn) return t("due") + " " + dayText(j.dueOn);
     return t("unplanned");
   }
   function today() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
@@ -604,14 +616,15 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
           el("span", { class: "kind" + (j.type === "corrective" ? " c" : ""), text: t(j.type) + (j.priority && j.type === "corrective" ? " · " + j.priority : "") }),
           el("h3", { text: j.title }),
           el("span", { text: [j.site, j.address].filter(Boolean).join(" · ") }),
-          el("span", { class: "mid", text: [j.reference, when(j), j.reportsSent ? j.reportsSent + " " + t("sentCount") : ""].filter(Boolean).join(" · ") })
+          el("span", { class: "mid", text: [j.reference, when(j), j.reportsSent ? counted("sent", j.reportsSent) : ""].filter(Boolean).join(" · ") })
         ]));
       });
     }
     if (state.entries.length) {
       out.push(el("h2", { text: t("entries") }));
       out.push(el("ul", {}, state.entries.slice().reverse().map(function (e) {
-        return el("li", { class: "card" }, [el("strong", { text: e.label || "" }), el("span", { class: e.state === "refused" ? "err" : "mid", text: standing(e) }),
+        // An entry is named by its work order and the day of the visit, which it keeps as the records write it.
+        return el("li", { class: "card" }, [el("strong", { text: String(e.label || "").replace(/\d{4}-\d{2}-\d{2}$/, dayText) }), el("span", { class: e.state === "refused" ? "err" : "mid", text: standing(e) }),
           // Refused because the work order is no longer this technician's: the office is told, and once it is
           // theirs again the same entry goes again, nothing retyped.
           e.state === "refused" && e.reason === "not_assigned" && e.payload ? el("span", { class: "mid", text: t("askOffice") }) : null,
@@ -642,7 +655,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
  * Keeps the page itself (shell and script) on the phone so it opens with no signal. It stores no
  * record: the list of work orders and the entries are kept by the page. An ended link empties it.
  */
-export const TECHNICIAN_WORKER_JS = String.raw`var SCOPE = self.registration.scope, NAME = "bz-field:2:" + SCOPE;
+export const TECHNICIAN_WORKER_JS = String.raw`var SCOPE = self.registration.scope, NAME = "bz-field:3:" + SCOPE;
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(NAME).then(function (c) { return c.addAll(["./", "app.js"]); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener("activate", function (e) {
   // What an earlier version of this page kept for this link goes: the shell and the script held here are one version.

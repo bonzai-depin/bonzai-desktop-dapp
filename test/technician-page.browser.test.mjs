@@ -480,3 +480,47 @@ test("a phone that holds the shell of an earlier version asks for it again once,
     }
   }
 });
+
+// Review 72-B. A technician reads the page in their own language. A day written "2026-12-13" and a count written
+// "déjà envoyé(s)" are how a machine writes; the page writes a day and a count as its language does.
+for (const [lang, due, counts] of [
+  ["fr", "À faire avant le 13 déc. 2026", ["1 déjà envoyé", "2 déjà envoyés", "5 déjà envoyés"]],
+  ["en", "Due by Dec 13, 2026", ["1 already sent", "2 already sent", "5 already sent"]],
+  ["es", null, ["1 ya enviado", "2 ya enviados", "5 ya enviados"]],
+  // One, a few and many are three forms in Russian; the page has the two it needs and falls back for the rest.
+  ["ru", null, ["1 уже отправлен", "2 уже отправлено", "5 уже отправлено"]],
+  ["ja", null, ["1件送信済み", "2件送信済み", "5件送信済み"]],
+])
+  test(`a day and a count are written as the page's language writes them (${lang})`, { timeout: 60000 }, async () => {
+    const words = technicianCopy(lang);
+    const list = { ...jobs, jobs: [1, 2, 5].map((n, i) => ({ ...jobs.jobs[0], key: `d${i}`, reference: `OI-000${i + 1}`, title: `Visite ${i + 1}`, type: "preventive", priority: "", plannedAt: null, dueOn: "2026-12-13", reportsSent: n })) };
+    const dev = await device(list, lang), browser = await chromium.launch({ headless: true, channel: "chrome" });
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" })).newPage();
+      await page.goto(dev.url);
+      await page.getByRole("button", { name: /Visite 1/ }).waitFor();
+      const lines = (await page.locator("button.card span.mid").allInnerTexts()).map((l) => l.split(" · "));
+      assert.deepEqual(lines.map((l) => [l[0], l.at(-1)]), counts.map((c, i) => [`OI-000${i + 1}`, c]));
+      if (due) assert.deepEqual(lines.map((l) => l[1]), [due, due, due]);
+      assert.ok(lines.every((l) => l[1].startsWith(`${words.due} `) && /2026/.test(l[1])), lines[0][1]);
+      // Nowhere a day as the records write it, nor a plural left to the reader.
+      assert.doesNotMatch(await page.locator("main").innerText(), /\d{4}-\d{2}-\d{2}|\(s\)/);
+      if (lang !== "fr") return;
+      // "Vos envois" names an entry by its work order and the day of the visit, written the same way.
+      await page.getByRole("button", { name: /Visite 1/ }).click();
+      await page.getByLabel(words.day).fill("2026-11-18");
+      await page.getByLabel(words.arrival).fill("09:00");
+      await page.getByLabel(words.departure).fill("10:00");
+      await page.getByLabel(words.work).fill("Nettoyage des échangeurs.");
+      await page.getByRole("button", { name: words.send }).click();
+      await page.getByRole("button", { name: words.sendAnyway }).click();
+      await page.locator("li.card strong").waitFor();
+      assert.equal(await page.locator("li.card strong").innerText(), "OI-0001 · 18 nov. 2026");
+      assert.doesNotMatch(await page.locator("main").innerText(), /\d{4}-\d{2}-\d{2}|\(s\)/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/technician-days-counts-fr-375.png`, fullPage: true }); }
+    } finally {
+      await browser.close();
+      await dev.close();
+    }
+  });
