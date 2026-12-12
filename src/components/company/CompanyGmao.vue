@@ -314,6 +314,7 @@
               >download</span
             >{{ ui("Registre") }}</button>
         </div>
+        <p v-if="hoursOn(ordersZone)" class="ops-subtitle ops-hours-zone" data-hours-zone="interventions">{{ hoursOn(ordersZone) }}</p>
         <div class="ops-table-wrap" data-tour="work-orders-table">
           <table class="ops-table">
             <thead>
@@ -342,7 +343,7 @@
                   }}<small>{{ siteName(w.siteId) }}</small>
                 </td>
                 <td>
-                  {{ planningDate(w) ? date(planningDate(w), !!w.scheduledAt, w) : ui("Sans date")
+                  {{ planningDate(w) ? date(planningDate(w), !!w.scheduledAt, w, !ordersZone) : ui("Sans date")
                   }}<small>{{ w.assigneeHuman || ui("Non affectée") }}</small>
                 </td>
                 <td>
@@ -2405,6 +2406,9 @@ const awayZone = (record, shared) => (shared ? "" : zoneNote(clockOf(record), i1
 const hoursOn = (shared) => { const zone = shared ? zoneNote(shared, i18n.state.locale) : ""; return zone ? i18n.t("companyScreen.hoursOn", { zone }) : ""; };
 // The zone shared by the hours a view shows: today's visits, and what the planning's grid and list hold as filtered.
 const agendaZone = computed(() => sharedZone(todayOrders.value.map(clockOf)));
+// The interventions table, as filtered and as far as it is listed: the same place's time beside the hour of every
+// row made each date two lines long. One zone is named once above the table; two are named row by row.
+const ordersZone = computed(() => sharedZone(filteredOrders.value.slice(0, limit.value).filter((w) => w.scheduledAt).map(clockOf)));
 const planningZone = computed(() => sharedZone([...(planMode.value === "list" ? [] : calendarDays.value.flatMap(onDay)), ...planned.value].filter((w) => w.scheduledAt).map(clockOf)));
 // The calendar date an instant falls on where its record is, "YYYY-MM-DD": the day the planning puts a visit on, and
 // the one "today" is compared with.
@@ -3697,8 +3701,8 @@ onBeforeUnmount(() => {
 .ops-calendar-event .ops-event-zone {
   display: block;
 }
-/* The zone every hour of the planning is said on, once, between its toolbar and its legend. (In the agenda the line
-   follows the day, with a subtitle's own margins.) */
+/* The zone every hour of the planning is said on, once, between its toolbar and its legend; the interventions table
+   has it between its toolbar and its rows. (In the agenda the line follows the day, with a subtitle's own margins.) */
 .ops-toolbar + .ops-hours-zone {
   margin: 0 0 var(--bz-space-4);
 }

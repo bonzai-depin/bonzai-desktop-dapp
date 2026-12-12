@@ -257,7 +257,9 @@ for (const device of DEVICES)
       const row = (title) => page.locator('tr', { hasText: title });
       await row('Visite du mardi').waitFor();
       const tuesday = (await words(row('Visite du mardi').locator('td').nth(3)))[0], yearly = (await words(row('Entretien annuel').locator('td').nth(3)))[0];
-      assert.match(tuesday, away ? new RegExp(`^12 janv\\.?,? (à )?09:00${beside}`) : /^12 janv\.?,? (à )?09:00(?! \()/, tuesday);
+      // Its hour stands alone on the row; the zone the table's hours are said on is named once, above it (review 69).
+      assert.match(tuesday, /^12 janv\.?,? (à )?09:00(?! \()/, tuesday);
+      assert.deepEqual(await words(page.locator('[data-hours-zone=interventions]')), away ? [`Heures : ${place}`] : [], 'the table’s zone once, above its rows');
       assert.match(yearly, /^14 janv\.? 2027/, yearly);
       assert.doesNotMatch(yearly, /\d\d:\d\d/, 'a planned day has no hour');
 
@@ -400,6 +402,62 @@ for (const locale of ['fr', 'en'])
         }
       } finally { await browser.close(); }
     });
+
+// Review 69. The interventions table still named the place's time beside the hour of every row: on a device away from
+// the sites each date ran to two lines, the same name thirty times down the column. As in the planning, one zone is
+// named once, above the table; two zones are named row by row, and what decides is what the table lists, as filtered.
+for (const locale of ['fr', 'en'])
+  test(`the interventions table names one zone once above its rows, and two zones row by row (${locale})`, { skip: !url, timeout: 180000 }, async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+    try {
+      let fdf, paris;
+      const read = async (page) => ({ above: spaced(await page.locator('[data-hours-zone=interventions]').allInnerTexts()), fdf: await mentions(page.locator('#app'), fdf), paris: await mentions(page.locator('#app'), paris),
+        dates: spaced(await page.locator('.ops-table tbody tr td:nth-child(4)').evaluateAll((cells) => cells.map((cell) => cell.childNodes[0].textContent))) });
+      const hours = (list) => list.map((text) => text.replace(/^.*?(\d{1,2}:\d{2}(?: [AP]M)?).*$/, '$1'));
+      // ── One zone: named once above the table, and no row names it. A work order with no slot has no hour to put on
+      // a clock: the one waiting at the Paris site does not make this a table on two zones.
+      const one = await maintenance(browser, 'Pacific/Auckland', { at: READ_AT, view: 'interventions', orders: [...visits(false), { id: 'wo4', title: 'Devis à préparer', status: 'reported', siteId: 's2', timeZone: PARIS }], locale });
+      await one.page.locator('.ops-table tbody tr').first().waitFor();
+      ({ [ZONE]: fdf, [PARIS]: paris } = await placesOf(one.page, locale));
+      const single = await read(one.page);
+      assert.deepEqual([single.above, single.fdf, single.paris, single.dates.length, hours(single.dates.filter((text) => /\d:\d\d/.test(text)))], [[HEAD[locale] + fdf], 1, 0, 3, [SHORT[locale][1], SHORT[locale][0]]]);
+      assert.ok(single.dates.every((text) => !text.includes('(')), single.dates.join(' | '));
+      assert.deepEqual(await zoneIdsSaid(one.page), []);
+      assert.deepEqual(one.errors, []);
+      await one.context.close();
+      // ── Two zones: no line above, each row names its own.
+      const two = await maintenance(browser, 'Pacific/Auckland', { at: READ_AT, view: 'interventions', orders: visits(true), locale });
+      await two.page.locator('.ops-table tbody tr').first().waitFor();
+      const mixed = await read(two.page);
+      assert.deepEqual([mixed.above, mixed.fdf, mixed.paris], [[], 2, 1]);
+      assert.ok(mixed.dates.every((text) => /\((.+)\)$/.test(text)), mixed.dates.join(' | '));
+      // Filtered on the visit in Paris, the table is on one zone again.
+      await two.page.locator('.ops-search input').fill('Paris');
+      await two.page.waitForFunction(() => document.querySelectorAll('.ops-table tbody tr').length === 1);
+      const filtered = await read(two.page);
+      assert.deepEqual([filtered.above, filtered.fdf, filtered.paris, hours(filtered.dates)], [[HEAD[locale] + paris], 0, 1, [SHORT[locale][2]]]);
+      assert.deepEqual(two.errors, []);
+      await two.context.close();
+      // ── A device on the sites' clock: nothing to name.
+      const near = await maintenance(browser, ZONE, { at: READ_AT, view: 'interventions', orders: visits(false), locale });
+      await near.page.locator('.ops-table tbody tr').first().waitFor();
+      assert.deepEqual([await near.page.locator('[data-hours-zone]').count(), (await read(near.page)).fdf], [0, 0]);
+      await near.context.close();
+      // Pictures of the table as a device away from the sites shows it, on one zone and on two.
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        for (const theme of ['dark', 'light']) for (const width of [1440, 720]) for (const mixed of [false, true]) {
+          const shown = await maintenance(browser, 'Pacific/Auckland', { at: READ_AT, view: 'interventions', orders: visits(mixed), locale, theme, width });
+          await shown.page.locator('.ops-table tbody tr').first().waitFor();
+          await waitForFonts(shown.page);
+          await shown.page.waitForTimeout(500);
+          assert.ok(await shown.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width}: nothing runs off the page`);
+          await shown.page.screenshot({ path: `${shots}/interventions-${mixed ? 'two-zones' : 'one-zone'}-${locale}-${theme}-${width}.png` });
+          await shown.context.close();
+        }
+      }
+    } finally { await browser.close(); }
+  });
 
 // Review 66. What decides is what the view shows, as filtered: the planning's month, its week and its list, and the
 // agenda. A planning filtered on one site is on one zone again, and a device that reads one of two zones names the
