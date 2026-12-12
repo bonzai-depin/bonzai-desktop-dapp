@@ -8,6 +8,7 @@ import * as blobs from "../blobs.js";
 import * as intake from "./companyIntake.js";
 import { linkUrl as clientLinkUrl, portalSettings, MAX_DAYS } from "./gmaoClientLinks.js";
 import { normalizeFieldReport, fieldReportText, FIELD_LIMITS } from "../../../shared/fieldReport.js";
+import { captureMetadata } from "../../../shared/fieldCapture.js";
 import { powerScope } from "../../../shared/maintenanceAttestation.js";
 import { validZone } from "../../../shared/proposalDay.js";
 import { sitesZone } from "./companyZone.js";
@@ -21,6 +22,9 @@ import { sitesZone } from "./companyZone.js";
  *    the ordinary review; nothing a technician sends files itself, reaches a client or touches money;
  *  - each entry carries a key chosen by the phone, so one queued without signal and sent twice is
  *    kept once;
+ *  - the phone is told what its own report lacks against its work order (keys only), so that the
+ *    technician can complete it; a report sent again for the same work order before the owner
+ *    decided the first takes its place in the review;
  *  - the link is a 256-bit secret of which only the SHA-256 is stored, and revoking it is immediate;
  *  - the link belongs to the first phone that uses it: a forwarded link opens nothing elsewhere
  *    until the owner, by name, releases it.
@@ -201,6 +205,9 @@ export function jobs(link, now = Date.now()) {
         title: o.title, description: String(o.description || "").slice(0, 2000), site: o.site_name, address: [o.site_address, o.site_commune].filter(Boolean).join(", "), location: o.location_detail || "",
         contact: [o.requester_name, o.requester_contact].filter(Boolean).join(" · "), equipment: outwardEquipment(a, { detail: true }),
         plannedAt: o.scheduled_at || null, dueOn: isoDay(o.preventive_due_at), checklist: checklist(o.maintenance_plan_id), reportsSent: sent.get(o.id) || 0,
+        // What the work order's plan asks of its report, so that the phone can say what is missing before the
+        // technician leaves the site, with no signal. This device checks again when the report arrives.
+        asks: planAsks(o).filter((k) => k === "photo"),
         // A maintenance visit on a system of 4 to 70 kW: its report asks the six items the attestation must state.
         ...(o.type === "preventive" && powerScope(a?.power_kw) === "in" ? { annex: true } : {}),
       };
@@ -217,19 +224,41 @@ function image(value, role) {
   return { bytes, ext, role };
 }
 
+/** What this device found a report to lack against its work order, worked out again from the report it kept. */
+const gapsOf = (companyId, sourceId) => {
+  const row = db().prepare("SELECT data FROM company_intake_sources WHERE company_id=? AND id=?").get(companyId, sourceId);
+  let capture = null;
+  try { capture = captureMetadata(JSON.parse(row?.data || "{}").metadata?.capture); } catch { capture = null; }
+  return capture?.kind === "field_report" && capture.checked ? capture.missing : [];
+};
+/**
+ * The reports this link sent for a work order that still wait for the owner, untouched: every proposal of theirs
+ * is in the review and none was decided, filed or undone. Those are what a later send for the same order replaces.
+ */
+const waitingReports = (link, workOrderId) => db().prepare(`SELECT e.source_id AS sourceId, e.received_at AS receivedAt FROM gmao_field_entries e
+  WHERE e.link_id=? AND e.work_order_id=? AND e.kind='field_report' AND EXISTS (SELECT 1 FROM company_intake_actions a WHERE a.source_id=e.source_id)
+  AND NOT EXISTS (SELECT 1 FROM company_intake_actions a WHERE a.source_id=e.source_id AND (a.status<>'review' OR a.decision IS NOT NULL)) ORDER BY e.received_at`).all(link.id, workOrderId);
+
 /**
  * Takes one entry from a technician's phone. Returns `{ status }`: "received" the first time,
  * "duplicate" when that key was already taken (an entry queued offline and sent again), or throws
  * with the reason. The entry becomes an original file and one proposal in the review.
+ *
+ * For a report the answer also carries `missing`: the keys of what this device found it to lack against its work
+ * order (shared/fieldReport.js REPORT_GAPS), for this link's own report and nothing else, so that the phone can
+ * say "received, complete" or what to complete. The same is answered for a report already taken.
  */
 export function submit(link, input = {}, now = Date.now()) {
   const key = String(input.entryKey || "");
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(key)) throw bad("invalid", "This entry carries no valid key.");
-  const known = db().prepare("SELECT id FROM gmao_field_entries WHERE link_id=? AND entry_key=?").get(link.id, key);
-  if (known) return { status: "duplicate" };
+  const known = db().prepare("SELECT id, kind, source_id FROM gmao_field_entries WHERE link_id=? AND entry_key=?").get(link.id, key);
+  if (known) return { status: "duplicate", ...(known.kind === "field_report" ? { missing: gapsOf(link.companyId, known.source_id) } : {}) };
   if (db().prepare("SELECT count(*) n FROM gmao_field_entries WHERE link_id=? AND received_at>?").get(link.id, now - 3600000).n >= MAX_ENTRIES_PER_HOUR) throw bad("too_many", "Too many entries in an hour. Try again later.");
+  // A report this link already sent for the same work order, which the owner has not decided: the one arriving
+  // takes its place, so it is not one more waiting and the link's bound does not count it.
+  const replaced = input.kind === "nameplate" ? [] : waitingReports(link, String(input.job || ""));
   // A link holds a bounded amount waiting for review; past it the phone keeps the entry.
-  if (pendingCount(link.id) >= MAX_PENDING_PER_LINK) { noteRefusal(link, "pending", now); throw bad("held", "Too many entries are waiting to be reviewed."); }
+  if (!replaced.length && pendingCount(link.id) >= MAX_PENDING_PER_LINK) { noteRefusal(link, "pending", now); throw bad("held", "Too many entries are waiting to be reviewed."); }
   // Scope: the work order must be open and assigned to this link's technician at the moment of receipt. The phone
   // is told only that; the owner is told which work order and why, since the report is still on that phone.
   const order = assigned(link).find((o) => o.id === String(input.job || ""));
@@ -239,12 +268,12 @@ export function submit(link, input = {}, now = Date.now()) {
     throw bad("not_assigned", "This work order is not assigned to you any more.");
   }
   const recordedAt = Number.isFinite(Number(input.recordedAt)) ? Math.min(Number(input.recordedAt), now) : null;
-  const keep = (kind, source) => {
+  const keep = (kind, source, missing = null) => {
     db().prepare("INSERT INTO gmao_field_entries(id,company_id,link_id,work_order_id,entry_key,kind,source_id,recorded_at,received_at) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(), link.companyId, link.id, order.id, key, kind, source.id, recordedAt, now);
     db().prepare("UPDATE gmao_technician_links SET last_access_at=? WHERE id=?").run(now, link.id);
     // Sent again and taken (its work order given back to this technician): it is no longer a refusal.
     db().prepare("DELETE FROM gmao_field_refusals WHERE link_id=? AND entry_key=?").run(link.id, key);
-    return { status: "received" };
+    return { status: "received", ...(missing ? { missing } : {}) };
   };
   if (input.kind === "nameplate") {
     // A photo of a nameplate on the site of this work order: read later by the team, proposed as an equipment.
@@ -275,8 +304,12 @@ export function submit(link, input = {}, now = Date.now()) {
     const source = intake.ingestFieldReport(link.companyId, { name: `Compte rendu de terrain · ${link.technician} · ${report.day}`.slice(0, 240), blobId: original.id, ext: "txt", chunks: [text], capture },
       { photoRequired: planAsks(order).includes("photo"), receivedAt: now, openedAt: Math.min(...[order.reported_at, order.created_at].map(Number).filter((v) => v > 0), now), zone });
     const filed = source.actions.length > 0 && source.actions.every((a) => a.status === "applied"), lacks = source.metadata?.capture?.missing || [];
-    trail(link.companyId, filed ? "gmao.fieldEntry.filed" : "gmao.fieldEntry.received", filed ? `Compte rendu de terrain reçu de ${link.technician} ; complet, classé sans lecture.`
-      : `Compte rendu de terrain reçu de ${link.technician} ; en attente de votre lecture${lacks.length ? ` (manque : ${lacks.join(", ")})` : ""}.`, { workOrderId: order.id, sourceId: source.id, ...(lacks.length ? { missing: lacks } : {}) });
-    return keep("field_report", source);
+    // Sent again to complete it: the report that waited, undecided, leaves the review and this one stands in its
+    // place. Both receipts stay in the journal, and the earlier report in the history.
+    const gone = replaced.filter((old) => old.sourceId !== source.id && intake.replaceReport(link.companyId, old.sourceId, source.id)).map((old) => old.sourceId);
+    trail(link.companyId, filed ? "gmao.fieldEntry.filed" : "gmao.fieldEntry.received", `${filed ? `Compte rendu de terrain reçu de ${link.technician} ; complet, classé sans lecture.`
+      : `Compte rendu de terrain reçu de ${link.technician} ; en attente de votre lecture${lacks.length ? ` (manque : ${lacks.join(", ")})` : ""}.`}${gone.length ? " Il remplace son envoi précédent pour cette intervention, que vous n’aviez pas encore décidé." : ""}`,
+    { workOrderId: order.id, sourceId: source.id, ...(lacks.length ? { missing: lacks } : {}), ...(gone.length ? { replaces: gone } : {}) });
+    return keep("field_report", source, lacks);
   })();
 }

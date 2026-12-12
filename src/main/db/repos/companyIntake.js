@@ -756,6 +756,27 @@ const waitsForReview = (data) => NEEDS_REVIEW.includes(data.type) && !fromReader
  */
 // Review 28, item 10: the rows a source proposes are the owner's own imported rows, so setting one aside needs no
 // reason; one given is kept with it. The trail says who set it aside either way.
+/** The decision kept on the proposals of a report its technician sent again before the owner decided it. */
+export const REPLACED_REPORT = "replaced_report";
+/**
+ * A technician's report that the same technician sent again for the same work order, to complete it, before the
+ * owner decided it: its proposals leave the review, where the later report stands in its place. Nothing is
+ * deleted: the source, its original and its photos stay in the history, and the trail says which report took its
+ * place. Only a report nobody has decided: one the owner filed, set aside or undid, or that code filed, stays as
+ * it is and the later send is one more report. Main only (called when the later report is received,
+ * gmaoTechnicianLinks.submit): it is not among the operations a window may call.
+ * @returns whether it was replaced
+ */
+export const replaceReport = transaction((id, sourceId, bySourceId) => {
+  const s = read(id, sourceId);
+  if (s.data.metadata?.capture?.kind !== "field_report") return false;
+  const rows = actions(id, s.id);
+  if (!rows.length || rows.some((a) => a.status !== "review" || a.decision)) return false;
+  db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision=?,reason=NULL,decided_at=? WHERE company_id=? AND source_id=?").run(REPLACED_REPORT, Date.now(), id, s.id);
+  summarize(id, s);
+  event(id, s.id, "dismissed", s.name, { replacedBy: String(bySourceId || ""), reason: "Replaced by a later report from the same technician" });
+  return true;
+});
 export const OWNER_DISMISSED = "Dismissed by the owner";
 export const OWNER_RESTORED = "Brought back by the owner";
 const optionalReason = (value) => String(value ?? "").trim().slice(0, 1000) || null;

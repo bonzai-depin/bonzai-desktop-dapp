@@ -4,7 +4,8 @@ import { normalizeFieldReport, fieldReportText, fieldReportDocument, fieldReport
 import { instantAt } from "../src/shared/proposalDay.js";
 import { attestationHtml, ATTESTATION_WORDS } from "../src/shared/maintenanceAttestation.js";
 import { captureMetadata, captureActions } from "../src/shared/fieldCapture.js";
-import { technicianPageHtml, technicianCopy, TECHNICIAN_COPY_KEYS, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS } from "../src/shared/technicianPage.js";
+import { technicianPageHtml, technicianCopy, TECHNICIAN_COPY_KEYS, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_PAGE_VERSION } from "../src/shared/technicianPage.js";
+import { companyScreenMessages } from "../src/i18n/screen-company.js";
 import { CLIENT_LOCALES } from "../src/shared/clientPortal.js";
 import { COMPANY_OPERATIONS } from "../src/shared/companyOperations.js";
 
@@ -229,4 +230,45 @@ test("the phone page speaks seven languages, carries no record and runs a fixed 
   // back" once, and stops there: a browser that refuses the cookie is told, not asked forever.
   assert.equal([...TECHNICIAN_APP_JS.matchAll(/\bfetch\(/g)].length, 2, "the only raw fetches are the two inside ask()");
 
+});
+
+// Review 72-A. The technician must learn what a report lacks before leaving the site, with no signal: the phone
+// applies the device's rule itself. Two rules that drift apart would have the phone say "complete" for a report the
+// office then finds lacking, so the page's own functions are held here to the device's answers, case by case.
+test("the phone finds a report to lack what the device will find, and says it in the words the office reads", () => {
+  const pick = (name) => { const m = new RegExp(`\\n  function ${name}\\([\\s\\S]*?\\n  }\\n`).exec(TECHNICIAN_APP_JS); assert.ok(m, name); return m[0]; };
+  const page = new Function(`${pick("payloadOf")}${pick("gapsOf")}return { payloadOf, gapsOf };`)();
+  let cases = 0;
+  for (const asks of [undefined, [], ["photo"]]) for (const shots of [0, 1, 3]) for (const name of ["", "   ", "C. Petit"]) for (const signed of [false, true]) for (const drawn of ["", "data:image/png;base64,AAAA"]) {
+    const form = { day: "2026-11-18", start: "09:00", end: "10:00", workPerformed: "Contrôle des pressions.", signature: { name, signed } };
+    const sent = page.payloadOf(form, Array.from({ length: shots }, () => "data:image/jpeg;base64,AAAA"), drawn);
+    // What the device does with it (gmaoTechnicianLinks.submit): the report normalized, the drawn signature kept
+    // only for a report that says it is signed, and the plan's requirements read from its own records.
+    const report = normalizeFieldReport(sent.report);
+    const photos = [...sent.photos.map(() => ({ role: "photo" })), ...(report.signature.signed && sent.signatureImage ? [{ role: "signature" }] : [])];
+    assert.deepEqual(page.gapsOf({ asks }, sent), fieldReportCheck({ report, photos, requirements: asks || [] }).missing, JSON.stringify({ asks, shots, name, signed, drawn }));
+    cases++;
+  }
+  assert.equal(cases, 108);
+  // A job list kept before the device said what plans ask says nothing about a photo: the phone does not guess one.
+  assert.deepEqual(page.gapsOf({}, page.payloadOf({ workPerformed: "Fait.", signature: { name: "C. Petit", signed: true } }, [], "data:image/png;base64,AAAA")), []);
+  // The same words on the phone and in the owner's brief, in the seven languages.
+  for (const locale of CLIENT_LOCALES) {
+    const t = technicianCopy(locale), office = companyScreenMessages[locale].companyScreen;
+    assert.deepEqual([t.lacks, t.g_report, t.g_photo, t.g_acceptance], [office.briefReportLacks, office.briefReportLackReport, office.briefReportLackPhoto, office.briefReportLackAcceptance], locale);
+    for (const key of ["lacks", "lacksIn"]) assert.match(t[key], /\{list\}/, `${locale}.${key}`);
+  }
+  assert.equal(technicianCopy("fr").lacks.replace("{list}", [technicianCopy("fr").g_photo, technicianCopy("fr").g_acceptance].join(", ")), "Il manque : la photo demandée par son plan de maintenance, la signature du site");
+  assert.deepEqual([technicianCopy("fr").sendAnyway, technicianCopy("fr").gotComplete, `${technicianCopy("fr").got} · ${technicianCopy("fr").lacksIn}`], ["Envoyer quand même", "Reçu, complet", "Reçu · il manque : {list}"]);
+});
+
+// A phone keeps the page to open it with no signal, so it can hold an earlier one. A script that reads words its
+// shell does not carry would show their keys to the technician.
+test("the phone page's shell, words and script are one version, and the worker keeps no earlier one", () => {
+  const v = TECHNICIAN_PAGE_VERSION;
+  assert.ok(Number.isInteger(v) && v >= 2);
+  assert.equal(JSON.parse(/<script type="application\/json" id="copy">(.*?)<\/script>/s.exec(technicianPageHtml("fr"))[1]).v, v);
+  assert.match(TECHNICIAN_APP_JS, new RegExp(`\\n  var V = ${v};\\n  if \\(T\\.v !== V\\) \\{ try \\{ if \\(sessionStorage\\.getItem\\(LS \\+ ":v"\\) !== String\\(V\\)\\) \\{ sessionStorage\\.setItem\\(LS \\+ ":v", String\\(V\\)\\); location\\.reload\\(\\); return; \\}`));
+  assert.match(TECHNICIAN_WORKER_JS, new RegExp(`NAME = "bz-field:${v}:" \\+ SCOPE`));
+  assert.match(TECHNICIAN_WORKER_JS, /caches\.keys\(\)[\s\S]*k !== NAME && k\.indexOf\("bz-field:"\) === 0 && k\.slice\(-SCOPE\.length\) === SCOPE[\s\S]*caches\.delete\(k\)/);
 });

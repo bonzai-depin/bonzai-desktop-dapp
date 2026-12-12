@@ -97,7 +97,8 @@ const COPY = {
   send: ["Send the report", "Envoyer le compte rendu", "发送报告", "보고서 보내기", "報告を送信", "Enviar el informe", "Отправить отчёт"],
   need: ["Give the day, the arrival and departure times, and what was done.", "Indiquez le jour, les heures d’arrivée et de départ, et ce qui a été fait.", "请填写日期、到达和离开时间，以及完成的工作。", "날짜, 도착·출발 시간, 수행한 작업을 입력하세요.", "日付、到着・退出時刻、実施した作業を入力してください。", "Indique el día, las horas de llegada y salida, y lo que se hizo.", "Укажите день, время прибытия и отъезда и что было сделано."],
   kept: ["Saved on this phone. It is sent as soon as the network is back.", "Enregistré sur ce téléphone. L’envoi part dès que le réseau revient.", "已保存在本机。网络恢复后立即发送。", "이 휴대폰에 저장했습니다. 네트워크가 돌아오면 바로 전송됩니다.", "この端末に保存しました。通信が戻りしだい送信します。", "Guardado en este teléfono. Se envía en cuanto vuelva la red.", "Сохранено в телефоне. Отправится, как только появится сеть."],
-  // True whether the report is filed at receipt (complete) or waits for the owner: the phone is not told which.
+  // True whether the report is filed at receipt (complete) or waits for the owner: the phone is not told which,
+  // only what its own report lacks.
   sentOk: ["Sent. The office has received it.", "Envoyé. Le bureau l’a reçu.", "已发送。办公室已收到。", "전송했습니다. 사무실에서 받았습니다.", "送信しました。事務所が受け取りました。", "Enviado. La oficina lo ha recibido.", "Отправлено. Офис его получил."],
   plate: ["Nameplate photo", "Photo de plaque", "铭牌照片", "명판 사진", "銘板の写真", "Foto de la placa", "Фото шильдика"],
   plateKind: ["Kind of machine", "Type de machine", "设备类型", "장비 종류", "機器の種類", "Tipo de máquina", "Тип оборудования"],
@@ -137,6 +138,20 @@ const COPY = {
   discard: ["Delete from this phone", "Supprimer de ce téléphone", "从本机删除", "이 휴대폰에서 삭제", "この端末から削除", "Eliminar de este teléfono", "Удалить с телефона"],
   rule: ["What you send goes to the office's device only. Nothing is filed or sent to a client before the office has read it.", "Ce que vous envoyez va uniquement sur l’appareil du bureau. Rien n’est classé ni transmis à un client avant sa relecture.", "您发送的内容只会到达办公室的设备。办公室审阅之前，不会归档，也不会发给客户。", "보낸 내용은 사무실 기기로만 전달됩니다. 사무실에서 확인하기 전에는 기록되거나 고객에게 전달되지 않습니다.", "送信した内容は事務所の端末にのみ届きます。事務所が確認するまで、記録も顧客への送付も行われません。", "Lo que envía llega solo al equipo de la oficina. Nada se archiva ni se envía a un cliente antes de que la oficina lo lea.", "Отправленное попадает только на устройство офиса. Ничего не вносится и не отправляется клиенту, пока офис не прочитает."],
   noscript: ["This page needs scripts, to keep your entries on the phone when there is no network.", "Cette page a besoin des scripts, pour garder vos envois sur le téléphone quand il n’y a pas de réseau.", "此页面需要脚本，以便在没有网络时将记录保存在手机上。", "네트워크가 없을 때 항목을 휴대폰에 보관하려면 이 페이지에 스크립트가 필요합니다.", "通信がないときに入力内容を端末に保存するため、このページにはスクリプトが必要です。", "Esta página necesita scripts para guardar sus envíos en el teléfono cuando no hay red.", "Этой странице нужны скрипты, чтобы хранить записи в телефоне, когда нет сети."],
+  // What a report lacks against its work order. The same words as the owner reads in the brief (screen-company.js
+  // briefReportLacks and briefReportLack*; a test holds them equal), so that the office and the site name one thing.
+  lacks: ["Missing: {list}", "Il manque : {list}", "缺少：{list}", "누락: {list}", "不足：{list}", "Falta: {list}", "Не хватает: {list}"],
+  g_report: ["the account of the work done", "le récit des travaux réalisés", "所做工作的说明", "수행한 작업 내용", "実施した作業の記載", "el relato del trabajo realizado", "описание выполненных работ"],
+  g_photo: ["the photo its maintenance plan asks for", "la photo demandée par son plan de maintenance", "维护计划要求的照片", "유지보수 계획이 요구하는 사진", "保守計画で求められる写真", "la foto que pide su plan de mantenimiento", "фото, которого требует план обслуживания"],
+  g_acceptance: ["the site’s signature", "la signature du site", "现场代表的签字", "현장 담당자의 서명", "現場担当者の署名", "la firma del sitio", "подпись представителя объекта"],
+  lacksNote: ["Complete it now, or send it as it is: the office will read it before filing it.", "Complétez-le maintenant, ou envoyez-le tel quel : le bureau le lira avant de le classer.", "请现在补全，或按原样发送：办公室会先阅读再归档。", "지금 보완하거나 그대로 보내세요. 사무실에서 읽은 뒤 분류합니다.", "今すぐ補うか、このまま送信してください。事務所が確認してから整理します。", "Complételo ahora o envíelo tal cual: la oficina lo leerá antes de archivarlo.", "Дополните его сейчас или отправьте как есть: в офисе его прочитают, прежде чем подшить."],
+  sendAnyway: ["Send anyway", "Envoyer quand même", "仍然发送", "그대로 보내기", "このまま送信", "Enviar de todos modos", "Всё равно отправить"],
+  // In "Your entries": what the office's device answered about this report.
+  got: ["Received", "Reçu", "已收到", "수신됨", "受信済み", "Recibido", "Получено"],
+  gotComplete: ["Received, complete", "Reçu, complet", "已收到，内容完整", "수신됨, 빠진 것 없음", "受信済み・不備なし", "Recibido, completo", "Получено, всё на месте"],
+  lacksIn: ["missing: {list}", "il manque : {list}", "缺少：{list}", "누락: {list}", "不足：{list}", "falta: {list}", "не хватает: {list}"],
+  timesCheck: ["day or hours to check", "jour ou heures à vérifier", "日期或时间待核对", "날짜 또는 시간 확인 필요", "日付または時刻要確認", "día u horas por comprobar", "проверьте день или время"],
+  completeIt: ["Complete it", "Compléter", "补全", "보완하기", "補う", "Completar", "Дополнить"],
   sentCount: ["already sent", "déjà envoyé(s)", "已发送", "이미 전송", "送信済み", "ya enviado(s)", "уже отправлено"],
 };
 
@@ -149,11 +164,19 @@ export function technicianCopy(locale) {
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+/**
+ * The version of the page: its shell, its words and its script go together. A phone keeps the page to open it with
+ * no signal, so it can hold an earlier one: the worker below keeps the three of one version, and the script asks
+ * for the shell again when the words it finds are not its own. Raise it when the script needs a word, or reads the
+ * phone's own records differently.
+ */
+export const TECHNICIAN_PAGE_VERSION = 2;
+
 /** The page a field link opens: a shell with the words of one language. It carries no record. */
 export function technicianPageHtml(locale = "fr", { chosen = "" } = {}) {
   const lang = clientLocale(locale), t = technicianCopy(lang);
   // Inert data for the script: "<" never appears raw, so it cannot close its own element.
-  const copy = JSON.stringify({ ...t, lang }).replace(/</g, "\\u003c");
+  const copy = JSON.stringify({ ...t, lang, v: TECHNICIAN_PAGE_VERSION }).replace(/</g, "\\u003c");
   const langs = CLIENT_LOCALES.map((l) => (l === lang ? `<strong>${esc(CLIENT_LOCALE_NAMES[l])}</strong>` : `<a href="?lang=${l}" hreflang="${l}">${esc(CLIENT_LOCALE_NAMES[l])}</a>`)).join("");
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>${esc(t.title)}</title><style>
 :root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#14171c;--mid:#4b5563;--line:#d7dbe2}
@@ -172,7 +195,7 @@ input,select,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1
 button{font:inherit;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}button.primary{border-color:var(--fg);background:var(--fg);color:var(--bg);font-weight:600}button:disabled{opacity:.6;cursor:default}
 .acts{display:flex;gap:8px;flex-wrap:wrap}.thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 canvas{width:100%;height:160px;border:1px dashed var(--mid);border-radius:8px;background:#fff;touch-action:none}
-.err{color:var(--fg);border-left:4px solid var(--fg);padding-left:12px;font-weight:600}ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+[hidden]{display:none!important}.err{color:var(--fg);border-left:4px solid var(--fg);padding-left:12px;font-weight:600}ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .langs{display:flex;flex-wrap:wrap;gap:8px 16px;max-width:720px;margin:0 auto;padding:16px;border-top:1px solid var(--line);font-size:14px}.langs a{color:var(--mid);padding:8px 0}.langs strong{padding:8px 0}
 </style></head><body>
 <header><strong id="who">${esc(t.title)}</strong><span id="net" class="net" role="status"></span></header>
@@ -192,8 +215,12 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   var T = JSON.parse(document.getElementById("copy").textContent);
   var root = document.getElementById("app"), net = document.getElementById("net"), who = document.getElementById("who");
   var BASE = location.pathname, LS = "bz-field:" + BASE;
-  var state = { jobs: null, cached: false, job: null, ended: false, noCookie: false, flash: "", entries: [] };
+  var state = { jobs: null, cached: false, job: null, ended: false, noCookie: false, flash: "", entries: [], warned: "", completing: "" };
   var form = null, photos = [], signature = "", plate = "";
+  // This script and the shell's words are one version (TECHNICIAN_PAGE_VERSION). A phone can hold the shell of an
+  // earlier one, kept to open with no signal: it is asked again, once, so that no word is missing on the screen.
+  var V = 2;
+  if (T.v !== V) { try { if (sessionStorage.getItem(LS + ":v") !== String(V)) { sessionStorage.setItem(LS + ":v", String(V)); location.reload(); return; } } catch (e) {} }
   function t(k) { return T[k] || k; }
   function el(tag, attrs, kids) {
     var n = document.createElement(tag), k;
@@ -260,10 +287,20 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     line = mine.then(function () {}, function () {});
     return mine;
   }
-  var sending = false;
+  var sending = false, took = 0;
   function sendOne(e) {
     return ask("entry", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e.payload), cache: "no-store" }).then(function (r) {
-      if (r.status === 200) { e.state = "sent"; e.sentAt = Date.now(); e.payload = null; return put(e).then(function () { return true; }); }
+      if (r.status === 200) return r.json().catch(function () { return {}; }).then(function (b) {
+        e.state = "sent"; e.sentAt = Date.now(); took++;
+        // What the office's device found this report to lack against its work order: its answer is the one that counts.
+        if (b && Array.isArray(b.missing)) e.gaps = b.missing.filter(function (g) { return typeof g === "string"; }).slice(0, 8);
+        // A report that lacks something keeps its fields on this phone, to be completed with nothing retyped.
+        if (!(e.gaps && e.gaps.length)) e.payload = null;
+        return put(e).then(function () { return e.job && e.kind === "field_report" ? all() : []; }).then(function (list) {
+          // One line for a work order's report: the earlier send this one completes leaves the list.
+          return Promise.all(list.filter(function (x) { return x.key !== e.key && x.job === e.job && x.kind === "field_report" && x.state === "sent" && x.gaps && x.gaps.length && x.at < e.at; }).map(function (x) { return drop(x.key); }));
+        }).then(function () { return true; });
+      });
       if (r.status === 422 || r.status === 413) return r.json().catch(function () { return {}; }).then(function (b) { e.state = "refused"; e.reason = b.code || "invalid"; return put(e).then(function () { return true; }); });
       if (r.status === 404) { state.ended = true; return false; }
       return false;
@@ -276,7 +313,12 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     sending = true;
     return all().then(function (list) {
       return list.filter(function (e) { return e.state === "waiting"; }).reduce(function (p, e) { return p.then(function (go) { return go ? sendOne(e) : false; }); }, Promise.resolve(true));
-    }).catch(function () {}).then(function () { sending = false; return refresh(); });
+    }).catch(function () {}).then(function () {
+      sending = false;
+      // The office took something: the list of work orders says so too ("1 already sent"), not only "Your entries".
+      var sent = took; took = 0;
+      return refresh().then(function () { if (sent && !state.job) return load(); });
+    });
   }
   function refresh() {
     return all().then(function (list) {
@@ -340,7 +382,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     var n = el("select", { onchange: function (e) { obj[key] = e.target.value; draft(); render(); } }, values.map(function (v) { return el("option", { value: v, text: t((v === "unknown" ? "o_" : prefix) + v) }); }));
     n.value = obj[key]; return n;
   }
-  function draft() { if (state.job && form) lsSet(":draft:" + state.job.key, form); }
+  function draft() { if (state.job && form) lsSet(":draft:" + state.job.key, form); recheck(); }
   function rows(title, list, make, fresh) {
     return el("fieldset", {}, [el("legend", { text: title })].concat(list.map(function (item, i) {
       return el("div", { class: "row" }, make(item).concat([el("div", { class: "acts" }, [el("button", { type: "button", text: t("remove"), onclick: function () { list.splice(i, 1); draft(); render(); } })])]));
@@ -368,16 +410,47 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     canvas.addEventListener("pointermove", function (e) { if (!down) return; var p = at(e); g.lineTo(p[0], p[1]); g.stroke(); });
     canvas.addEventListener("pointerup", function () { if (!down) return; down = false; signature = canvas.toDataURL("image/png"); form.signature.signed = true; draft(); });
   }
-  function keep(job, kind, payload, label) {
-    var key = newKey();
+  // lacks: what this page found the report to lack when it was sent as it is. old: the entry it completes.
+  function keep(job, kind, payload, label, lacks, old) {
+    var key = newKey(), entry = { key: key, at: Date.now(), state: "waiting", kind: kind, label: label, payload: payload, job: job.key };
     payload.entryKey = key; payload.job = job.key; payload.kind = kind; payload.recordedAt = Date.now();
-    return put({ key: key, at: Date.now(), state: "waiting", kind: kind, label: label, payload: payload }).then(function () {
+    if (lacks && lacks.length) entry.lacks = lacks;
+    return put(entry).then(function () {
+      // The entry this one completes, if the office never had it, is not sent as well.
+      return old ? all().then(function (list) { return Promise.all(list.filter(function (x) { return x.key === old && x.state === "waiting"; }).map(function (x) { return drop(x.key); })); }) : null;
+    }).then(function () {
       state.flash = navigator.onLine === false ? t("kept") : "";
       return flush().then(function () {
         var e = state.entries.filter(function (x) { return x.key === key; })[0];
-        state.flash = !e || e.state === "waiting" ? t("kept") : e.state === "sent" ? t("sentOk") : t("r_" + e.reason);
+        state.flash = !e || e.state === "waiting" ? t("kept") : e.state === "sent" ? t("sentOk") + (said(e.gaps) ? " " + t("lacks").replace("{list}", said(e.gaps)) + "." : "") : t("r_" + e.reason);
       });
     });
+  }
+  // What the report on the screen would carry, and what it lacks against what its work order asks: the rule of the
+  // office's device (fieldReportCheck in shared/fieldReport.js; a test holds the two to the same answers), applied
+  // here so that it is said on site, with no signal. The device checks again on arrival.
+  function payloadOf(f, photos, signature) {
+    var p = { report: JSON.parse(JSON.stringify(f)), photos: photos.map(function (d) { return { data: d }; }), timezone: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || "" };
+    if (f.signature && f.signature.signed && String(f.signature.name || "").trim() && signature) p.signatureImage = { data: signature }; else p.report.signature = { name: (f.signature && f.signature.name) || "", signed: false };
+    return p;
+  }
+  function gapsOf(j, p) {
+    var out = [];
+    if (String(p.report.workPerformed || "").trim().length < 3) out.push("report");
+    if ((j.asks || []).indexOf("photo") >= 0 && !p.photos.length) out.push("photo");
+    if (!(p.report.signature.signed === true && p.signatureImage)) out.push("acceptance");
+    return out;
+  }
+  // In words: what is missing, and whether the day or the hours are to be checked (only the office's device knows).
+  function said(gaps) { return (gaps || []).filter(function (g) { return g === "report" || g === "photo" || g === "acceptance"; }).map(function (g) { return t("g_" + g); }).join(", "); }
+  function timed(gaps) { return (gaps || []).some(function (g) { return g === "visit_ahead" || g === "visit_early"; }); }
+  var warnBox = null, sendBtn = null;
+  // The note follows the form: once completed it goes, and the button sends as usual.
+  function recheck() {
+    if (!state.warned || !state.job || !form) return;
+    state.warned = gapsOf(state.job, payloadOf(form, photos, signature)).join(",");
+    if (warnBox) { warnBox.hidden = !state.warned; warnBox.firstChild.textContent = t("lacks").replace("{list}", said(state.warned.split(","))) + "."; }
+    if (sendBtn) sendBtn.textContent = state.warned ? t("sendAnyway") : t("send");
   }
   function submitReport(ev) {
     ev.preventDefault();
@@ -387,9 +460,34 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     // margin, for a report written on the way out.
     if (new Date(f.day + "T" + f.end + ":00").getTime() > Date.now() + 1800000) { state.error = t("ahead"); return render(); }
     state.error = "";
-    var payload = { report: JSON.parse(JSON.stringify(f)), photos: photos.map(function (d) { return { data: d }; }), timezone: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || "" };
-    if (f.signature.signed && f.signature.name && signature) payload.signatureImage = { data: signature }; else payload.report.signature.signed = false;
-    keep(j, "field_report", payload, (j.reference || "") + " · " + f.day).then(function () { lsSet(":draft:" + j.key, null); leave(); });
+    var payload = payloadOf(f, photos, signature), gaps = gapsOf(j, payload), old = state.completing;
+    // Said once, where the person who can complete it still is. Completed, it goes; sent as it is, it goes too:
+    // nothing is blocked, and the office reads what it lacks.
+    if (gaps.length && !state.warned) { state.warned = gaps.join(","); return render(); }
+    keep(j, "field_report", payload, (j.reference || "") + " · " + f.day, gaps, old).then(function () { lsSet(":draft:" + j.key, null); leave(); });
+  }
+  // A report that lacks something, opened again as it was sent: its text, its photos and the signature it had.
+  function complete(e) {
+    var j = jobOf(e), p = e.payload;
+    if (!j || !p || !p.report) return;
+    enter(j);
+    form = JSON.parse(JSON.stringify(p.report));
+    if (!form.signature || typeof form.signature !== "object") form.signature = { name: "", signed: false };
+    photos = (p.photos || []).map(function (x) { return x && x.data; }).filter(Boolean);
+    signature = (p.signatureImage && p.signatureImage.data) || "";
+    form.signature.signed = !!signature;
+    state.completing = e.key;
+    render();
+  }
+  function jobOf(e) { return e.job && state.jobs ? (state.jobs.jobs || []).filter(function (j) { return j.key === e.job; })[0] : null; }
+  function canComplete(e) { return e.kind === "field_report" && !!e.payload && !state.ended && !!jobOf(e) && (e.state === "sent" ? !!(e.gaps && e.gaps.length) : e.state === "waiting" && !!(e.lacks && e.lacks.length)); }
+  // Where an entry stands, in words: waiting, received with what the office's device found, or refused.
+  function standing(e) {
+    if (e.state === "refused") return t("s_refused") + " : " + t("r_" + e.reason);
+    if (e.state === "waiting") return t("s_waiting") + (said(e.lacks) ? " · " + t("lacksIn").replace("{list}", said(e.lacks)) : "");
+    if (!Array.isArray(e.gaps)) return t("s_sent");
+    if (!e.gaps.length) return t("gotComplete");
+    return [t("got"), said(e.gaps) ? t("lacksIn").replace("{list}", said(e.gaps)) : "", timed(e.gaps) ? t("timesCheck") : ""].filter(Boolean).join(" · ");
   }
   function submitPlate(ev, kind) {
     ev.preventDefault();
@@ -419,13 +517,18 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     ].concat(m.results.map(function (r) { return el("div", { class: "row" }, [el("strong", { text: r.title + " · " + t("docsPage") + " " + r.page + (r.pageCount ? "/" + r.pageCount : "") }), el("p", { text: r.excerpt })]); }))
       .concat(m.results.length ? [el("p", { class: "mid", text: t("docsNote") })] : []));
   }
-  function leave() { state.manual = null; state.job = null; form = null; photos = []; signature = ""; plate = ""; state.error = ""; render(); window.scrollTo(0, 0); load(); }
-  function enter(j) { state.job = j; state.flash = ""; state.error = ""; form = lsGet(":draft:" + j.key) || blank(j); photos = []; signature = ""; plate = ""; if (form.signature) form.signature.signed = false; render(); window.scrollTo(0, 0); }
+  function leave() { state.manual = null; state.job = null; form = null; photos = []; signature = ""; plate = ""; state.error = ""; state.warned = ""; state.completing = ""; render(); window.scrollTo(0, 0); load(); }
+  function enter(j) { state.job = j; state.flash = ""; state.error = ""; state.warned = ""; state.completing = ""; form = lsGet(":draft:" + j.key) || blank(j); photos = []; signature = ""; plate = ""; if (form.signature) form.signature.signed = false; render(); window.scrollTo(0, 0); }
 
   function jobView(j) {
     var f = form, kind = el("input", { type: "text", maxlength: "120" });
     var canvas = el("canvas", { width: "600", height: "240", "aria-label": t("signature") });
     pad(canvas);
+    // What was said missing is said for the form as it is now.
+    if (state.warned) state.warned = gapsOf(j, payloadOf(f, photos, signature)).join(",");
+    warnBox = el("div", { class: "note", role: "alert" }, [el("p", { text: t("lacks").replace("{list}", said(state.warned.split(","))) + "." }), el("p", { class: "mid", text: t("lacksNote") })]);
+    warnBox.hidden = !state.warned;
+    sendBtn = el("button", { type: "submit", class: "primary", text: state.warned ? t("sendAnyway") : t("send") });
     return [
       el("div", { class: "acts" }, [el("button", { type: "button", text: t("back"), onclick: leave })]),
       el("section", { class: "card" }, [
@@ -473,8 +576,9 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
           el("div", { class: "acts" }, [el("button", { type: "button", text: t("clear"), onclick: function () { signature = ""; f.signature.signed = false; draft(); render(); } })])]),
         field(t("remarks"), input(f, "remarks", { rows: "3", maxlength: "1000" })),
         state.error ? el("p", { class: "err", role: "alert", text: state.error }) : null,
+        warnBox,
         el("p", { class: "mid", text: t("rule") }),
-        el("div", { class: "acts" }, [el("button", { type: "submit", class: "primary", text: t("send") })])
+        el("div", { class: "acts" }, [sendBtn])
       ]),
       el("h2", { text: t("plate") }),
       el("form", { novalidate: true, onsubmit: function (e) { submitPlate(e, kind); } }, [
@@ -507,11 +611,12 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     if (state.entries.length) {
       out.push(el("h2", { text: t("entries") }));
       out.push(el("ul", {}, state.entries.slice().reverse().map(function (e) {
-        return el("li", { class: "card" }, [el("strong", { text: e.label || "" }), el("span", { class: e.state === "refused" ? "err" : "mid", text: t("s_" + e.state) + (e.state === "refused" ? " : " + t("r_" + e.reason) : "") }),
+        return el("li", { class: "card" }, [el("strong", { text: e.label || "" }), el("span", { class: e.state === "refused" ? "err" : "mid", text: standing(e) }),
           // Refused because the work order is no longer this technician's: the office is told, and once it is
           // theirs again the same entry goes again, nothing retyped.
           e.state === "refused" && e.reason === "not_assigned" && e.payload ? el("span", { class: "mid", text: t("askOffice") }) : null,
-          e.state === "sent" ? null : el("div", { class: "acts" }, [e.state === "waiting" && !state.ended ? el("button", { type: "button", text: t("retry"), onclick: flush }) : null,
+          e.state === "sent" && !canComplete(e) ? null : el("div", { class: "acts" }, [e.state === "waiting" && !state.ended ? el("button", { type: "button", text: t("retry"), onclick: flush }) : null,
+            canComplete(e) ? el("button", { type: "button", text: t("completeIt"), onclick: function () { complete(e); } }) : null,
             e.state === "refused" && e.reason === "not_assigned" && e.payload && !state.ended ? el("button", { type: "button", text: t("resend"), onclick: function () { e.state = "waiting"; e.reason = ""; put(e).then(flush); } }) : null,
             e.state === "refused" ? el("button", { type: "button", text: t("discard"), onclick: function () { drop(e.key).then(refresh); } }) : null])]);
       })));
@@ -537,9 +642,14 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
  * Keeps the page itself (shell and script) on the phone so it opens with no signal. It stores no
  * record: the list of work orders and the entries are kept by the page. An ended link empties it.
  */
-export const TECHNICIAN_WORKER_JS = String.raw`var NAME = "bz-field:" + self.registration.scope;
+export const TECHNICIAN_WORKER_JS = String.raw`var SCOPE = self.registration.scope, NAME = "bz-field:2:" + SCOPE;
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(NAME).then(function (c) { return c.addAll(["./", "app.js"]); }).then(function () { return self.skipWaiting(); })); });
-self.addEventListener("activate", function (e) { e.waitUntil(self.clients.claim()); });
+self.addEventListener("activate", function (e) {
+  // What an earlier version of this page kept for this link goes: the shell and the script held here are one version.
+  e.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) { return k !== NAME && k.indexOf("bz-field:") === 0 && k.slice(-SCOPE.length) === SCOPE; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
 self.addEventListener("fetch", function (e) {
   var u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== self.location.origin) return;

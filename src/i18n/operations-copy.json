@@ -6696,7 +6696,9 @@
     "This client has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.": "cmms_19558545c",
     "Ce client n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.": "cmms_19558545c",
     "{label}: {value}": "cmms_468ddecac",
-    "{label} : {value}": "cmms_468ddecac"
+    "{label} : {value}": "cmms_468ddecac",
+    "Replaced by a later report from the technician": "cmms_7daa9aded",
+    "Remplacé par un envoi plus récent du technicien": "cmms_7daa9aded"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10738,7 +10740,8 @@
     "cmms_914be4eec": "Enter the VAT rate: no quote and no contract give it for this work.",
     "cmms_f58ed00cd": "{client} has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.",
     "cmms_19558545c": "This client has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.",
-    "cmms_468ddecac": "{label}: {value}"
+    "cmms_468ddecac": "{label}: {value}",
+    "cmms_7daa9aded": "Replaced by a later report from the technician"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14780,6 +14783,7 @@
     "cmms_914be4eec": "Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux.",
     "cmms_f58ed00cd": "{client} n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.",
     "cmms_19558545c": "Ce client n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.",
-    "cmms_468ddecac": "{label} : {value}"
+    "cmms_468ddecac": "{label} : {value}",
+    "cmms_7daa9aded": "Remplacé par un envoi plus récent du technicien"
   }
 }

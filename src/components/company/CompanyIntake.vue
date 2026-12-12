@@ -803,6 +803,8 @@ onUnmounted(() => {
           </header>
           <!-- Set aside by the owner (review 28): their own imported row, so the reason is theirs to give or not. -->
           <p v-if="a.status === 'dismissed' && a.decision === 'owner_dismissed'" class="intake-note">{{ a.reason ? operationText("Ignoré par le propriétaire : {reason}", i18n.state.locale, { reason: a.reason }) : operationText("Ignoré par le propriétaire", i18n.state.locale) }}</p>
+          <!-- A technician's report sent again before it was decided: the later one stands in its place in the review. -->
+          <p v-if="a.status === 'dismissed' && a.decision === 'replaced_report'" class="intake-note">{{ operationText("Remplacé par un envoi plus récent du technicien", i18n.state.locale) }}</p>
           <p v-if="a.error" class="intake-error">
             {{ operationError(a.error, i18n.state.locale) }}
           </p>

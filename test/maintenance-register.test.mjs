@@ -319,6 +319,10 @@ test("a technician's report is checked against its work order on arrival: comple
 // neither may pass in silence. And the attestation of a maintenance states six things only the technician knows.
 test("a technician's report names a work order that is theirs, has its times in order and carries the six items of its attestation; what is refused is said with the reason", () =>
   runFixture("test/fixtures/company/field-report-checks.js", /Field report checks passed/));
+// Review 72-A. The technician completes a report on site, so the office must not read the same visit twice, and
+// must never lose a report it already decided.
+test("the phone is told what each plan asks and what its own report lacks; a report sent again to complete it takes the place of the one still waiting, and one decided or filed is never replaced", () =>
+  runFixture("test/fixtures/company/field-report-resend.js", /Field report resend passed/));
 // The recorded connector road: the product's own code from a client's mail to the visit in the calendar, against
 // stand-in providers on this machine. The business reason is trust before the owner's real accounts are connected:
 // each leg sends what it says, to whom the owner approved, once, and a rehearsal is never read as a delivery.

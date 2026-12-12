@@ -19,8 +19,10 @@ import { technicianCopy } from "../../../src/shared/technicianPage.js";
  * A technician's report from the plant room to the dossier, with the real page in a real browser and the device's
  * own code behind the link: typed with no signal, kept through a reload, sent when the signal returns, taken once
  * though its answer was lost and the phone sent it again. Complete against its work order, it is filed with nobody
- * reading it. Lacking the photo its maintenance plan asks for, it is not filed: it is raised to the owner with what
- * it lacks. Every record is synthetic, and nothing leaves this machine.
+ * reading it. Lacking the photo its maintenance plan asks for, the phone says so before the technician leaves the
+ * site, with no signal; sent as it is, it is not filed: it is raised to the owner with what it lacks, and the phone
+ * shows the device's finding. Completed from the phone, with nothing retyped, it takes the place of the one that
+ * waited and is filed. Every record is synthetic, and nothing leaves this machine.
  */
 const { db } = get();
 const id = "arrival", now = Date.now(), t = technicianCopy("fr");
@@ -39,10 +41,14 @@ const sources = () => db.prepare("SELECT id, status, data FROM company_intake_so
 const archives = (order) => casework.snapshot(id, { workOrderId: order.id }).records.filter((r) => r.kind === "archive");
 const lines = (section) => brief(id, {}).sections[section].filter((l) => /^field_reports/.test(l.code));
 
-// The device as a phone reaches it. `lose` drops an answer after the device has dealt with the request.
+// The device as a phone reaches it. `lose` drops an answer after the device has dealt with the request. `down` is
+// the plant room: nothing reaches the device at all. The browser is told it is offline as well, so that the page
+// knows; but what it then lets through is not this test's to rely on (once, in a batch, a request left a page just
+// reloaded "offline"), so no signal is made true on the wire. `posts` counts the entries the device was asked to take.
 const portal = createClientPortal({ log: {} });
-const wire = { posts: 0, lose: 0, answers: [] };
+const wire = { posts: 0, lose: 0, answers: [], down: false };
 const server = http.createServer(async (req, res) => {
+  if (wire.down) return req.socket.destroy();
   const entry = req.method === "POST" && /\/entry$/.test(req.url.split("?")[0]);
   if (entry) wire.posts++;
   if (entry && wire.lose > 0 && String(req.headers.cookie || "").includes("bzd=")) {
@@ -66,6 +72,8 @@ try {
   await page.goto(url);
   await page.getByRole("button", { name: /Fuite groupe froid/ }).waitFor();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((r) => (navigator.serviceWorker.controller ? r() : navigator.serviceWorker.addEventListener("controllerchange", r)))));
+  // The wire first, then the browser: the page sends the moment it hears the signal is back.
+  const signal = async (on) => { wire.down = !on; await context.setOffline(!on); };
   const fill = async (job, work) => {
     await page.getByRole("button", { name: job }).click();
     // Today, in the first minutes of the day: whatever the hour this runs at, the visit is over when its report
@@ -80,7 +88,7 @@ try {
   };
 
   // ── In the plant room, no signal: the report is kept on the phone, through a reload. ──────────────────────────
-  await context.setOffline(true);
+  await signal(false);
   await fill(/Fuite groupe froid/, "Recherche de fuite, brasure reprise sur la ligne liquide.");
   await page.getByRole("button", { name: t.send }).click();
   await page.getByText(t.kept).waitFor();
@@ -90,7 +98,7 @@ try {
 
   // ── Signal back: it goes by itself. The device takes it, and its answer is lost on the way. ───────────────────
   wire.lose = 1;
-  await context.setOffline(false);
+  await signal(true);
   await until(() => count("gmao_field_entries") === 1 && wire.lose === 0, "the device to take the entry");
   // Complete against its work order (what was done, the site's drawn signature; a repair asks no photo): filed
   // at receipt, with nobody reading it.
@@ -100,8 +108,13 @@ try {
   await page.getByRole("button", { name: t.retry }).click({ timeout: 3000 }).catch(() => {});
   await page.getByText(t.s_waiting).waitFor({ state: "detached" });
   // The device knows the report it already took: it tells the phone so, and takes nothing more.
-  assert.deepEqual([wire.answers[0], [...new Set(wire.answers.slice(1))]], ['lost {"status":"received"}', ['{"status":"duplicate"}']]);
+  // Its answer says, both times, what it found the report to lack: nothing. The phone shows that, though the
+  // first answer never reached it.
+  assert.deepEqual([wire.answers[0], [...new Set(wire.answers.slice(1))]], ['lost {"status":"received","missing":[]}', ['{"status":"duplicate","missing":[]}']]);
+  await page.getByText(t.gotComplete, { exact: true }).waitFor();
+  assert.equal(t.gotComplete, "Reçu, complet");
   assert.deepEqual([count("gmao_field_entries"), count("company_intake_actions"), ...filed()], [1, 1, 1, "completed", true, false, [], 1]);
+  const posted = wire.posts;
   const action = db.prepare("SELECT status, decision, error FROM company_intake_actions WHERE company_id=?").get(id);
   assert.deepEqual([action.status, action.decision, action.error], ["applied", intake.COMPLETE_REPORT, null]);
   assert.deepEqual(db.prepare("SELECT category FROM gmao_documents WHERE company_id=? AND work_order_id=?").all(id, repair.id).map((r) => r.category), ["evidence"]);
@@ -109,18 +122,38 @@ try {
   // The owner is asked nothing about it: the brief reports it among what was done.
   assert.deepEqual([lines("decide"), lines("done").map((l) => [l.code, l.count, l.refs[0].workOrderId, l.refs[0].technician])], [[], [["field_reports_filed", 1, repair.id, "A. Martin"]]]);
 
-  // ── The yearly visit, signed, with no photo: its maintenance plan asks for one. ───────────────────────────────
-  await fill(/Visite annuelle/, "Visite annuelle : nettoyage des échangeurs, contrôle des pressions.");
-  await page.getByRole("button", { name: t.send }).click();
-  await until(() => count("gmao_field_entries") === 2, "the device to take the second report");
-  assert.equal(wire.answers.at(-1), '{"status":"received"}');
-  // The phone says what is true either way: the office has the report. Whether it was filed is the office's matter.
-  await page.getByText(t.sentOk).waitFor();
-  assert.equal(t.sentOk, "Envoyé. Le bureau l’a reçu.");
-  if (process.env.BONZAI_SHOTS_DIR) {
+  // ── The yearly visit, signed, with no photo, in the plant room again: its maintenance plan asks for one. ──────
+  const work = "Visite annuelle : nettoyage des échangeurs, contrôle des pressions.", lacksPhoto = t.lacks.replace("{list}", t.g_photo);
+  assert.equal(lacksPhoto, "Il manque : la photo demandée par son plan de maintenance");
+  const shot = async (name) => {
+    if (!process.env.BONZAI_SHOTS_DIR) return;
     mkdirSync(process.env.BONZAI_SHOTS_DIR, { recursive: true });
-    await page.screenshot({ path: `${process.env.BONZAI_SHOTS_DIR}/technician-phone-sent-fr-375.png`, fullPage: true });
-  }
+    await page.screenshot({ path: `${process.env.BONZAI_SHOTS_DIR}/${name}.png`, fullPage: true });
+  };
+  const kept = () => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open("bz-field" + location.pathname); r.onsuccess = () => { const q = r.result.transaction("entries").objectStore("entries").getAll(); q.onsuccess = () => ok(q.result.map((e) => [e.state, e.lacks || null, e.gaps || null, !!e.payload])); }; }));
+  await signal(false);
+  await fill(/Visite annuelle/, work);
+  await page.getByRole("button", { name: t.send, exact: true }).click();
+  // The phone holds what the plan asks, so it says what is missing where the technician can still take the photo,
+  // with no signal and in the words the office reads. Nothing is kept or sent yet, and nothing is blocked.
+  await page.getByRole("alert").filter({ hasText: `${lacksPhoto}.` }).waitFor();
+  assert.equal(await page.getByRole("alert").filter({ hasText: lacksPhoto }).innerText(), `${lacksPhoto}.\n\n${t.lacksNote}`);
+  assert.deepEqual([await page.getByRole("button", { name: t.send, exact: true }).count(), await page.getByRole("button", { name: t.sendAnyway }).count(), (await kept()).filter((e) => e[0] === "waiting")], [0, 1, []]);
+  await shot("technician-phone-missing-fr-375");
+  // Sent as it is: it waits on the phone, which keeps saying what it lacks.
+  await page.getByRole("button", { name: t.sendAnyway }).click();
+  await page.getByText(`${t.s_waiting} · ${t.lacksIn.replace("{list}", t.g_photo)}`, { exact: true }).waitFor();
+  assert.deepEqual([wire.posts, count("gmao_field_entries"), sources().length, (await kept()).filter((e) => e[0] === "waiting")], [posted, 1, 1, [["waiting", ["photo"], null, true]]]);
+  await shot("technician-phone-waiting-fr-375");
+
+  // ── Signal back: the device takes it and is the authority. Its answer says what it found, and the phone shows it. ─
+  await signal(true);
+  await until(() => count("gmao_field_entries") === 2, "the device to take the second report");
+  assert.equal(wire.answers.at(-1), '{"status":"received","missing":["photo"]}');
+  const received = `${t.got} · ${t.lacksIn.replace("{list}", t.g_photo)}`;
+  assert.equal(received, "Reçu · il manque : la photo demandée par son plan de maintenance");
+  await page.getByText(received, { exact: true }).waitFor();
+  await shot("technician-phone-sent-fr-375");
   const held = sources().find((s) => s.capture.workOrderId === visit.id);
   assert.deepEqual([held.status, held.capture.checked, held.capture.photoRequired, held.capture.missing, archives(visit).length], ["review", true, true, ["photo"], 0]);
   // It is an exception: named to the owner with what it lacks, and filed only when the owner files it.
@@ -128,6 +161,29 @@ try {
   assert.deepEqual(raised.map((l) => [l.code, l.count, l.refs[0].workOrderId, l.refs[0].sourceId, l.refs[0].signed, l.refs[0].photos, l.refs[0].missing]), [["field_reports_incomplete", 1, visit.id, held.id, true, 0, ["photo"]]]);
   assert.equal(lines("done")[0].count, 1);
   assert.ok(audit.all(id).some((a) => a.action === "gmao.fieldEntry.received" && /manque : photo/.test(a.note)));
+
+  // ── Completed from the phone: the report opens as it was sent, the photo is added, and nothing is retyped. ────
+  await page.getByRole("button", { name: t.completeIt }).click();
+  assert.deepEqual([await page.getByLabel(t.work).inputValue(), await page.getByLabel(t.signer).inputValue(), await page.getByLabel(t.arrival).inputValue()], [work, "C. Petit", "00:00"]);
+  await page.getByLabel(t.photos).setInputFiles({ name: "groupe.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+  await page.locator(".thumbs img").waitFor();
+  // Nothing is missing any more, so nothing is said: it goes at the first tap.
+  await page.getByRole("button", { name: t.send, exact: true }).click();
+  await until(() => count("gmao_field_entries") === 3, "the device to take the completed report");
+  assert.equal(wire.answers.at(-1), '{"status":"received","missing":[]}');
+  // One line for the visit, which now says it is complete; the send it completes has left the phone's list.
+  await page.getByText(received, { exact: true }).waitFor({ state: "detached" });
+  assert.deepEqual(await page.locator("li.card").evaluateAll((list) => list.map((li) => li.querySelector("span").textContent)), [t.gotComplete, t.gotComplete]);
+  assert.deepEqual((await kept()).map((e) => e.slice(0, 1).concat(e.slice(2))), [["sent", [], false], ["sent", [], false]]);
+  // On the device the completed report stands in the place of the one that waited, undecided; complete, it is
+  // filed with nobody reading it. Nothing is left to decide; both receipts are in the journal.
+  const [waited, completed] = sources().filter((s) => s.capture.workOrderId === visit.id);
+  const decisions = (source) => db.prepare("SELECT status, decision FROM company_intake_actions WHERE source_id=?").all(source.id).map((a) => [a.status, a.decision]);
+  assert.deepEqual([waited.id, waited.status, decisions(waited), completed.status, completed.capture.missing, decisions(completed), archives(visit).length],
+    [held.id, "completed", [["dismissed", intake.REPLACED_REPORT]], "completed", [], [["applied", intake.COMPLETE_REPORT]], 1]);
+  assert.deepEqual([lines("decide"), lines("done").map((l) => [l.code, l.count])], [[], [["field_reports_filed", 2]]]);
+  assert.deepEqual(audit.all(id).reverse().filter((a) => /^gmao\.fieldEntry\./.test(a.action)).map((a) => [a.action, /Il remplace son envoi précédent/.test(a.note)]),
+    [["gmao.fieldEntry.filed", false], ["gmao.fieldEntry.received", false], ["gmao.fieldEntry.filed", true]]);
   // Receiving and filing a report sends nothing, plans nothing and closes nothing.
   assert.deepEqual([{ outbox: count("gmao_outbox"), actions: count("gmao_actions") }, states()], [quiet, before]);
   assert.deepEqual(errors, []);

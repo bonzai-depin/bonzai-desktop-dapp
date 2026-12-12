@@ -147,13 +147,57 @@ page du technicien refuse déjà, avant tout envoi, un départ plus tard que mai
   mesures, le jour de la visite au regard du jour prévu, les six points de l’attestation laissés
   vides (voir plus bas). Un constat de panne dans un compte rendu
   complet est classé avec lui et demande son devis dans le point du jour (« Du constat au devis »).
-- **Le téléphone n’apprend pas le résultat** : l’appareil lui répond `received` dans les deux cas,
-  et la page dit « Envoyé. Le bureau l’a reçu. ». Dire au technicien, sur place, ce qui manque
-  n’est pas fait.
+- **Le téléphone apprend ce qui manque à son propre compte rendu, et rien d’autre** : voir
+  « Ce qui manque, dit sur place ». Il n’apprend pas si le compte rendu a été classé.
 - **Revenir en arrière** : un compte rendu classé par le code est le même enregistrement que celui
   que le propriétaire aurait classé ; il se corrige dans le dossier, ou se retire en supprimant
   son import dans les documents entrants. Pour revenir à la lecture systématique, retirer la
   branche `complete` de `finishChunk` (`src/main/db/repos/companyIntake.js`).
+
+## Ce qui manque, dit sur place
+
+Le technicien apprend ce qui manque avant de quitter le site, là où il peut encore prendre la photo
+ou faire signer, et sans réseau.
+
+- **La liste des interventions dit ce que la gamme demande** (`asks`, aujourd’hui `photo` ou rien).
+  Le téléphone la garde avec la liste.
+- **Avant l’envoi, la page applique la règle de l’appareil** (`fieldReportCheck`) : ce qui a été
+  fait, la photo quand la gamme la demande, la signature du site nommée et tracée. S’il manque
+  quelque chose, elle le dit une fois, dans les mots que lit le bureau (« Il manque : la photo
+  demandée par son plan de maintenance, la signature du site. »), et la note suit le formulaire :
+  une fois la signature tracée, elle ne nomme plus que la photo ; plus rien ne manque, elle
+  disparaît. Le technicien complète, ou envoie tel quel (« Envoyer quand même ») : rien n’est
+  bloqué. Une liste gardée avant cette version ne dit rien d’une photo : la page n’en devine pas.
+- **L’appareil reste l’autorité.** À la réception il contrôle de nouveau, et sa réponse porte ce
+  qu’il a trouvé manquant : `{ status, missing }`, des clés seulement (`REPORT_GAPS`), pour le
+  compte rendu de ce lien et rien d’autre. Un envoi déjà pris reçoit la même réponse
+  (`duplicate`), de sorte qu’une réponse perdue en route ne laisse pas le technicien sans savoir.
+- **« Vos envois » dit où en est chaque compte rendu** : « En attente du réseau · il manque : … »
+  tant qu’il n’est pas parti, puis « Reçu, complet » ou « Reçu · il manque : … », et « jour ou
+  heures à vérifier » quand l’appareil, seul à connaître l’ouverture de l’intervention, trouve les
+  heures dans le désordre.
+- **« Compléter »** rouvre le compte rendu tel qu’il a été envoyé : son texte, ses heures, ses
+  photos, la signature qu’il avait. Rien n’est retapé. Un compte rendu complété avant d’être parti
+  remplace celui qui attendait sur le téléphone : le bureau ne reçoit que le complet.
+- **Renvoyé pour le compléter, il prend la place de celui qui attend.** Un compte rendu envoyé de
+  nouveau par le même lien pour la même intervention, alors que le précédent attend le
+  propriétaire sans avoir été décidé, le remplace dans la relecture : une seule ligne sous « À
+  décider », les deux réceptions au journal (la seconde dit qu’elle remplace la première), et le
+  premier gardé dans l’historique des documents entrants avec la mention « Remplacé par un envoi
+  plus récent du technicien » (décision `replaced_report`, qui n’est pas un refus du
+  propriétaire). Complet, le second est classé à la réception. Il ne compte pas comme un envoi de
+  plus dans la limite d’un lien.
+- **Ce qui est décidé n’est jamais remplacé.** Dès que le propriétaire a classé, écarté ou annulé
+  le classement d’un compte rendu, ou que le code l’a classé, un nouvel envoi est un compte rendu
+  de plus. Le compte rendu d’un collègue sur la même intervention n’est jamais remplacé.
+- **Revenir en arrière** : pour ne plus remplacer, retirer l’appel à `intake.replaceReport` dans
+  `submit` (`src/main/db/repos/gmaoTechnicianLinks.js`) ; pour ne plus rien dire sur le téléphone,
+  retirer `asks` de `jobs` et `missing` de la réponse.
+
+La page a une version (`TECHNICIAN_PAGE_VERSION`) : sa coquille, ses mots et son script vont
+ensemble. Le service worker ne garde que ceux de la version courante, et un script qui trouve les
+mots d’une coquille plus ancienne la redemande, une fois. À relever quand le script a besoin d’un
+mot nouveau ou lit autrement ce que le téléphone a gardé.
 
 ## L’intervention nommée, et ce qui est refusé
 
@@ -232,8 +276,9 @@ Réconciliation :
 5. Un lien terminé arrête tout : les envois non partis restent sur le téléphone, et la page le dit.
 
 Il n’y a pas de fusion : un envoi est la déclaration d’un technicien à un instant, jamais la
-modification d’un enregistrement. Deux comptes rendus pour la même intervention sont deux
-propositions, et le propriétaire classe ce qui est juste.
+modification d’un enregistrement. Un compte rendu renvoyé pour la même intervention remplace en
+entier celui qui attendait sans décision (« Ce qui manque, dit sur place ») ; sinon deux comptes
+rendus pour la même intervention sont deux propositions, et le propriétaire classe ce qui est juste.
 
 ## Un lien ne peut pas remplir le disque
 
@@ -279,13 +324,19 @@ n’arrivera que depuis une meilleure connexion.
 ## Tests
 
 `test/field-report.test.mjs` (bornes, proposition, contrôle à la réception, heures, six points,
-page et script), le jeu `field-report-checks.js` (intervention nommée, refus et leur motif, heures,
-six points jusqu’à l’attestation, sur une vraie base), le jeu
+page et script ; la règle du téléphone tenue à celle de l’appareil cas par cas, ses mots à ceux du
+bureau, la version de la page), le jeu `field-report-checks.js` (intervention nommée, refus et leur
+motif, heures, six points jusqu’à l’attestation, sur une vraie base), le jeu
+`field-report-resend.js` (ce que la gamme demande, la réponse de l’appareil, le remplacement d’un
+compte rendu en attente, jamais d’un compte rendu décidé ni de celui d’un collègue), le jeu
 `technician-page.js` de `test/maintenance-register.test.mjs` (périmètre, doublons, refus, limites,
 révocation, compte rendu complet classé une fois, incomplet remonté avec ce qui manque, aucun effet
 côté client), `test/technician-page.browser.test.mjs` (navigateur réel : sans réseau, rechargement,
-renvoi, réponse perdue, refus, lien terminé), `test/field-report-arrival.browser.test.mjs` (la vraie
-page dans un navigateur contre le code de l’appareil et sa base : sans réseau, puis réseau, reçu et
-classé une fois malgré une réponse perdue, incomplet remonté au point du jour) et
+renvoi, réponse perdue, refus, lien terminé ; ce qui manque dit avant l’envoi et qui suit le
+formulaire, complété avant d’être parti, coquille d’une version plus ancienne),
+`test/field-report-arrival.browser.test.mjs` (la vraie page dans un navigateur contre le code de
+l’appareil et sa base : sans réseau, puis réseau, reçu et classé une fois malgré une réponse perdue ;
+ce qui manque dit sans réseau, envoyé tel quel, remonté au point du jour, complété depuis le
+téléphone, remplacé et classé) et
 `test/maintenance-field-reports.browser.test.mjs` (les lignes du point du jour, en sept langues). Le jeu `schema-upgrade.js` vérifie qu’une base
 d’avant la refonte reçoit toutes les migrations suivantes sans rien perdre.

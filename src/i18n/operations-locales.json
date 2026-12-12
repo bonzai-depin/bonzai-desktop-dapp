@@ -2740,7 +2740,8 @@
     "cmms_914be4eec": "Introduzca el tipo de IVA: ningún presupuesto ni contrato lo indica para estos trabajos.",
     "cmms_f58ed00cd": "{client} aún no tiene ningún sitio. Añada primero un sitio a este cliente: esta solicitud podrá entonces convertirse en una intervención correctiva. Nada se envía desde aquí.",
     "cmms_19558545c": "Este cliente aún no tiene ningún sitio. Añada primero un sitio a este cliente: esta solicitud podrá entonces convertirse en una intervención correctiva. Nada se envía desde aquí.",
-    "cmms_468ddecac": "{label}: {value}"
+    "cmms_468ddecac": "{label}: {value}",
+    "cmms_7daa9aded": "Sustituido por un envío más reciente del técnico"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5483,7 +5484,8 @@
     "cmms_914be4eec": "税率を入力してください。この作業の税率を示す見積も契約もありません。",
     "cmms_f58ed00cd": "{client}にはまだ拠点がありません。まずこの顧客に拠点を追加してください。その後、この依頼を是正作業指示にできます。ここからは何も送信されません。",
     "cmms_19558545c": "この顧客にはまだ拠点がありません。まずこの顧客に拠点を追加してください。その後、この依頼を是正作業指示にできます。ここからは何も送信されません。",
-    "cmms_468ddecac": "{label}：{value}"
+    "cmms_468ddecac": "{label}：{value}",
+    "cmms_7daa9aded": "担当者からの新しい送信に置き換えられました"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8226,7 +8228,8 @@
     "cmms_914be4eec": "부가세율을 입력하세요. 이 작업의 세율을 정한 견적이나 계약이 없습니다.",
     "cmms_f58ed00cd": "{client}에는 아직 현장이 없습니다. 먼저 이 고객에 현장을 추가하세요. 그러면 이 요청을 시정 작업 지시로 만들 수 있습니다. 여기서는 아무것도 보내지 않습니다.",
     "cmms_19558545c": "이 고객에는 아직 현장이 없습니다. 먼저 이 고객에 현장을 추가하세요. 그러면 이 요청을 시정 작업 지시로 만들 수 있습니다. 여기서는 아무것도 보내지 않습니다.",
-    "cmms_468ddecac": "{label}: {value}"
+    "cmms_468ddecac": "{label}: {value}",
+    "cmms_7daa9aded": "기술자가 나중에 보낸 보고서로 대체됨"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10969,7 +10972,8 @@
     "cmms_914be4eec": "Укажите ставку НДС: ни смета, ни договор не задают её для этих работ.",
     "cmms_f58ed00cd": "У клиента {client} пока нет объекта. Сначала добавьте объект для этого клиента: тогда этот запрос сможет стать корректирующей заявкой. Отсюда ничего не отправляется.",
     "cmms_19558545c": "У этого клиента пока нет объекта. Сначала добавьте объект для этого клиента: тогда этот запрос сможет стать корректирующей заявкой. Отсюда ничего не отправляется.",
-    "cmms_468ddecac": "{label}: {value}"
+    "cmms_468ddecac": "{label}: {value}",
+    "cmms_7daa9aded": "Заменён более поздним отчётом техника"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13712,6 +13716,7 @@
     "cmms_914be4eec": "请填写增值税率：没有报价或合同给出这项工作的税率。",
     "cmms_f58ed00cd": "{client} 还没有站点。请先为此客户添加一个站点：之后此请求才能成为纠正性工单。不会从这里发送任何内容。",
     "cmms_19558545c": "此客户还没有站点。请先为此客户添加一个站点：之后此请求才能成为纠正性工单。不会从这里发送任何内容。",
-    "cmms_468ddecac": "{label}：{value}"
+    "cmms_468ddecac": "{label}：{value}",
+    "cmms_7daa9aded": "已被技术员之后发送的报告取代"
   }
 }

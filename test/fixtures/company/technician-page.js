@@ -87,7 +87,7 @@ assert.equal(jobs.technician, "a. martin");
 assert.equal(jobs.provider, "Atelier Froid");
 assert.deepEqual(jobs.jobs.map((j) => j.title), ["Fuite groupe froid"]);
 assert.equal(jobs.jobs[0].address, "1 rue des Essais, Lyon");
-assert.deepEqual(Object.keys(jobs.jobs[0]).sort(), ["address", "checklist", "contact", "description", "dueOn", "equipment", "key", "location", "plannedAt", "priority", "reference", "reportsSent", "site", "title", "type"].sort());
+assert.deepEqual(Object.keys(jobs.jobs[0]).sort(), ["address", "asks", "checklist", "contact", "description", "dueOn", "equipment", "key", "location", "plannedAt", "priority", "reference", "reportsSent", "site", "title", "type"].sort());
 assert.doesNotMatch(JSON.stringify(jobs), /Contrôle annuel|Sans technicien|Terminée|quote|price|contract|B\. Durand/i);
 
 // A report from the phone is kept as an original and checked here against what its work order asks: what was done,
@@ -102,7 +102,8 @@ const report = { day: "2026-11-18", start: "09:00", end: "11:30", breakMinutes: 
 const entry = (extra = {}) => ({ entryKey: "k".repeat(24), job: mine.id, kind: "field_report", report, photos: [{ data: `data:image/jpeg;base64,${JPG}` }], signatureImage: { data: `data:image/png;base64,${PNG}` }, timezone: "Europe/Paris", recordedAt: now - 3600000, ...extra });
 const first = await call(`${base}entry`, { method: "POST", body: entry() });
 assert.equal(first.status, 200, first.body);
-assert.deepEqual(JSON.parse(first.body), { status: "received" });
+// The answer says what this device found the report to lack against its work order: nothing.
+assert.deepEqual(JSON.parse(first.body), { status: "received", missing: [] });
 const waiting = () => intake.list(id).flatMap((s) => s.actions || []);
 const sources = () => db.prepare("SELECT id, status, data FROM company_intake_sources WHERE company_id=?").all(id).map((r) => ({ ...r, data: JSON.parse(r.data) }));
 assert.equal(sources().length, 1);
@@ -151,7 +152,7 @@ assert.equal(db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(mi
 assert.deepEqual(audit.all(id).filter((a) => /^gmao\.fieldEntry\./.test(a.action)).map((a) => [a.action, a.note]), [["gmao.fieldEntry.filed", "Compte rendu de terrain reçu de a. martin ; complet, classé sans lecture."]]);
 
 // Reconciliation: an entry queued without signal and sent again is kept once, and filed once.
-assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry() })).body), { status: "duplicate" });
+assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry() })).body), { status: "duplicate", missing: [] });
 assert.equal(sources().length, 1);
 assert.deepEqual([archives().length, documents().length, db.prepare("SELECT count(*) n FROM company_intake_actions WHERE company_id=?").get(id).n], [1, 2, 1]);
 assert.equal(JSON.parse((await call(`${base}jobs`)).body).jobs[0].reportsSent, 1);
@@ -190,7 +191,7 @@ assert.equal(count("gmao_documents"), 2);
 // A report the site did not sign lacks its acceptance: it is not filed. It waits for the owner as an exception,
 // named with what it lacks, and becomes evidence only when the owner files it.
 const unsigned = { ...report, day: "2026-11-17", signature: { name: "", signed: false } };
-assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "u".repeat(24), report: unsigned, signatureImage: undefined }) })).body), { status: "received" });
+assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "u".repeat(24), report: unsigned, signatureImage: undefined }) })).body), { status: "received", missing: ["acceptance"] });
 const lacking = sources().find((x) => x.data.metadata.capture.report?.day === "2026-11-17");
 assert.deepEqual([lacking.status, lacking.data.metadata.capture.checked, lacking.data.metadata.capture.missing, archives().length], ["review", true, ["acceptance"], 1]);
 {
@@ -218,7 +219,7 @@ assert.deepEqual([archives().length, brief(id, { now }).sections.decide.some((l)
 // the repair, which has no plan; on a visit from a plan it lacks its photo, and the visit sent with one is filed.
 {
   const bare = { ...report, day: "2026-11-15" };
-  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "y".repeat(24), report: bare, photos: [] }) })).body), { status: "received" });
+  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "y".repeat(24), report: bare, photos: [] }) })).body), { status: "received", missing: [] });
   const plain = sources().find((x) => x.data.metadata.capture.report?.day === "2026-11-15");
   assert.deepEqual([plain.status, plain.data.metadata.capture.photoRequired, plain.data.metadata.capture.missing, archives().length], ["completed", false, [], 3]);
   const plan = gmao.savePlan(id, { name: "Visite annuelle groupe froid", periodicityMonths: 12 });
@@ -228,24 +229,26 @@ assert.deepEqual([archives().length, brief(id, { now }).sections.decide.some((l)
   assign(visit, "A. Martin");
   const onVisit = () => sources().filter((x) => x.data.metadata.capture.workOrderId === visit.id);
   // The phone cannot wave the photo away: what the plan asks is read from this device's records.
-  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "v".repeat(24), job: visit.id, report: bare, photos: [], checked: true, photoRequired: false, missing: [] }) })).body), { status: "received" });
+  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "v".repeat(24), job: visit.id, report: bare, photos: [], checked: true, photoRequired: false, missing: [] }) })).body), { status: "received", missing: ["photo"] });
   assert.deepEqual([onVisit().length, onVisit()[0].status, onVisit()[0].data.metadata.capture.photoRequired, onVisit()[0].data.metadata.capture.missing], [1, "review", true, ["photo"]]);
   const raised = brief(id, { now }).sections.decide.find((l) => l.code === "field_reports_incomplete");
   assert.deepEqual([raised.count, raised.refs[0].workOrderId, raised.refs[0].signed, raised.refs[0].photos, raised.refs[0].missing], [1, visit.id, true, 0, ["photo"]]);
   assert.equal(casework.snapshot(id, { workOrderId: visit.id }).records.filter((r) => r.kind === "archive").length, 0);
-  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "w".repeat(24), job: visit.id, report: { ...report, day: "2026-11-14" } }) })).body), { status: "received" });
-  assert.deepEqual(onVisit().map((x) => x.status).sort(), ["completed", "review"]);
+  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "w".repeat(24), job: visit.id, report: { ...report, day: "2026-11-14" } }) })).body), { status: "received", missing: [] });
+  // Sent again with its photo while the first still waited, undecided: it takes its place (review 72-A; the rules
+  // of that are in field-report-resend.js). Nothing is left to decide, and the dossier holds the complete one.
+  assert.deepEqual(onVisit().map((x) => x.status).sort(), ["completed", "completed"]);
+  assert.deepEqual(onVisit().map((x) => db.prepare("SELECT status, decision FROM company_intake_actions WHERE source_id=?").get(x.id)).map((a) => `${a.status}/${a.decision}`).sort(), [`applied/${intake.COMPLETE_REPORT}`, `dismissed/${intake.REPLACED_REPORT}`]);
+  assert.equal(brief(id, { now }).sections.decide.some((l) => /^field_reports/.test(l.code)), false);
   assert.equal(casework.snapshot(id, { workOrderId: visit.id }).records.filter((r) => r.kind === "archive").length, 1);
   // Filing a report leaves the visit open: closing it stays the owner's decision.
   assert.notEqual(db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(visit.id).status, "completed");
-  const waits = db.prepare("SELECT * FROM company_intake_actions WHERE company_id=? AND source_id=?").get(id, onVisit().find((x) => x.status === "review").id);
-  assert.equal(intake.review(id, { actionId: waits.id, revision: waits.revision, confirmed: true }).actions[0].status, "applied");
   // A plan that lists no photo among its evidence owes none: its visit, signed and without a photo, is filed.
   const leak = gmao.savePlan(id, { name: "Contrôle d’étanchéité", periodicityMonths: 12, evidenceRequirements: ["certificate", "service_fait"] });
   const tight = gmao.createWorkOrder(id, { siteId: north.id, title: "Contrôle d’étanchéité", type: "preventive", preventiveDueAt: now + 86400000, maintenancePlanId: leak.id });
   backdate();
   assign(tight, "A. Martin");
-  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "z".repeat(24), job: tight.id, report: { ...report, day: "2026-11-12" }, photos: [] }) })).body), { status: "received" });
+  assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "z".repeat(24), job: tight.id, report: { ...report, day: "2026-11-12" }, photos: [] }) })).body), { status: "received", missing: [] });
   const sealed = sources().find((x) => x.data.metadata.capture.workOrderId === tight.id);
   assert.deepEqual([sealed.status, sealed.data.metadata.capture.photoRequired, sealed.data.metadata.capture.missing], ["completed", false, []]);
   db.prepare("UPDATE gmao_work_orders SET status='cancelled' WHERE id IN (?,?)").run(visit.id, tight.id);
@@ -288,10 +291,10 @@ assert.equal(technicians.listLinks("other").length, 0);
 {
   let free = technicians.MIN_FREE_BYTES - 1;
   const tight = createClientPortal({ log: {}, freeBytes: () => free });
-  const send = async (key, at) => {
+  const send = async (key, at, job = mine) => {
     const res = { status: 0, body: null, headersSent: false, writeHead(s) { this.status = s; this.headersSent = true; }, end(b) { this.body = b; } };
     // Unsigned reports: they wait for the owner, which is what a link can hold only so many of.
-    await tight.handle(Object.assign(Readable.from([Buffer.from(JSON.stringify(entry({ entryKey: key, report: unsigned, signatureImage: undefined })))]), { method: "POST", url: `${base}entry`, headers: { "content-type": "application/json", cookie: jar.get(made.token) } }), res, at);
+    await tight.handle(Object.assign(Readable.from([Buffer.from(JSON.stringify(entry({ entryKey: key, job: job.id, report: unsigned, signatureImage: undefined })))]), { method: "POST", url: `${base}entry`, headers: { "content-type": "application/json", cookie: jar.get(made.token) } }), res, at);
     return res;
   };
   const at = now + 4 * 3700000, before = db.prepare("SELECT count(*) n FROM gmao_field_entries").get().n;
@@ -311,12 +314,17 @@ assert.equal(technicians.listLinks("other").length, 0);
   const source = db.prepare("SELECT source_id FROM gmao_field_entries WHERE entry_key=?").get("d".repeat(24)).source_id;
   const fill = db.prepare("INSERT INTO gmao_field_entries(id,company_id,link_id,work_order_id,entry_key,kind,source_id,received_at) VALUES(?,?,?,?,?,?,?,?)");
   for (let i = pendingNow; i < technicians.MAX_PENDING_PER_LINK; i++) fill.run(`held-${i}`, id, made.link.id, mine.id, `held-key-${String(i).padStart(12, "0")}`, "field_report", source, at - 2 * 3600000);
-  const held = await send("h".repeat(24), at + 3000);
+  // For another work order: a report sent again for the same one would take the waiting one's place, and so
+  // would not be one more (review 72-A, field-report-resend.js).
+  const elsewhere = gmao.createWorkOrder(id, { siteId: north.id, title: "Bruit ventilation" });
+  backdate();
+  assign(elsewhere, "A. Martin");
+  const held = await send("h".repeat(24), at + 3000, elsewhere);
   assert.deepEqual([held.status, JSON.parse(held.body)], [429, { status: "later" }]);
   listed = technicians.listLinks(id).find((l) => l.id === made.link.id);
   assert.deepEqual([listed.refusedReason, listed.pending], ["pending", technicians.MAX_PENDING_PER_LINK]);
   db.prepare("DELETE FROM gmao_field_entries WHERE id LIKE 'held-%'").run();
-  assert.equal((await send("h".repeat(24), at + 4000)).status, 200);
+  assert.equal((await send("h".repeat(24), at + 4000, elsewhere)).status, 200);
 }
 
 // A report with photos sent over a weak connection arrives: the upload may take far longer than
