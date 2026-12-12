@@ -39,7 +39,7 @@ import { VISUAL_REVIEW_FORMAT } from './components/gen3d/visualQuality.js';
 import { connectorFetch } from "./main/connectors/http.js";
 import { financeAuthHeaders } from "./main/connectors/financeAuth.js";
 import { assertBraveSearchRequest, braveSearchHeaders, braveValidationRequest } from "./main/connectors/braveSearch.js";
-import { qwen38ContextPlan, qwen4ContextPlan, qwen4CpuMoeLayers, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME, isQwen4, QWEN4_RUNTIME } from './main/modelContext.js';
+import { qwen38ContextPlan, qwen4ContextPlan, qwen4CpuMoeLayers, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, inkling2Runtime, isQwen4, QWEN4_RUNTIME, VISION_REVIEW_CONTEXT } from './main/modelContext.js';
 import { socialCredentialVault, credentialStatus } from './main/social/credentials.js';
 import { createPublicStorage } from './main/publicStorage.js';
 import { createChorusClient } from './main/connectors/chorus.js';
@@ -4768,8 +4768,8 @@ async function runCrossPlatformVision({ image_base64, image, prompt, max_tokens,
     (fs.statSync(modelPath).size + fs.statSync(mmprojPath).size) * 1.25,
   );
   pool.registerModelPath(BONZAI_VISION_MODEL.key, modelPath, sizeBytes, {
-    ctxSize: 4096,
-    context: 4096,
+    ctxSize: VISION_REVIEW_CONTEXT,
+    context: VISION_REVIEW_CONTEXT,
     mmprojPath,
   });
   const dataUrl = String(encoded).startsWith("data:")
@@ -6576,7 +6576,7 @@ async function loadModel(_event, currentModel, options = {}) {
   if (isQwen38LowMtp(incomingFilename)) {
     currentModel = { ...currentModel, context: Math.min(currentModel.context || LOW_MTP_CONTEXT, LOW_MTP_CONTEXT), kvCacheTypeK: currentModel.kvCacheTypeK || "q8_0", kvCacheTypeV: currentModel.kvCacheTypeV || "q8_0" };
   }
-  if (isInkling2(incomingFilename)) currentModel = { ...currentModel, ...INKLING2_RUNTIME };
+  if (isInkling2(incomingFilename)) currentModel = { ...currentModel, ...inkling2Runtime() };
   // A measured fallback (specType 'none') still wins over the built-in MTP heads.
   if (isQwen4(incomingFilename)) currentModel = { ...currentModel, ...QWEN4_RUNTIME, ...(currentModel.specType === 'none' ? { specType: 'none', mtp: false } : {}) };
   const isQwenMtpGguf = (

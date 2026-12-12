@@ -2,7 +2,7 @@ import { freshGenerationSeed } from './generationSeed.js';
 import { localInference } from './localInferenceCoordinator.js';
 import { beginPerformanceSample } from './performanceCapture.js';
 import { completionMetrics } from './completionMetrics.js';
-import { isQwen4, QWEN4_RUNTIME } from '../main/modelContext.js';
+import { isQwen4, QWEN4_RUNTIME, isInkling2, inkling2Runtime } from '../main/modelContext.js';
 /**
  * BonzAI — multi-instance llama-server pool
  *
@@ -251,7 +251,8 @@ async function _spawn(spec, sizeBytes) {
     "--port", String(port),
     "-ngl", String(spec.ngl ?? 99),
     "-c", String(spec.ctxSize ?? 8192),
-    "-fa", "on",
+    // Inkling 2 runs without flash attention on a Mac (see inkling2Runtime).
+    "-fa", isInkling2(path.basename(spec.modelPath)) && inkling2Runtime().flashAttention === false ? "off" : "on",
     "-np", String(parallelSlots),
     "--reasoning-format", "none",
     "--chat-template-kwargs", JSON.stringify({ enable_thinking: false }),

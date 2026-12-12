@@ -5,7 +5,9 @@ import { LLM_HUB_REVISIONS } from '../src/shared/hubRevisions.js';
 import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, DEFAULT_LLM_FILENAME, DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER, DEFAULT_3D_LLM_TIERS, DEFAULT_3D_LLM_FILENAME, preferredModelFilename, selectPreferredModel } from '../src/config/modelDefaults.js';
 import { pick3dLlmTier, recommendFirstRunModel } from '../src/services/modelRecommendation.js';
 import { buildArgs, thinkingKwargs, thinkingRequest, createReasoningJoiner, THINKING_OFF_BUDGET } from '../src/services/llamaServer.manager.js';
-import { isInkling2, INKLING2_RUNTIME } from '../src/main/modelContext.js';
+import { isInkling2, INKLING2_RUNTIME, inkling2Runtime, VISION_REVIEW_CONTEXT } from '../src/main/modelContext.js';
+import { readFileSync } from 'node:fs';
+import { visualReviewPrompt } from '../src/components/gen3d/visualQuality.js';
 
 const mac = gib => ({ platform: 'darwin', gpu: 'Apple M4 Max', memBudget: gib * 1024 ** 3 * 0.7 });
 const value = (args, flag) => args[args.indexOf(flag) + 1];
@@ -111,4 +113,41 @@ test('split reasoning is returned inside think tags so it never mixes into the a
   const inline = createReasoningJoiner({ reasoningFormat: 'none' });
   assert.equal(inline.push('a', 'b') + inline.close(), 'ab');
   assert.equal(createReasoningJoiner(null).push(undefined, 'text'), 'text');
+});
+
+test('on a Mac Inkling runs without flash attention, so its attention stays on the GPU', () => {
+  // Metal has no flash-attention kernel for Inkling's relative-position bias, so each attention
+  // pass ran on the CPU: Q2 wrote 6.5 tokens/s and read 51 with it, 20.5 and 154 without
+  // (measured 2026-12-12, M1 Max, 8K prompt, the 3D view's 32K context).
+  const asked = { filename: 'inkling-2-mini-ud-q2_k_xl.gguf', kvCacheTypeK: 'q8_0', kvCacheTypeV: 'q8_0' }; // what 3D asks for
+  const mac = { ...asked, ...inkling2Runtime('darwin') };
+  const args = buildArgs({ ...mac, modelPath: '/m/' + mac.filename, port: 1, ctxSize: 32768, flashAttention: mac.flashAttention !== false });
+  assert.equal(value(args, '-fa'), 'off');
+  // A quantized V cache needs flash attention: llama-server would refuse it.
+  assert.ok(!args.includes('-ctk') && !args.includes('-ctv'));
+  // CUDA, ROCm and Vulkan run the bias inside flash attention and keep both.
+  for (const platform of ['linux', 'win32']) {
+    const other = { ...asked, ...inkling2Runtime(platform) };
+    const otherArgs = buildArgs({ ...other, modelPath: '/m/' + other.filename, port: 1, ctxSize: 32768, flashAttention: other.flashAttention !== false });
+    assert.equal(value(otherArgs, '-fa'), 'on');
+    assert.equal(value(otherArgs, '-ctk'), 'q8_0');
+  }
+  assert.equal(inkling2Runtime('darwin').sampling, INKLING2_RUNTIME.sampling, 'the rest of the profile is unchanged');
+  // Every load path takes the platform profile, the company pool included.
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /isInkling2\(incomingFilename\)\) currentModel = \{ \.\.\.currentModel, \.\.\.inkling2Runtime\(\) \}/);
+  const pool = readFileSync(new URL('../src/services/llamaServer.pool.js', import.meta.url), 'utf8');
+  assert.match(pool, /"-fa", isInkling2\(path\.basename\(spec\.modelPath\)\) && inkling2Runtime\(\)\.flashAttention === false \? "off" : "on"/);
+});
+
+test('the 3D visual review fits the vision model\'s context with a long brief', () => {
+  // A review of 5,156 tokens failed against a 4,096-token context and the scene went unreviewed.
+  const brief = 'A walled harbour town at dusk with fishing boats, a lighthouse, market stalls and stone stairs. '.repeat(60);
+  const prompt = visualReviewPrompt(brief, true, 'level') + '\nView: detail. This is one inspection angle of the same asset.';
+  const textTokens = Math.ceil(prompt.length / 3); // a generous count: English runs nearer 4 characters a token
+  const imageTokens = 2116; // the projector's cap
+  const answer = 900; // the review's own output limit
+  assert.ok(textTokens + imageTokens + answer <= VISION_REVIEW_CONTEXT, `${textTokens + imageTokens + answer} tokens`);
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /ctxSize: VISION_REVIEW_CONTEXT,/);
 });

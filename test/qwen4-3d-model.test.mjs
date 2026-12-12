@@ -142,14 +142,20 @@ test('Qwen4 loads with a 5-bit cache, whatever cache the view that loads it asks
   assert.ok(plan.kvBytesPerToken < qwen4ContextPlan(qwen4On(32), memory(32)).kvBytesPerToken, 'a 5-bit cache is lighter than q8_0');
 });
 
-test('on a 32 GB Mac part of Qwen4\'s experts run on the CPU, so its first request does not run the GPU out of memory', () => {
-  // All 24.7 GB of weights on the GPU failed at the first chat with kIOGPUCommandBufferCallbackErrorOutOfMemory.
+test('on a 32 GB Mac Qwen4 keeps as few experts on the CPU as the GPU can spare room for', () => {
+  // All 24.7 GB of weights on the GPU failed at the first chat with kIOGPUCommandBufferCallbackErrorOutOfMemory:
+  // Metal gives the GPU of a 32 GB M1 Max 25.5 GB, and the cache and buffers need theirs.
+  // Half of memory on the GPU (15 layers on the CPU) read a prompt at 117 tokens/s and wrote 22;
+  // 5 layers on the CPU read at 320 and wrote 50 (measured 2026-12-12, M1 Max, 8K prompt).
   const layers = qwen4CpuMoeLayers(memory(32));
-  assert.equal(layers, 15);
+  assert.equal(layers, 5);
   const onGpu = 2.76e9 + (41 - layers) * (21.94e9 / 41);
-  assert.ok(onGpu <= 32 * 1024 ** 3 / 2, `${(onGpu / 1e9).toFixed(1)} GB of weights on the GPU, half of memory at most`);
+  const metal = 25559 * 1024 ** 2;
+  assert.ok(metal - onGpu >= 3e9, `${(onGpu / 1e9).toFixed(1)} GB of weights leave ${((metal - onGpu) / 1e9).toFixed(1)} GB of the GPU for the cache, buffers and the vision model`);
+  const all = 2.76e9 + 21.94e9;
+  assert.ok(metal - all < 3e9, 'all of the weights, which ran out of memory, do not pass this rule');
   const args = buildArgs({ modelPath: '/m/qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf', ctxSize: 32768, port: 1, ...QWEN4_RUNTIME, nCpuMoe: layers });
-  assert.equal(value(args, '--n-cpu-moe'), '15');
+  assert.equal(value(args, '--n-cpu-moe'), '5');
   // A larger Mac keeps them all on the GPU, a smaller one moves more; another model passes no such flag.
   assert.equal(qwen4CpuMoeLayers(memory(64)), 0);
   assert.ok(qwen4CpuMoeLayers(memory(16)) > layers);

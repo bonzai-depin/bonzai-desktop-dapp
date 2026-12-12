@@ -1,4 +1,8 @@
 export const LOW_MTP_CONTEXT = 32768;
+// The local vision model's context. A 3D review sends up to 2,116 image tokens (the
+// projector's cap), the brief with the review checklist, and asks for 900 tokens
+// back: past 4,096 for a long brief, which failed the review outright.
+export const VISION_REVIEW_CONTEXT = 16384;
 export function isQwen38LowMtp(filename) {
   return /^qwen3\.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-low-mtp-(iq4_xs|q6_k)\.gguf$/i.test(filename || '');
 }
@@ -19,6 +23,23 @@ export const INKLING2_RUNTIME = Object.freeze({
   reasoningFormat: 'auto',
   reasoningEffort: true,
 });
+// Metal has no flash-attention kernel for the relative-position bias Inkling 2 adds to
+// every attention call (llama.cpp turns it down in ggml-metal-device.m), so with flash
+// attention on, each of its 48 attention passes per token ran on the CPU: Q2 and Q4 wrote
+// 6.5 tokens/s and read a prompt at 51 on an M1 Max. Without it the bias joins the mask
+// and stays on the GPU: 20 tokens/s and 154. A quantized V cache needs flash attention,
+// so the cache is 16-bit, about 0.6 GB more at 32K. CUDA, ROCm and Vulkan run the bias
+// inside flash attention and keep both.
+const INKLING2_METAL_RUNTIME = Object.freeze({
+  ...INKLING2_RUNTIME,
+  flashAttention: false,
+  kvCacheTypeK: undefined,
+  kvCacheTypeV: undefined,
+});
+/** Inkling 2's profile on this platform: on a Mac, without flash attention. */
+export function inkling2Runtime(platform = process.platform) {
+  return platform === 'darwin' ? INKLING2_METAL_RUNTIME : INKLING2_RUNTIME;
+}
 
 // Qwen4 35B-A3B runtime profile (unsloth/Qwen4-35B-A3B-GGUF), keyed by filename.
 // - The Engram n-gram table (per_layer_token_embd, the second shard) stays on
@@ -88,17 +109,19 @@ const CACHE_BLOCK_BYTES = { f16: 64, q8_0: 34, q5_1: 24, q5_0: 22, q4_1: 20, q4_
 const QWEN4_LAYERS = 41;
 const QWEN4_EXPERT_BYTES = 21.94e9;
 const QWEN4_SHARED_BYTES = 2.76e9;
-// On a Mac the GPU may hold about two thirds of memory by default, and the image,
-// audio and video models need theirs beside it: Qwen4's weights on the GPU are kept
-// to half of memory. All of them on the GPU of a 32 GB Mac ran it out of memory at
-// the first request (kIOGPUCommandBufferCallbackErrorOutOfMemory), and the chat failed.
-const QWEN4_GPU_WEIGHT_SHARE = 1 / 2;
+// Metal lets the GPU of a 32 GB M1 Max hold 25.5 GB. All of Qwen4's weights there
+// (24.7 GB) left no room for its cache and buffers: the first request failed with
+// kIOGPUCommandBufferCallbackErrorOutOfMemory. Half of memory (15 layers on the CPU)
+// fitted but read a prompt at 117 tokens/s and wrote 22. At 0.65 of memory, 5 layers
+// stay on the CPU, the GPU holds 21.5 GB with 4 GB to spare, and Qwen4 reads at 320
+// and writes 50. Media models are released before the LLM runs, so they need no share.
+const QWEN4_GPU_WEIGHT_SHARE = 0.65;
 
 /**
  * How many of Qwen4's layers keep their experts on the CPU (llama-server's
  * --n-cpu-moe counts from the first layer), so the weights left on the GPU fit its
  * share of memory. Memory is unified on a Mac: the experts stay memory-mapped, and
- * only where they are computed changes. 14 of 41 layers on a 32 GB Mac.
+ * only where they are computed changes. 5 of 41 layers on a 32 GB Mac.
  */
 export function qwen4CpuMoeLayers(system) {
   const total = Number(system.ram) || 0;
