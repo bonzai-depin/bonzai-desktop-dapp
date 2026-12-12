@@ -3242,6 +3242,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--bz-danger) 8%, var(--bz-card));
 }
 .ops-notice button {
+  font-family: var(--bz-font-ui);
   background: none;
   border: 0;
   color: inherit;

@@ -141,7 +141,7 @@ const CONDITIONS = ["sender", "senderDomain", "recipient", "subjectContains", "f
 const route = reactive({ sender: "", senderDomain: "", recipient: "", subjectContains: "", folder: "", action: "import", documentType: "other", mode: "current", confirmed: false });
 const conditionLabel = (key) => ({ sender: ui("Expéditeur"), senderDomain: ui("Domaine de l’expéditeur"), recipient: ui("Destinataire"), subjectContains: ui("Objet contenant"), folder: ui("Dossier de la boîte") })[key];
 const typeLabel = (type) => ({ request: ui("Demande"), report: ui("Compte-rendu"), quote: ui("Devis"), order: ui("Bon de commande"), invoice: ui("Facture"), other: ui("Autre document") })[type] || type;
-const routeConditions = (r) => CONDITIONS.filter((key) => r.conditions[key]).map((key) => `${conditionLabel(key)} : ${r.conditions[key]}`).join(" · ");
+const routeConditions = (r) => CONDITIONS.filter((key) => r.conditions[key]).map((key) => t("labelValue", { label: conditionLabel(key), value: r.conditions[key] })).join(" · ");
 const routeOutcome = (r) =>
   r.outcome.action === "ignore"
     ? ui("Non importé")

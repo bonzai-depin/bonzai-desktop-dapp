@@ -1545,6 +1545,7 @@ watch(siteId, reset);
   gap: 4px;
 }
 .control-sections button {
+  font-family: var(--bz-font-ui);
   min-height: 46px;
   display: flex;
   align-items: center;
@@ -1766,6 +1767,7 @@ footer {
   border-top: 1px solid var(--bz-border);
 }
 .obligation-summary {
+  font-family: var(--bz-font-ui);
   display: flex;
   width: 100%;
   align-items: center;
@@ -1790,6 +1792,7 @@ footer {
   border-top: 1px solid var(--bz-border);
 }
 .obligations button {
+  font-family: var(--bz-font-ui);
   display: flex;
   align-items: center;
   gap: 12px;

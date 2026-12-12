@@ -22,7 +22,7 @@
 .brief-link:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 .brief-error { margin: 0; color: var(--bz-warning); }
 .brief-notice { margin: 0; display: flex; gap: var(--bz-space-3); justify-content: space-between; align-items: center; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-success); background: var(--bz-panel); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; animation: brief-in var(--bz-dur-base) var(--bz-ease-out) both; }
-.brief-notice button { background: none; border: 0; color: inherit; cursor: pointer; font-size: var(--bz-type-18); line-height: var(--bz-leading-metric); }
+.brief-notice button { font-family: var(--bz-font-ui); background: none; border: 0; color: inherit; cursor: pointer; font-size: var(--bz-type-18); line-height: var(--bz-leading-metric); }
 .brief-empty { display: grid; gap: var(--bz-space-3); justify-items: start; padding: var(--bz-space-5); border: 1px dashed var(--bz-border); border-radius: var(--bz-r-lg); }
 .brief-empty p { margin: 0; max-width: 60ch; }
 .brief-section { display: grid; gap: 0; --brief-tone: var(--bz-fg-low); }
@@ -191,7 +191,7 @@
 .brief-track__legend b { color: var(--bz-fg); font-variant-numeric: tabular-nums; }
 /* Small tools of the brief: named by their tooltip. */
 .brief-tools { display: flex; gap: var(--bz-space-1); }
-.brief-tool { display: inline-grid; place-items: center; width: calc(var(--bz-space-6) + var(--bz-space-2)); height: calc(var(--bz-space-6) + var(--bz-space-2)); background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.brief-tool { font-family: var(--bz-font-ui); display: inline-grid; place-items: center; width: calc(var(--bz-space-6) + var(--bz-space-2)); height: calc(var(--bz-space-6) + var(--bz-space-2)); background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
 .brief-tool:hover:not(:disabled) { background: var(--bz-panel); color: var(--bz-fg); }
 .brief-tool:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 .brief-tool:disabled { opacity: 0.5; cursor: default; }

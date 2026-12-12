@@ -226,6 +226,8 @@ for (const locale of ["fr", "en"])
       const instruction = page.locator(".auto-row", { hasText: "R. Martin" }).filter({ has: page.locator(".auto-row__main small") }).filter({ hasNot: page.locator(".auto-filed") }).last().locator("> button").last();
       const rules = page.locator("ol.auto-list > .auto-row"), layout = page.locator(".auto-row", { hasText: "tickets-novembre.xlsx" }).locator("> button");
       assert.equal(await rules.count(), 2);
+      // A rule reads as its language writes a named value: French sets a space before the colon, English does not.
+      assert.deepEqual(await rules.locator(".auto-row__main strong").allInnerTexts(), locale === "fr" ? ["Domaine de l’expéditeur : pub.example", "Destinataire : depannage@maintenance.example"] : ["Sender domain: pub.example", "Recipient: depannage@maintenance.example"]);
       if (locale === "fr") assert.deepEqual([(await instruction.textContent()).trim(), (await rules.nth(1).locator("> button").last().textContent()).trim(), (await layout.textContent()).trim()], [fr.instruction.first, fr.mailRule.first, fr.layout.first]);
       await takeBack(page, instruction, copy.instruction, copy, ["automation", "removePolicy", { id: "p1", confirmed: true, decidedBy: "Camille Durand" }]);
       await page.locator(".auto-owner input").fill("");

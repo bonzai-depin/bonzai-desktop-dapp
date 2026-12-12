@@ -189,7 +189,7 @@ defineExpose({ show });
 .duty-closed-add label { flex: 0 1 320px; }
 .duty-closed { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 .duty-closed li { display: inline-flex; align-items: center; gap: var(--bz-space-1); padding: var(--bz-space-1) var(--bz-space-1) var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); font-size: var(--bz-type-body); color: var(--bz-fg); }
-.duty-x { display: inline-flex; align-items: center; justify-content: center; padding: var(--bz-space-1); border: 0; border-radius: var(--bz-r-sm); background: transparent; color: var(--bz-fg-mid); cursor: pointer; }
+.duty-x { font-family: var(--bz-font-ui); display: inline-flex; align-items: center; justify-content: center; padding: var(--bz-space-1); border: 0; border-radius: var(--bz-r-sm); background: transparent; color: var(--bz-fg-mid); cursor: pointer; }
 .duty-x:hover { color: var(--bz-fg); }
 .duty-x .material-symbols-outlined { font-size: var(--bz-type-18); }
 .duty-wide { grid-column: 1 / -1; }

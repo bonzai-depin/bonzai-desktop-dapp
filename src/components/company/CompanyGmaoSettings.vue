@@ -816,6 +816,7 @@ nav .bz-metric {
   outline: 2px solid var(--bz-accent);
 }
 .settings-row {
+  font-family: var(--bz-font-ui);
   display: flex;
   align-items: center;
   gap: 18px;
