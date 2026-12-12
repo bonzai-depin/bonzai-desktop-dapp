@@ -27,6 +27,7 @@
 </template>
 
 <script setup>
+import { isWeb } from '../services/host.js';
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useWeb3Store } from '../stores/web3.store.js';
 import { useI18n } from '../i18n/index.js';
@@ -40,7 +41,7 @@ const store = useWeb3Store();
 const dialog = ref(null);
 const busy = ref(false);
 const externalWallet = ref(false);
-const canSignIn = Boolean(window.electronAPI?.wallet?.open);
+const canSignIn = !isWeb && Boolean(window.electronAPI?.wallet?.open);
 const economyNetwork = CONFIG.networks[ECONOMY_NETWORK_KEY];
 const emailNetworkLimited = Number(economyNetwork.chainId) !== 1;
 let controller;

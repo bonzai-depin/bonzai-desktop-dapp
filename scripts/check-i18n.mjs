@@ -30,6 +30,7 @@ import { rcDownloadMessages } from '../src/i18n/rc-downloads.js'
 import { basketMessages } from '../src/i18n/basket.js'
 import { smartAgentMessages } from '../src/i18n/smart-agents.js'
 import { meshDeviceMessages } from '../src/i18n/mesh.js'
+import { webMessages } from '../src/i18n/web.js'
 import { publicMarketMessages } from '../src/i18n/public-markets.js'
 import { levelEditorMessages } from '../src/i18n/level-editor.js'
 import { companyScreenMessages } from '../src/i18n/screen-company.js'
@@ -64,6 +65,7 @@ const catalogs = Object.fromEntries(supportedLocales.map(({ code }) => [code, {
   ...roleplayPanelMessages[code],
   ...smartAgentMessages[code],
   ...meshDeviceMessages[code],
+  ...webMessages[code],
   ...publicMarketMessages[code],
   // The level editor ships EN/FR; other locales use the runtime's English fallback.
   ...(levelEditorMessages[code] || levelEditorMessages.en),

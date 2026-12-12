@@ -60,16 +60,17 @@
             </button>
           </div>
         </div>
-        <MeshPresence embedded :compact="sidebarCompact" />
+        <MeshPresence v-if="!isWeb" embedded :compact="sidebarCompact" />
       </div>
 
       <div class="bz-sidebar__nav-shell" :class="{ 'has-more': sidebarCanScroll && !sidebarAtBottom }">
       <div ref="sidebarNav" class="bz-sidebar__nav" @scroll="updateSidebarScrollState">
         <div class="bz-sidebar__group" data-tour="shell-nav">
           <span class="bz-sidebar__label">{{ i18n.t('nav.create') }}</span>
-          <button v-for="t in createItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" v-tip="sidebarCompact ? t.label : ''" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
+          <button v-for="t in createItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id, 'bz-sidebar__item--tagged': t.access }" v-tip="itemTip(t)" :aria-label="t.label" @click="openItem(t)" :aria-pressed="modelMode === t.id">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
             <span class="bz-sidebar__item-label">{{ t.label }}</span>
+            <span v-if="t.access" class="bz-access-pill" :class="`bz-access-pill--${t.access}`"><span class="material-symbols-outlined" aria-hidden="true">{{ t.access === 'desktop' ? 'lock' : 'cloud' }}</span><span class="bz-access-pill__label">{{ t.access === 'desktop' ? i18n.t('web.shell.desktop') : i18n.t('web.shell.openrouter') }}</span></span>
           </button>
           <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'roleplay' }" v-tip="sidebarCompact ? i18n.t('shellScreen.navRoleplay') : ''" :aria-label="i18n.t('shellScreen.navRoleplay')" @click="goToCompanionChat" :aria-pressed="modelMode === 'roleplay'"><span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">theater_comedy</span><span class="bz-sidebar__item-label">{{ i18n.t('shellScreen.navRoleplay') }}</span></button>
         </div>
@@ -82,40 +83,39 @@
           </button>
         </div>
 
-        <div class="bz-sidebar__group">
+        <div v-if="automateItems.length" class="bz-sidebar__group">
           <span class="bz-sidebar__label">{{ i18n.t('nav.automate') }}</span>
-          <button v-for="t in automateItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" v-tip="sidebarCompact ? t.label : ''" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
+          <button v-for="t in automateItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id, 'bz-sidebar__item--tagged': t.access }" v-tip="itemTip(t)" :aria-label="t.label" @click="openItem(t)" :aria-pressed="modelMode === t.id">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
             <span class="bz-sidebar__item-label">{{ t.label }}</span>
+            <span v-if="t.access" class="bz-access-pill" :class="`bz-access-pill--${t.access}`"><span class="material-symbols-outlined" aria-hidden="true">{{ t.access === 'desktop' ? 'lock' : 'cloud' }}</span><span class="bz-access-pill__label">{{ t.access === 'desktop' ? i18n.t('web.shell.desktop') : i18n.t('web.shell.openrouter') }}</span></span>
           </button>
         </div>
 
-        <div class="bz-sidebar__group">
+        <div v-if="trainItems.length" class="bz-sidebar__group">
           <span class="bz-sidebar__label">{{ i18n.t('nav.train') }}</span>
-          <button v-for="t in trainItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" v-tip="sidebarCompact ? t.label : ''" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
+          <button v-for="t in trainItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id, 'bz-sidebar__item--tagged': t.access }" v-tip="itemTip(t)" :aria-label="t.label" @click="openItem(t)" :aria-pressed="modelMode === t.id">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
             <span class="bz-sidebar__item-label">{{ t.label }}</span>
+            <span v-if="t.access" class="bz-access-pill" :class="`bz-access-pill--${t.access}`"><span class="material-symbols-outlined" aria-hidden="true">{{ t.access === 'desktop' ? 'lock' : 'cloud' }}</span><span class="bz-access-pill__label">{{ t.access === 'desktop' ? i18n.t('web.shell.desktop') : i18n.t('web.shell.openrouter') }}</span></span>
           </button>
         </div>
 
         <div class="bz-sidebar__group">
           <span class="bz-sidebar__label">{{ i18n.t('nav.help') }}</span>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'memory' }" v-tip="sidebarCompact ? i18n.t('nav.memory') : ''" :aria-label="i18n.t('nav.memory')" @click="modelMode = 'memory'" :aria-pressed="modelMode === 'memory'">
-            <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">neurology</span>
-            <span class="bz-sidebar__item-label">{{ i18n.t('nav.memory') }}</span>
+          <button v-for="t in helpItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id, 'bz-sidebar__item--tagged': t.access }" v-tip="itemTip(t)" :aria-label="t.label" @click="openItem(t)" :aria-pressed="modelMode === t.id">
+            <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
+            <span class="bz-sidebar__item-label">{{ t.label }}</span>
+            <span v-if="t.access" class="bz-access-pill" :class="`bz-access-pill--${t.access}`"><span class="material-symbols-outlined" aria-hidden="true">{{ t.access === 'desktop' ? 'lock' : 'cloud' }}</span><span class="bz-access-pill__label">{{ t.access === 'desktop' ? i18n.t('web.shell.desktop') : i18n.t('web.shell.openrouter') }}</span></span>
           </button>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'benchmark' }" v-tip="sidebarCompact ? i18n.t('shellScreen.navBenchmark') : ''" :aria-label="i18n.t('shellScreen.navBenchmark')" @click="modelMode = 'benchmark'" :aria-pressed="modelMode === 'benchmark'">
-            <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">speed</span>
-            <span class="bz-sidebar__item-label">{{ i18n.t('shellScreen.navBenchmark') }}</span>
-          </button>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'harness' }" v-tip="sidebarCompact ? i18n.t('nav.harness') : ''" :aria-label="i18n.t('nav.harness')" @click="modelMode = 'harness'" :aria-pressed="modelMode === 'harness'">
-            <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">device_hub</span>
-            <span class="bz-sidebar__item-label">{{ i18n.t('nav.harness') }}</span>
-          </button>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'licenses' }" v-tip="sidebarCompact ? i18n.t('nav.licenses') : ''" :aria-label="i18n.t('nav.licenses')" @click="modelMode = 'licenses'" :aria-pressed="modelMode === 'licenses'">
-            <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">article</span>
-            <span class="bz-sidebar__item-label">{{ i18n.t('nav.licenses') }}</span>
-          </button>
+        </div>
+
+        <div v-if="isWeb" class="bz-sidebar__group" data-tour="web-links">
+          <span class="bz-sidebar__label">{{ i18n.t('web.shell.group') }}</span>
+          <a v-for="t in webLinks" :key="t.id" class="bz-sidebar__item" :href="t.href" :target="t.external ? '_blank' : null" :rel="t.external ? 'noopener noreferrer' : null" v-tip="sidebarCompact ? { name: t.label, text: t.tip } : t.tip" :aria-label="t.label">
+            <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
+            <span class="bz-sidebar__item-label">{{ t.label }}</span>
+          </a>
         </div>
 
         <div class="bz-sidebar__group bz-sidebar__group--settings">
@@ -150,8 +150,10 @@
       </div>
 
       <div class="bz-sidebar__footer">
-
-
+        <a v-if="isWeb" class="bz-sidebar__download" :href="DESKTOP_DOWNLOAD_URL" target="_blank" rel="noopener noreferrer" data-tour="web-download" :aria-label="i18n.t('web.shell.download')" v-tip="i18n.t('web.shell.downloadTip')">
+          <span class="material-symbols-outlined" aria-hidden="true">download</span>
+          <span class="bz-sidebar__download-label">{{ i18n.t('web.shell.download') }}</span>
+        </a>
         <button type="button" class="bz-sidebar__footer-action bz-sidebar__model" data-tour="shell-model" @click="openBrowseModels" v-tip="{ name: i18n.t('network.browseModels'), text: i18n.t(alwaysLoaded ? 'shellScreen.modelLoadedTip' : 'shellScreen.modelTip') }">
           <span class="material-symbols-outlined bz-sidebar__model-icon" aria-hidden="true">neurology</span>
           <span class="bz-sidebar__model-name">{{ sidebarModelName || i18n.t('network.noModel') }}</span>
@@ -200,6 +202,7 @@
   <CommandPalette />
   <GenerationInspector />
   <FirstRunWelcome v-if="showFirstRun" @complete="completeFirstRun" />
+  <DesktopOffer v-if="isWeb" />
 
 
   <Teleport to="body">
@@ -216,7 +219,7 @@
             </div>
             <BzCloseButton size="md" :aria-label="i18n.t('shellScreen.networkClose')" @click="showNetworkModal = false" />
           </div>
-          <div class="network-modal-body"><NetworkSettings /></div>
+          <div class="network-modal-body"><NetworkSettings v-if="!isWeb" /><template v-else><ChatSources compact /><OpenRouterSettings /></template></div>
         </div>
       </div>
     </Transition>
@@ -297,33 +300,17 @@ import ThemeGallery from "./components/ThemeGallery.vue";
 import { startPublicSessions, stopPublicSessions } from "./services/chat/publicRuntime.js";
 import { defineAsyncComponent, ref, reactive, provide, computed, onMounted, onUnmounted, watch } from "vue";
 import GenerativeText from "./components/GenerativeText.vue";
-import GenerativeImage from "./components/GenerativeImage.vue";
-import GenerativeVideo from "./components/GenerativeVideo.vue";
-import GenerativeAudio from "./components/GenerativeAudio.vue";
-import PerformanceBenchmark from "./components/PerformanceBenchmark.vue";
-import Generative3D from "./components/Generative3D.vue";
-import GenerativeTraining from "./components/GenerativeTraining.vue";
-import ContributionOwnershipDashboard from "./components/ContributionOwnershipDashboard.vue";
-import Markets from "./components/Markets.vue";
 import GenerationCelebration from "./components/GenerationCelebration.vue";
 import ApplicationActivityBar from "./components/ApplicationActivityBar.vue";
-import Company from "./components/Company.vue";
-import HarnessView from "./components/HarnessView.vue";
-import ModelLicenses from "./components/ModelLicenses.vue";
-import RoleplayView from "./components/RoleplayView.vue";
-import SmartAgent from "./components/SmartAgent.vue";
 import BonzaiPulse from "./components/BonzaiPulse.vue";
 import BzCloseButton from "./components/BzCloseButton.vue";
 import LlmModelPickerModal from "./components/LlmModelPickerModal.vue";
 import CommandPalette from "./components/CommandPalette.vue";
 import GenerationInspector from "./components/GenerationInspector.vue";
-import AgentJobBoard from "./components/AgentJobBoard.vue";
 import LanguageSelector from "./components/LanguageSelector.vue";
-import RewardsView from "./components/RewardsView.vue";
 import { remoteInference, refreshRemoteInference } from './stores/remoteInference.js';
-import NetworkSettings from "./components/NetworkSettings.vue";
+import { isWeb, modeAvailable, modeAccess, openDesktopDownload, DESKTOP_DOWNLOAD_URL, FOLLOW_URL, CONTACT_URL } from './services/host.js';
 import MeshPresence from "./components/MeshPresence.vue";
-import FirstRunWelcome from "./components/FirstRunWelcome.vue";
 import ConnectionModal from "./components/ConnectionModal.vue";
 import { authService, userInitiatedReAuth, refreshToken } from "./services/auth.service.js";
 import { authVault } from "./services/authVault.service.js";
@@ -347,7 +334,28 @@ import { useI18n } from "./i18n/index.js";
 import { operationText } from "./i18n/operations.js";
 import { useModalAccessibility } from "./composables/useModalAccessibility.js";
 
+// A view is fetched when it is first opened: the shell and chat are all that load at start.
 const MemoryGraph = defineAsyncComponent(() => import("./components/MemoryGraph.vue"));
+const GenerativeImage = defineAsyncComponent(() => import("./components/GenerativeImage.vue"));
+const GenerativeVideo = defineAsyncComponent(() => import("./components/GenerativeVideo.vue"));
+const GenerativeAudio = defineAsyncComponent(() => import("./components/GenerativeAudio.vue"));
+const PerformanceBenchmark = defineAsyncComponent(() => import("./components/PerformanceBenchmark.vue"));
+const Generative3D = defineAsyncComponent(() => import("./components/Generative3D.vue"));
+const GenerativeTraining = defineAsyncComponent(() => import("./components/GenerativeTraining.vue"));
+const ContributionOwnershipDashboard = defineAsyncComponent(() => import("./components/ContributionOwnershipDashboard.vue"));
+const Markets = defineAsyncComponent(() => import("./components/Markets.vue"));
+const Company = defineAsyncComponent(() => import("./components/Company.vue"));
+const HarnessView = defineAsyncComponent(() => import("./components/HarnessView.vue"));
+const ModelLicenses = defineAsyncComponent(() => import("./components/ModelLicenses.vue"));
+const RoleplayView = defineAsyncComponent(() => import("./components/RoleplayView.vue"));
+const SmartAgent = defineAsyncComponent(() => import("./components/SmartAgent.vue"));
+const AgentJobBoard = defineAsyncComponent(() => import("./components/AgentJobBoard.vue"));
+const RewardsView = defineAsyncComponent(() => import("./components/RewardsView.vue"));
+const NetworkSettings = defineAsyncComponent(() => import("./components/NetworkSettings.vue"));
+const OpenRouterSettings = defineAsyncComponent(() => import("./components/OpenRouterSettings.vue"));
+const ChatSources = defineAsyncComponent(() => import("./components/web/ChatSources.vue"));
+const DesktopOffer = defineAsyncComponent(() => import("./components/web/DesktopOffer.vue"));
+const FirstRunWelcome = defineAsyncComponent(() => import("./components/FirstRunWelcome.vue"));
 
 export default {
   name: "App",
@@ -356,7 +364,7 @@ export default {
     PerformanceBenchmark, Generative3D, GenerativeTraining, RoleplayView, SmartAgent, Company, HarnessView,
     ContributionOwnershipDashboard, Markets, MemoryGraph, ModelLicenses, AgentJobBoard, LanguageSelector,
     BonzaiPulse, BzCloseButton, LlmModelPickerModal, CommandPalette,
-    GenerationInspector, RewardsView, NetworkSettings, MeshPresence,
+    GenerationInspector, RewardsView, NetworkSettings, OpenRouterSettings, ChatSources, DesktopOffer, MeshPresence,
     FirstRunWelcome, ConnectionModal,
   },
   setup() {
@@ -380,7 +388,8 @@ export default {
     const jobsEnabled = import.meta.env.VITE_ENABLE_EXPERIMENTAL_JOB_BOARD === "1";
     const modelMode = ref("chat");
     const firstRunKey = "bonzai.onboarding.v4.completed";
-    const showFirstRun = ref(localStorage.getItem(firstRunKey) !== "true");
+    // In a browser there is no model to pick at first run: the chat itself asks for the OpenRouter sign-in.
+    const showFirstRun = ref(!isWeb && localStorage.getItem(firstRunKey) !== "true");
     const completeFirstRun = (mode = "chat") => {
       localStorage.setItem(firstRunKey, "true");
       showFirstRun.value = false;
@@ -404,11 +413,22 @@ export default {
       element.scrollBy({ top: Math.max(120, element.clientHeight * 0.65), behavior: "smooth" });
     };
 
+    // In a browser a view that needs BonzAI Desktop stays listed and leads to the download; media views say they need OpenRouter.
+    const withAccess = item => ({ ...item, access: modeAccess(item.id) });
+    const itemTip = (item) => {
+      if (!item.access) return sidebarCompact.value ? item.label : '';
+      const text = item.access === 'desktop' ? i18n.t('web.shell.desktopTip', { what: item.label }) : i18n.t('web.shell.openrouterTip', { what: item.label });
+      return sidebarCompact.value ? { name: item.label, text } : text;
+    };
+    const openItem = (item) => {
+      if (item.access === 'desktop') { openDesktopDownload(); return; }
+      modelMode.value = item.id;
+    };
     const createItems = computed(() => [
       { id: "chat", label: i18n.t('nav.chat'), icon: "chat" }, { id: "image", label: i18n.t('nav.image'), icon: "image" },
       { id: "music", label: i18n.t('nav.audio'), icon: "headphones" }, { id: "video", label: i18n.t('nav.video'), icon: "movie" },
       { id: "game", label: i18n.t('nav.game'), icon: "sports_esports" },
-    ]);
+    ].map(withAccess));
     const earnItems = computed(() => [
       { id: "economy", label: i18n.t('nav.ownership'), icon: "account_tree" }, { id: "markets", label: i18n.t('nav.markets'), icon: "monitoring" },
       { id: "rewards", label: i18n.t('nav.rewards'), icon: "trophy" },
@@ -416,11 +436,20 @@ export default {
     const automateItems = computed(() => [
       { id: "agent", label: i18n.t('nav.agents'), icon: "automation" }, { id: "company", label: i18n.t('nav.company'), icon: "storefront" },
       ...(jobsEnabled ? [{ id: "jobs", label: i18n.t('nav.jobs'), icon: "work" }] : []),
-    ]);
+    ].map(withAccess));
     const trainItems = computed(() => [
       { id: "tune", label: i18n.t('nav.tune'), icon: "tune" }, { id: "uncensor", label: i18n.t('nav.uncensor'), icon: "lock_open" },
+    ].map(withAccess));
+    const helpItems = computed(() => [
+      { id: "memory", label: i18n.t('nav.memory'), icon: "neurology" }, { id: "benchmark", label: i18n.t('shellScreen.navBenchmark'), icon: "speed" },
+      { id: "harness", label: i18n.t('nav.harness'), icon: "device_hub" }, { id: "licenses", label: i18n.t('nav.licenses'), icon: "article" },
+    ].map(withAccess));
+    const webLinks = computed(() => [
+      { id: "x", label: i18n.t('web.shell.follow'), tip: i18n.t('web.shell.followTip'), icon: "open_in_new", href: FOLLOW_URL, external: true },
+      { id: "contact", label: i18n.t('web.shell.contact'), tip: i18n.t('web.shell.contactTip'), icon: "mail", href: CONTACT_URL, external: false },
+      { id: "download", label: i18n.t('web.shell.download'), tip: i18n.t('web.shell.downloadTip'), icon: "download", href: DESKTOP_DOWNLOAD_URL, external: true },
     ]);
-    const VALID_MODES = new Set(["chat", "image", "video", "music", "game", "roleplay", "agent", "tune", "uncensor", "datasets", "finetune", "robot-train-chat", "company", ...(jobsEnabled ? ["jobs"] : []), "harness", "economy", "markets", "rewards", "memory", "licenses", "benchmark"]);
+    const VALID_MODES = new Set(["chat", "image", "video", "music", "game", "roleplay", "agent", "tune", "uncensor", "datasets", "finetune", "robot-train-chat", "company", ...(jobsEnabled ? ["jobs"] : []), "harness", "economy", "markets", "rewards", "memory", "licenses", "benchmark"].filter(modeAvailable));
     const handleEarnAction = (id) => {
       if (id === "rewards") modelMode.value = "rewards";
       if (id === "economy") modelMode.value = "economy";
@@ -548,7 +577,7 @@ export default {
     };
 
     const openBrowseModels = () => {
-      if (remoteInference.active) { showNetworkModal.value = true; return; }
+      if (remoteInference.active || isWeb) { showNetworkModal.value = true; return; }
       showBrowseModels();
       window.dispatchEvent(new CustomEvent("bonzai:open-browse-models"));
     };
@@ -612,7 +641,7 @@ const companyModelSummary = computed(() => {
       // Named for what the slot opens (the model browser), not for the dock's "Team settings".
       return i18n.t("network.browseModels");
     });
-    const sidebarModelName = computed(() => remoteInference.active ? `OpenRouter · ${remoteInference.model}` : companyModelSummary.value || currentModelName.value || null);
+    const sidebarModelName = computed(() => remoteInference.provider === 'browser' ? i18n.t('web.sources.deviceName', { model: remoteInference.model }) : remoteInference.active ? `OpenRouter · ${remoteInference.model}` : isWeb ? i18n.t('web.noModel') : companyModelSummary.value || currentModelName.value || null);
     const alwaysLoaded = computed(() => modelStore.state.alwaysLoaded);
 
     const showThemeGallery = ref(false);
@@ -853,8 +882,8 @@ const companyModelSummary = computed(() => {
       teamActivityTarget, openTeamActivity,
       sidebarCompact, toggleSidebarCompact,
       networkDialog, authDialog, specsDialog,
-      i18n, modelMode, jobsEnabled, createItems, earnItems, automateItems, trainItems,
-      showFirstRun, completeFirstRun,
+      i18n, modelMode, jobsEnabled, createItems, earnItems, automateItems, trainItems, helpItems, webLinks, itemTip, openItem, DESKTOP_DOWNLOAD_URL,
+      showFirstRun, completeFirstRun, isWeb,
       sidebarNav, sidebarCanScroll, sidebarAtBottom, updateSidebarScrollState, scrollSidebarForward,
       handleEarnAction,
       systemValues, videoImageBase64, goAnimateToVideo, goToCompanionChat,
@@ -1214,6 +1243,60 @@ html, body {
   text-overflow: ellipsis;
 }
 
+/* ─── WEB ACCESS TAGS ───────────────────────────────────────────── */
+/* In a browser: a view that needs BonzAI Desktop, or one that works only with OpenRouter. */
+.bz-access-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--bz-space-1);
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 2px var(--bz-space-2);
+  border: 1px solid var(--bz-border);
+  border-radius: var(--bz-r-pill);
+  color: var(--bz-fg-low);
+  font-family: var(--bz-font-body);
+  font-size: var(--bz-size-micro);
+  font-weight: 500;
+  letter-spacing: var(--bz-track-eyebrow);
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+.bz-access-pill .material-symbols-outlined { font-size: var(--bz-size-micro) !important; }
+/* The tag sits under the label, so a long label or a long translation is never cut. */
+.bz-sidebar__item--tagged {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  row-gap: 2px;
+}
+.bz-sidebar__item--tagged .bz-sidebar__item-icon { grid-row: 1 / span 2; }
+.bz-sidebar__item--tagged .bz-access-pill { justify-self: start; margin-left: 0; max-width: 100%; }
+.bz-access-pill__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-access-pill--openrouter { border-color: var(--bz-info); background: var(--bz-info-soft); color: var(--bz-info); }
+
+.bz-sidebar__download {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bz-space-2);
+  min-height: 44px;
+  padding: var(--bz-space-2) var(--bz-space-3);
+  border-radius: var(--bz-r-sm);
+  background: var(--bz-control-selected-bg);
+  color: var(--bz-control-selected-fg);
+  font-family: var(--bz-font-display);
+  font-size: var(--bz-size-body);
+  font-weight: 800;
+  font-style: italic;
+  text-decoration: none;
+  transition: filter var(--bz-dur-fast) var(--bz-ease-out);
+}
+.bz-sidebar__download:hover { filter: brightness(1.08); }
+.bz-sidebar__download:focus-visible { outline: 2px solid var(--bz-fg); outline-offset: 2px; }
+.bz-sidebar__download .material-symbols-outlined { font-size: var(--bz-size-h3) !important; }
+a.bz-sidebar__item { text-decoration: none; }
+
 /* ─── SIDEBAR FOOTER ────────────────────────────────────────────── */
 .bz-sidebar__footer {
   padding: var(--bz-space-2) var(--bz-space-3) var(--bz-space-3);
@@ -1282,7 +1365,8 @@ html, body {
     padding: var(--bz-space-1) var(--bz-space-2) var(--bz-space-2);
   }
 
-  .bz-sidebar__specs {
+  .bz-sidebar__specs,
+  .bz-sidebar__download {
     grid-column: 1 / -1;
   }
 }
@@ -1856,6 +1940,10 @@ html, body {
 #bonzai.sidebar-compact .bz-sidebar__label { display: none; }
 #bonzai.sidebar-compact .bz-sidebar__item { justify-content: center; min-height: 44px; padding: 3px; }
 #bonzai.sidebar-compact .bz-sidebar__item-label { display: none; }
+#bonzai.sidebar-compact .bz-access-pill { position: absolute; top: 2px; right: 2px; margin: 0; padding: 1px; }
+#bonzai.sidebar-compact .bz-access-pill__label, #bonzai.sidebar-compact .bz-sidebar__download-label { display: none; }
+#bonzai.sidebar-compact .bz-sidebar__item { position: relative; }
+#bonzai.sidebar-compact .bz-sidebar__item--tagged { display: flex; }
 #bonzai.sidebar-compact .bz-sidebar__footer { display: flex; padding: 4px; }
 #bonzai.sidebar-compact .bz-sidebar__footer-action { justify-content: center; }
 #bonzai.sidebar-compact .bz-sidebar__serve-label, #bonzai.sidebar-compact .bz-sidebar__model-name, #bonzai.sidebar-compact .bz-sidebar__model-lock, #bonzai.sidebar-compact .bz-sidebar__specs { display: none; }

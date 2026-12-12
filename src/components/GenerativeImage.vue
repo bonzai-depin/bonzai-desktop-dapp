@@ -257,6 +257,7 @@ import { v4 as uuid } from "uuid";
 import useClipboard from "vue-clipboard3";
 import axios from "axios";
 import { io } from "socket.io-client";
+import { isWeb } from "../services/host.js";
 import { useInferenceRouter } from "../composables/useInferenceRouter.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -792,6 +793,8 @@ export default {
     let httpPollTimer = null;
 
     const socketOpts = {
+
+      autoConnect: !isWeb,
       transports: ["polling", "websocket"],
       upgrade: true,
       forceNew: true,
@@ -2177,6 +2180,8 @@ export default {
 .bz-image-history-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: var(--bz-space-2);
 }
 

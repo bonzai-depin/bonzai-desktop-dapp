@@ -185,6 +185,7 @@ import BzCloseButton from "../BzCloseButton.vue";
 import { useModalAccessibility } from "../../composables/useModalAccessibility.js";
 import { operationText } from "../../i18n/operations.js";
 import { i18n } from "../../i18n/index.js";
+import { isWeb, offerDesktop } from "../../services/host.js";
 
 export default {
   name: "CompanyConnectors",
@@ -291,6 +292,8 @@ export default {
     }
 
     function openAuth(c) {
+      // A connector's credentials live in the desktop's keychain: in a browser the visitor is offered BonzAI Desktop.
+      if (isWeb) { offerDesktop('connectors'); return; }
       authFor.value = c;
       authDraft.label = c.label || "";
       authDraft.accountIdentifier = c.accountIdentifier || (c.kind === 'chorus' ? 'sandbox' : '');

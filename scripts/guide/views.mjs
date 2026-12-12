@@ -21,13 +21,13 @@ const DIALOG = "a dialog: a tour never runs across a modal (G5); its controls fo
 export const VIEWS = [
   // A. Shell
   { id: "shell", kind: "view", name: "App shell: sidebar, activity bar, devices and the guided tour control", files: ["src/App.vue", ...at("LanguageSelector.vue", "ApplicationActivityBar.vue", "GuideControl.vue", "MeshPresence.vue", "MeshDevices.vue")], state: "swept", tour: "shell" },
-  { id: "shell-dialogs", kind: "dialog", name: "Shell dialogs: welcome, connection, palette, inspector, network, themes", files: at("FirstRunWelcome.vue", "ConnectionModal.vue", "CommandPalette.vue", "GenerationInspector.vue", "NetworkSettings.vue", "OpenRouterSettings.vue", "PipelineStatus.vue", "ThemeGallery.vue", "BzDatePicker.vue", "GenerationCelebration.vue"), state: "pending", reason: `${DIALOG}; ${PENDING}` },
+  { id: "shell-dialogs", kind: "dialog", name: "Shell dialogs: welcome, connection, palette, inspector, network, themes, desktop offer", files: at("FirstRunWelcome.vue", "ConnectionModal.vue", "CommandPalette.vue", "GenerationInspector.vue", "NetworkSettings.vue", "OpenRouterSettings.vue", "web/DesktopOffer.vue", "PipelineStatus.vue", "ThemeGallery.vue", "BzDatePicker.vue", "GenerationCelebration.vue"), state: "pending", reason: `${DIALOG}; ${PENDING}` },
   // Opened from the sidebar's model, the chat and the palette; the chat tour's model step says what it holds.
   { id: "model-library", kind: "dialog", name: "Model library", files: at("LlmModelPickerModal.vue"), state: "swept", tips: "every" },
   { id: "shared", kind: "part", name: "Shared controls: tables, empty states, pulse, close button", files: at("BonzaiDataTable.vue", "BonzaiEmptyState.vue", "BonzaiPulse.vue", "BzCloseButton.vue"), state: "pending", reason: `drawn inside every view; ${PENDING}` },
 
   // B. Creation
-  { id: "chat", kind: "view", name: "Chat", files: at("GenerativeText.vue", "chat/ChatHistoryRail.vue", "chat/ChatInput.vue", "chat/ChatLayout.vue", "chat/ChatMessage.vue", "chat/EmptyChat.vue"), state: "swept", tour: "chat" },
+  { id: "chat", kind: "view", name: "Chat", files: at("GenerativeText.vue", "chat/ChatHistoryRail.vue", "chat/ChatInput.vue", "chat/ChatLayout.vue", "chat/ChatMessage.vue", "chat/EmptyChat.vue", "web/ChatSources.vue"), state: "swept", tour: "chat" },
   { id: "image", kind: "view", name: "Image", files: at("GenerativeImage.vue", "generative/GenerativeWorkspace.vue"), state: "swept", tour: "image" },
   { id: "audio", kind: "view", name: "Audio", files: at("GenerativeAudio.vue"), state: "swept", tour: "audio" },
   { id: "video", kind: "view", name: "Video", files: at("GenerativeVideo.vue"), state: "swept", tour: "video" },

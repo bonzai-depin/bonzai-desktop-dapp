@@ -13,7 +13,6 @@ import { confirmedReceipt } from './transactionReceipt.js';
 import { mintLicenseStatus, resolveMintMediaBytes, validateMintFormat } from './mintValidation.js';
 import { ethers } from 'ethers';
 import { uploadGLBArtifact } from '../components/gen3d/glbExport.js';
-import { buildPortableAsset } from './portableAsset.service.js';
 import { portableManifest, sha256Hex, webPlayPageUrl, webPlayUrl } from './portableAsset.js';
 import { fetchPermanent } from './ipfsGateways.js';
 import { storageService } from './storage.service.js';
@@ -177,6 +176,8 @@ export async function mintContent({
     if (inferenceType === 'object') {
       onProgress('upload', 'Preparing the 3D model and its playable page...', 3);
       if (content !== generation.threeCode) throw new Error('The selected 3D source does not match its metadata. Reopen the selected asset.');
+      // The 3D exporter and three.js are fetched only when a 3D work is minted.
+      const { buildPortableAsset } = await import('./portableAsset.service.js');
       portable = await buildPortableAsset({ code: generation.threeCode, title, kind: generation.assetKind || generation.type, brief: prompt || '',
         time: generation.time, weather: generation.weather, onProgress: message => onProgress('upload', message, 4) });
       contentType = 'application/javascript';

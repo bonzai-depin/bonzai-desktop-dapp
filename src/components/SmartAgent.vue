@@ -120,6 +120,7 @@
                   v-if="!isCompanionDemo && modelAvailabilityChecked && (hasMissingModels || downloads.active)"
                   data-tour="agent-create-models"
                   :items="downloadRequirementItems"
+                  :category="webRequirementKind"
                   :active="downloads.active"
                   cancellable
                   :cancelling="isCancellingDownloads"
@@ -149,6 +150,7 @@
               <div v-if="!isCompanionDemo && modelAvailabilityChecked && (hasMissingModels || downloads.active)" class="agent-runner-requirements">
                 <DownloadRequirement
                   :items="downloadRequirementItems"
+                  :category="webRequirementKind"
                   :active="downloads.active"
                   cancellable
                   :cancelling="isCancellingDownloads"
@@ -430,6 +432,8 @@ import LiveStreamerSkill from "./skills/LiveStreamerSkill.vue";
 import { loadSmartAgents, smartAgentCatalog } from "../services/smartAgentCatalog.js";
 import { checkSlotPurchases } from "../services/agentSlotMint.js";
 import DownloadRequirement from "./DownloadRequirement.vue";
+import { isWeb } from "../services/host.js";
+import { remoteRequirementSatisfied } from "../stores/remoteInference.js";
 import RobinhoodCouncil from "./RobinhoodCouncil.vue";
 import { hubFileUrl } from "../shared/hubRevisions.js";
 import {
@@ -856,12 +860,21 @@ export default {
     const hasMissingModels = computed(() => {
       return missingModels.value.length > 0;
     });
+    // What the web's card asks the visitor to choose: the kind of the first requirement still unmet.
+    const webRequirementKind = computed(() => {
+      const model = missingModels.value[0];
+      if (!isWeb || !model) return undefined;
+      const key = model.parentKey || model.key || '';
+      return model.type === 'llm' && !model.parentKey ? 'language' : key.startsWith('image_') ? 'image' : key.startsWith('video_') ? 'video' : key.startsWith('audio_') ? 'audio' : ['vision', 'ocr'].includes(key) ? 'vision' : undefined;
+    });
 
     const desktopDownloadRequired = computed(() => !window.electronAPI?.downloadModel
       && missingModels.value.some((model) => model.type === 'llm'));
 
     // Check if a model is ready/available
     const isModelReady = (model) => {
+      // In a browser nothing is downloaded: a requirement is met when the account's model for it is chosen.
+      if (isWeb) return remoteRequirementSatisfied(model);
       // For LLM models, check file availability - default to NOT available until checked
       if (model.type === "llm") {
         if (!modelAvailabilityChecked.value) return false;
@@ -1963,6 +1976,7 @@ export default {
       skillModelRequirements,
       missingModels,
       hasMissingModels,
+      webRequirementKind,
       modelAvailability,
       modelReadinessDetails,
       modelAvailabilityChecked,

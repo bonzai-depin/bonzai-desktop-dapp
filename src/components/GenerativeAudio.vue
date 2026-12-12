@@ -866,6 +866,7 @@ import { v4 as uuid } from "uuid";
 import useClipboard from "vue-clipboard3";
 import axios from "axios";
 import { io } from "socket.io-client";
+import { isWeb } from "../services/host.js";
 import { useInferenceRouter } from "../composables/useInferenceRouter.js";
 import {
   generationStore,
@@ -1942,6 +1943,8 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
     let httpPollTimer = null;
 
     const socketOpts = {
+
+      autoConnect: !isWeb,
       transports: ["polling", "websocket"],
       upgrade: true,
       forceNew: true,
@@ -3997,6 +4000,6 @@ input.music-toggle[type="checkbox"]:checked + label { border: 1px solid var(--bz
 .audio-history { margin-top:var(--bz-space-7); }
 .audio-history-head { display:flex; justify-content:space-between; align-items:center; gap:var(--bz-space-4); flex-wrap:wrap; margin:0 0 var(--bz-space-3); padding:0; }
 .audio-history-head h2 { margin:0; text-align:left; }
-.audio-history-head__actions { display:flex; align-items:center; gap:var(--bz-space-2); margin:0; }
+.audio-history-head__actions { display:flex; align-items:center; flex-wrap:wrap; max-width:100%; gap:var(--bz-space-2); margin:0; }
 .music-duration-estimate { margin: var(--bz-space-2) 0 0; color: var(--bz-text-muted); font-family: inherit; font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); text-align: left; }
 </style>

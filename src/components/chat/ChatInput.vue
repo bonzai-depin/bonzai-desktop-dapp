@@ -444,6 +444,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: var(--bz-space-3);
+  flex-wrap: wrap;
 }
 .bz-input__tools {
   display: flex;
@@ -487,7 +488,12 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: var(--bz-space-3);
+  /* On a phone the actions take their own line, whole, instead of squeezing their labels. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
 }
+.bz-input__send > * { flex: 0 0 auto; white-space: nowrap; }
 .bz-input__shortcut {
   color: var(--bz-fg-low);
 }

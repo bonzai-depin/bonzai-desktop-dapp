@@ -205,7 +205,7 @@
 
                 <!-- PRODUCTION: what a generation goes on to make, and at what resolution it paints -->
                 <div class="bz-3d-production">
-                  <div class="bz-3d-control-group bz-3d-control-group--model" data-model-choice>
+                  <div v-if="!isWeb" class="bz-3d-control-group bz-3d-control-group--model" data-model-choice>
                     <div class="bz-3d-control-head"><span>{{ $t('levelEditor.model') }}</span></div>
                     <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.model')">
                       <button v-for="option in modelOptions" :key="option.id" type="button" class="bz-3d-option" :class="{ 'is-selected': modelChoice === option.id }" :aria-pressed="modelChoice === option.id" :disabled="isLoading" v-tip="modelHint(option)" @click="chooseModel(option.id)">{{ option.label }}</button>
@@ -804,6 +804,7 @@ import { routeFlaskRequest } from "../services/inferenceRouter.service.js";
 import useClipboard from "vue-clipboard3";
 import axios from "axios";
 import { io } from "socket.io-client";
+import { isWeb } from "../services/host.js";
 import {
   addObjectInference,
   replaceObjectInference,
@@ -1986,6 +1987,7 @@ export default {
     let httpPollTimer = null;
 
     const socketOpts = {
+      autoConnect: !isWeb,
       transports: ["polling", "websocket"],
       reconnection: true,
       reconnectionDelay: 1000,
@@ -6156,7 +6158,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       performancePresets,
       currentPerformance,
       modelOptions,
-      modelChoice,
+      modelChoice, isWeb,
       chooseModel,
       modelHint,
       setPerformance,

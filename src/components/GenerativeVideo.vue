@@ -405,6 +405,7 @@ import axios from "axios";
 import { videoReuseSettings } from "../services/videoReuse.js";
 import { enhanceVideo, videoEnhanceSource } from "../services/videoEnhance.js";
 import { io } from "socket.io-client";
+import { isWeb } from "../services/host.js";
 import { useInferenceRouter } from "../composables/useInferenceRouter.js";
 import AccessRequirements from "./AccessRequirements.vue";
 import { recordedMintGeneration } from "../services/mintValidation.js";
@@ -967,6 +968,8 @@ export default {
     let httpPollTimer = null;
 
     const socketOpts = {
+
+      autoConnect: !isWeb,
       transports: ["polling", "websocket"],
       upgrade: true,
       forceNew: true,
@@ -2970,6 +2973,6 @@ ol.chat li {
 .video-history { margin-top: var(--bz-space-7); }
 .video-history-head { display: flex; justify-content: space-between; align-items: center; gap: var(--bz-space-4); flex-wrap: wrap; margin: 0 0 var(--bz-space-3); padding: 0; }
 .video-history-head h2 { margin: 0; text-align: left; }
-.video-history-head__actions { display: flex; align-items: center; gap: var(--bz-space-2); margin: 0; }
+.video-history-head__actions { display: flex; align-items: center; flex-wrap: wrap; max-width: 100%; gap: var(--bz-space-2); margin: 0; }
 .bz-origin-pill:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 </style>

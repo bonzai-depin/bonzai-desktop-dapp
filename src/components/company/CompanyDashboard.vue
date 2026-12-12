@@ -338,7 +338,7 @@
               <CompanyWorkflowProgress v-if="item.type === 'issue'" :stages="taskProgress(item.issue)" :issue="item.issue" />
               <CompanyQuestion v-if="item.type === 'issue' && item.issue.execution?.agent?.status === 'waiting_owner'" inline :issue="item.issue" :company-id="charter.id" :team-name="charter.name" @answered="store.refreshActive()" />
               <p v-if="item.type === 'issue' && item.issue.execution?.agent?.status === 'waiting_team'" class="work-todo__copy">{{ $ui('Waiting for another team') }} · {{ item.issue.execution.agent.wait.reason }} <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="openChannelByKey('team-exchanges')">{{ $ui('Open conversation') }}</button></p>
-              <p v-if="item.type === 'issue' && item.issue.lastError" class="work-todo__copy" role="status">{{ shownError(item.issue.lastError, i18n.state.locale) }}</p>
+              <p v-if="item.type === 'issue' && item.issue.lastError" class="work-todo__copy" role="status">{{ issueError(item.issue) }}</p>
               <div v-if="item.type === 'goal'" class="work-todo__progress">
                 <div class="goal-progress-bar">
                   <div class="goal-progress-bar__fill" :style="{ width: goalProgress(item.goal).pct + '%' }"></div>
@@ -1809,6 +1809,7 @@ export default {
     }
     // What the task is about, for a person: never the instructions written for the agent.
     function issueDescription(issue) { return taskDescription(issue, i18n.state.locale); }
+    function issueError(issue) { return shownError(issue.lastError, i18n.state.locale); }
     function sentenceCaseTask(value) {
       const text = String(value || "").trim();
       if (!text) return "";
@@ -2702,7 +2703,7 @@ export default {
     }
 
     return {
-      workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, viewRow, shownGroups, moreViews, moreCount, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
+      issueError, workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, viewRow, shownGroups, moreViews, moreCount, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
       inboxReview, inboxWorkspace, openCompanyIntake, reviewReceived, awaitsReview, marketReady, hiring, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, registerQuery, openCited, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,

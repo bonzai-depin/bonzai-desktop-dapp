@@ -46,7 +46,11 @@
     "test:chat": "node --test test/chat-capabilities.test.mjs test/public-sessions.test.mjs test/model-context.test.mjs test/qwen4-3d-model.test.mjs",
     "test:roleplay": "node --test test/roleplay-journey.test.mjs test/roleplay-journey.browser.test.mjs test/roleplay-studio.browser.test.mjs test/roleplay-chat-notices.browser.test.mjs test/roleplay-composer.browser.test.mjs test/roleplay-video.browser.test.mjs test/roleplay-voice-plan.browser.test.mjs test/roleplay-scenarios.test.mjs test/roleplay-profile.test.mjs test/roleplay-media-policy.test.mjs test/roleplay-video.test.mjs",
     "test:workflows": "node scripts/test-workflows.mjs",
-    "test:workflows:ui": "node scripts/test-workflows.mjs --browser"
+    "test:workflows:ui": "node scripts/test-workflows.mjs --browser",
+    "start:web": "vite --config vite.web.config.ts --port 5180",
+    "build:web": "vite build --config vite.web.config.ts --outDir .vite/web",
+    "test:web": "node --test test/web-bridge.test.mjs test/web-sqlite.test.mjs",
+    "pack:web": "node scripts/pack-web.mjs"
   },
   "keywords": [],
   "author": {
@@ -157,6 +161,8 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "@libp2p/peer-record": "7.0.25",
     "@libp2p/interface": "1.7.0",
+    "@wllama/wllama": "3.1.1",
+    "sql.js": "1.13.0",
     "@x402/evm": "2.25.0",
     "@x402/svm": "2.25.0",
     "@x402/core": "2.25.0",

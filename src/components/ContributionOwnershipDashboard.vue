@@ -61,6 +61,7 @@ import ProtocolGuide from './ProtocolGuide.vue'
 import { protocolGuideState } from '../services/protocolNavigation.js'
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import axios from 'axios'
+import { isWeb } from '../services/host.js'
 import { CONFIG, ECONOMY_NETWORK_KEY } from '../config/web3.config.js'
 import { allInferences, initializeStore } from '../stores/inferenceStore.js'
 import { loadContributionLedger } from '../services/contribution.service.js'
@@ -104,8 +105,8 @@ async function refreshDashboard() {
   loading.value = true; errors.value = []
   const timeout = promise => { let timer; return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 12000) })]).finally(() => clearTimeout(timer)) }
   const results = await Promise.allSettled([
-    timeout(initializeStore()), Promise.resolve().then(() => loadContributionLedger()), timeout(memoryService.getUserMemory()),
-    axios.get(`${API_BASE}/training/models`, { timeout: 10000, signal: request.signal }),
+    timeout(initializeStore()), Promise.resolve().then(() => loadContributionLedger()), isWeb ? Promise.resolve(null) : timeout(memoryService.getUserMemory()),
+    isWeb ? Promise.resolve({ data: { models: [] } }) : axios.get(`${API_BASE}/training/models`, { timeout: 10000, signal: request.signal }),
     walletAddress.value && stakingConfigured.value ? timeout(bonzaiStakingService.fetchPosition()) : Promise.resolve(),
   ])
   if (disposed || controller !== request) return

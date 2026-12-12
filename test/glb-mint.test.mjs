@@ -37,6 +37,7 @@ globalThis.__glbMintMocks=mocks;
 let source=await readFile(new URL('../src/services/contentNFT.service.js',import.meta.url),'utf8');
 source=source.replace(/^import[\s\S]*?from ['"][^'"]+['"];\s*$/gm,'');
 source=source.replace("const { MODEL_REQUIREMENTS } = await import('../skills/flagship.js');",'const MODEL_REQUIREMENTS = {};');
+{const fetched="      const { buildPortableAsset } = await import('./portableAsset.service.js');\n";assert.equal(source.split(fetched).length,2,'the 3D exporter is fetched once, at the 3D mint');source=source.replace(fetched,'');}
 source=source.replaceAll('console.warn(', 'silentLog(').replaceAll('console.error(', 'silentLog(');
 source=`const silentLog=()=>{};const {${Object.keys(mocks).join(',')}}=globalThis.__glbMintMocks;\nconst brandTextUrl='',brandImageUrl='',brandAudioUrl='',brandVideoUrl='',brand3DUrl='',logoUrl='';\n`+source;
 const {mintContent}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);

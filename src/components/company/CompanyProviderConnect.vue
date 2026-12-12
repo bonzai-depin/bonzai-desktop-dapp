@@ -6,6 +6,7 @@ import { useModalAccessibility } from '../../composables/useModalAccessibility.j
 import { operationError, operationText } from '../../i18n/operations.js';
 import { i18n } from '../../i18n/index.js';
 import BzCloseButton from '../BzCloseButton.vue';
+import { isWeb, offerDesktop } from '../../services/host.js';
 
 const props = defineProps({ companyId: { type: String, required: true }, connector: { type: Object, required: true } });
 const emit = defineEmits(['close', 'connected']);
@@ -18,6 +19,8 @@ const ui = text => operationText(text, i18n.state.locale);
 let disposed = false;
 useModalAccessibility(dialog, { onClose: close });
 onMounted(async () => {
+  // Provider sign-in keeps its tokens in the desktop's keychain: in a browser the visitor is offered BonzAI Desktop.
+  if (isWeb) { offerDesktop('connectors'); emit('close'); return; }
   try {
     if (!api()?.oauthStatus) throw new Error('Restart BonzAI to enable provider sign-in.');
     configured.value = (await api().oauthStatus({ kind: props.connector.kind })).ready;

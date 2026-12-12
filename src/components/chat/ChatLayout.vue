@@ -252,6 +252,8 @@ onMounted(() => scrollToBottom(true));
   min-width: 0;
   min-height: 0;
   display: grid;
+  /* One column that may shrink: a wide header wraps instead of widening the chat past a phone's screen. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   overflow: hidden;

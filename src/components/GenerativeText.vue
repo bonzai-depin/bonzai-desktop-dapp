@@ -51,7 +51,7 @@
                   {{ isHistoryCollapsed ? 'left_panel_open' : 'left_panel_close' }}
                 </span>
               </button>
-              <button type="button" class="bz-btn bz-btn--ghost" @click="openModelPicker">
+              <button v-if="!isWeb" type="button" class="bz-btn bz-btn--ghost" @click="openModelPicker">
                 <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>{{ $t('chatScreen.openModel') }}
               </button>
               <span class="bz-text-chat__files" data-tour="chat-files">
@@ -93,7 +93,11 @@
           </div>
 
           <!-- A downloaded selection loads on its own; a download always needs an explicit action. -->
-          <div v-if="!isChatReady" class="bz-text-chat__setup">
+          <!-- In a browser: the two ways to chat, on this device or with OpenRouter. -->
+          <div v-if="!isChatReady && isWeb" class="bz-text-chat__setup">
+            <ChatSources />
+          </div>
+          <div v-else-if="!isChatReady" class="bz-text-chat__setup">
             <DownloadRequirement category="language"
               :items="[currentModel]"
               :active="!!modelDownloading[currentModel.filename]"
@@ -107,7 +111,7 @@
               :action-label="modelAvailabilityMap[currentModel.filename] ? $t(isLoading ? 'common.loading' : 'rcDownloads.loadModel') : ''"
               @download="handleRecommendedModel(currentModel)"
             />
-            <button type="button" class="bz-btn bz-btn--ghost" @click="openModelPicker">
+            <button v-if="!isWeb" type="button" class="bz-btn bz-btn--ghost" @click="openModelPicker">
               {{ $t('rcDownloads.chooseModel') }}
             </button>
             <p v-if="!desktopModelsAvailable" class="bz-meta" role="status">{{ $t('rcWorkflows.desktopModelRequired') }}</p>
@@ -294,7 +298,7 @@
             </label>
           </div>
           <p v-if="remoteInference.active" class="bz-meta bz-text-chat__remote">
-            <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t('chatScreen.remoteNote') }}
+            <span class="material-symbols-outlined" aria-hidden="true">{{ remoteInference.provider === 'browser' ? 'memory' : 'cloud' }}</span>{{ $t(remoteInference.provider === 'browser' ? 'web.sources.deviceNote' : 'chatScreen.remoteNote') }}
           </p>
           <ChatInput
             ref="chatInputRef"
@@ -391,6 +395,8 @@ import GenerationDrafts from "./generative/GenerationDrafts.vue";
 import ConfirmToast from "./generative/ConfirmToast.vue";
 import { useGenerationDraft } from "../composables/useGenerationDraft.js";
 import { visibleText } from "../shared/visibleText.js";
+import { isWeb } from "../services/host.js";
+import ChatSources from "./web/ChatSources.vue";
 import { reportOperation } from "../stores/activityStore.js";
 import { localizedCodeBlockPlugin } from "../shared/markdownCode.js";
 import { tipRendered } from "../services/guide/tooltip.js";
@@ -542,7 +548,7 @@ import { i18n } from "../i18n/index.js";
 
 export default {
   name: "GenerativeText",
-  components: { GenerationDrafts, DownloadRequirement, ConfirmToast,
+  components: { GenerationDrafts, DownloadRequirement, ConfirmToast, ChatSources,
     BzCloseButton,
     VueMarkdown,
     GenerativeImage,
@@ -1842,7 +1848,8 @@ export default {
       try {
         let assistantResult;
         let tokenCount = 0;
-        let routingMode = remoteInference.active ? 'remote' : 'local'; // 'local' | 'remote' | 'private'
+        // A model running in this browser answers on this device: it is not a remote answer.
+        let routingMode = remoteInference.active && remoteInference.provider !== 'browser' ? 'remote' : 'local'; // 'local' | 'remote' | 'private'
         const startTime = performance.now();
 
         // Check if we have an attached image and current model is multimodal
@@ -2304,6 +2311,7 @@ export default {
 
     const generationDraft = useGenerationDraft({ form, chatParams, currentModel, attachedImage, reasoningEnabled });
     return {
+      isWeb,
       generationDraft,
       remoteInference,
       downloadProgress,
@@ -2580,6 +2588,9 @@ export default {
   align-items: center;
   gap: var(--bz-space-2);
 }
+/* On a phone the header's actions wrap to a second line; no label breaks. */
+.bz-text-chat__head-actions { flex-wrap: wrap; }
+.bz-text-chat__head-actions > * { flex: 0 0 auto; white-space: nowrap; }
 
 .bz-text-chat__gate {
   padding: var(--bz-space-4) var(--bz-space-4) 0;

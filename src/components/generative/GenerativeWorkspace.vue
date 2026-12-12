@@ -322,6 +322,7 @@ const emit = defineEmits(["update:modelValue"]);
 }
 .bz-workspace__history-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--bz-space-3);

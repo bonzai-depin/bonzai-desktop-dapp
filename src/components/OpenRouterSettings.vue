@@ -1,13 +1,22 @@
 <template>
   <section class="remote-settings" aria-label="Consumer inference source">
     <h3 class="bz-h3">Inference Source</h3>
-    <div class="remote-sources" role="group" aria-label="Inference source">
+    <div v-if="!web" class="remote-sources" role="group" aria-label="Inference source">
       <button class="bz-btn" :class="source === 'network' ? 'bz-btn--primary' : 'bz-btn--ghost'" @click="source = 'network'">BonzAI Network</button>
       <button class="bz-btn" :class="source === 'openrouter' ? 'bz-btn--primary' : 'bz-btn--ghost'" @click="source = 'openrouter'">OpenRouter</button>
     </div>
     <template v-if="source === 'openrouter'">
-      <p class="remote-note">Choose models for creation, roleplay and Smart Workflows. Unselected media categories run locally.</p>
-      <form v-if="!remoteInference.connected" class="remote-connect" @submit.prevent="connect">
+      <p v-if="web" class="remote-note">{{ t('web.settings.intro') }}</p>
+      <p v-else class="remote-note">Choose models for creation, roleplay and Smart Workflows. Unselected media categories run locally.</p>
+      <div v-if="web && !signedIn" class="remote-connect">
+        <button type="button" class="bz-btn bz-btn--primary remote-signin" :disabled="busy" v-tip="t('web.settings.signInTip')" @click="signIn">
+          <svg class="remote-signin__logo" viewBox="0 0 401.4 293.7" fill="currentColor" aria-hidden="true"><path d="M303.9475,17.19926c42.79734,0,77.48933,34.69327,77.48933,77.48933s-34.69199,77.48933-77.48933,77.48933l76.86166,76.86244c9.76367,9.76313,2.84903,26.45667-10.95697,26.45667h-220.88335c-71.32686,0-129.14889-57.82202-129.14889-129.14889S77.64197,17.19926,148.96884,17.19926h154.97866ZM148.96884,68.85881c-42.79607,0-77.48933,34.69327-77.48933,77.48933s34.69327,77.48933,77.48933,77.48933,77.48933-34.69327,77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z"/></svg>
+          {{ busy ? t('web.settings.opening') : t('web.signInTitle') }}
+        </button>
+        <label class="remote-consent"><input v-model="remember" type="checkbox" />{{ t('web.settings.stay') }}</label>
+        <p class="remote-note">{{ t('web.settings.keyNote') }}</p>
+      </div>
+      <form v-else-if="!signedIn" class="remote-connect" @submit.prevent="connect">
         <label>OpenRouter API Key<input v-model="apiKey" type="password" autocomplete="off" placeholder="Paste your API key" class="bz-input" /></label>
         <p class="remote-note">Use a key with a spending limit. Your key is encrypted on this device; charges go to your OpenRouter account.</p>
         <div class="remote-actions"><button type="button" class="bz-btn bz-btn--ghost" @click="openKeys">Create a capped key ↗</button><button class="bz-btn bz-btn--primary" :disabled="busy || !apiKey.trim()">{{ busy ? 'Connecting…' : 'Connect OpenRouter' }}</button></div>
@@ -19,7 +28,8 @@
         <div class="remote-media-grid">
           <label v-for="category in mediaCategories" :key="category.id">{{ category.label }}
             <select v-model="mediaModels[category.id]" class="bz-select" :aria-label="category.label" @focus="loadMedia(category.id)">
-              <option value="">Local engine</option>
+              <option v-if="web" value="">{{ t('web.settings.notSelected') }}</option>
+              <option v-else value="">Local engine</option>
               <option v-if="mediaModels[category.id] && !mediaCatalog[category.id]?.some(m => m.id === mediaModels[category.id])" :value="mediaModels[category.id]">{{ mediaModels[category.id] }}</option>
               <option v-for="item in mediaCatalog[category.id] || []" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select>
@@ -27,7 +37,8 @@
         </div>
         <label v-if="mediaModels.speech">Speech voice<input v-model="speechVoice" class="bz-input" placeholder="Provider voice ID"  /></label>
         <details v-if="mediaModels.speech && voices.length" class="remote-voices"><summary>Choose a voice</summary><div role="group" aria-label="Available voices"><button v-for="voice in voices" :key="voice" type="button" class="bz-btn" :class="speechVoice === voice ? 'bz-btn--primary' : 'bz-btn--ghost'" :aria-pressed="speechVoice === voice" @click="speechVoice = voice">{{ voice }}</button></div></details>
-        <p class="remote-note">3D scenes use the language model. Music and training use BonzAI engines. Video duration and aspect ratio must be supported by the selected model.</p>
+        <p v-if="web" class="remote-note">{{ t('web.settings.musicDesktop') }}</p>
+        <p v-else class="remote-note">3D scenes use the language model. Music and training use BonzAI engines. Video duration and aspect ratio must be supported by the selected model.</p>
         <p v-if="videoModel" class="remote-note">Video: {{ (videoModel.supported_durations || []).join(', ') }} seconds · {{ (videoModel.supported_aspect_ratios || []).join(', ') }}</p>
         <details v-if="videoJobs.length"><summary>Video jobs · {{ videoJobs.length }}</summary><div v-for="job in videoJobs" :key="job.id" class="remote-account"><span>{{ job.model }} · {{ job.status }}</span><button class="bz-btn bz-btn--ghost" :disabled="busy" @click="resumeVideo(job.id)">Recover video</button></div><video v-if="recoveredVideo" :src="recoveredVideo" controls class="remote-video" /></details>
         <label>Maximum output tokens<input v-model.number="maxTokens" class="bz-input" type="number" min="128" max="32768" step="128" /></label>
@@ -35,15 +46,22 @@
       </template>
     </template>
     <p v-else class="remote-note">Use the providers selected below for BonzAI Network inference.</p>
-    <p v-if="error" role="alert" class="remote-error">{{ error }}</p>
+    <p v-if="error || remoteInference.signInError" role="alert" class="remote-error">{{ error || remoteInference.signInError }}</p>
     <p v-if="saved" role="status" class="remote-note">Inference source saved.</p>
-    <button class="bz-btn bz-btn--primary" :disabled="busy || (source === 'openrouter' && (!remoteInference.connected || !model || !consent))" @click="save">Use {{ source === 'openrouter' ? 'OpenRouter' : 'BonzAI Network' }}</button>
+    <button class="bz-btn bz-btn--primary" :disabled="busy || (source === 'openrouter' && (!signedIn || !model || !consent))" @click="save">Use {{ source === 'openrouter' ? 'OpenRouter' : 'BonzAI Network' }}</button>
   </section>
 </template>
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { remoteInference, refreshRemoteInference } from '../stores/remoteInference.js';
+import { useI18n } from '../i18n/index.js';
+const { t } = useI18n();
 const api = window.electronAPI?.openRouter;
+// In a browser the user signs in on openrouter.ai, and OpenRouter is the only inference source.
+const web = api?.web === true, remember = ref(false);
+// On the web chat may be answered on this device: `connected` then says the bridge answers, not that an account is signed in.
+const signedIn = computed(() => (web ? remoteInference.signedIn === true : remoteInference.connected));
+const signIn = () => run(() => api.signIn({ remember: remember.value }));
 const source = ref('network'), apiKey = ref(''), model = ref(''), maxTokens = ref(2048), consent = ref(false), busy = ref(false), error = ref(''), saved = ref(false), models = ref([]), account = ref(null);
 const mediaCategories = [{ id: 'image', label: 'Images' }, { id: 'speech', label: 'Speech' }, { id: 'video', label: 'Video' }, { id: 'vision', label: 'Image analysis' }];
 const mediaModels = ref({ image: '', speech: '', video: '', vision: '' }), mediaCatalog = ref({}), speechVoice = ref(''), videoJobs = ref([]), recoveredVideo = ref('');
@@ -67,7 +85,7 @@ const disconnect = () => run(async () => { await api.disconnect(); await refresh
 // Vue refs contain reactive proxies; IPC requires a plain media-selection map.
 const save = () => run(async () => { await api.configure({ source: source.value, model: model.value, mediaModels: { ...mediaModels.value }, speechVoice: speechVoice.value, maxTokens: maxTokens.value, consent: consent.value }); await refreshRemoteInference(); saved.value = true; });
 const openKeys = () => window.electronAPI?.openExternal?.('https://openrouter.ai/settings/keys');
-onMounted(() => run(async () => { if (!api) throw new Error('Restart BonzAI to enable OpenRouter settings.'); await refreshRemoteInference(); mediaModels.value = { image: '', speech: '', video: '', vision: '', ...(remoteInference.mediaModels || {}) }; speechVoice.value = remoteInference.speechVoice || ''; source.value = remoteInference.source; model.value = remoteInference.model || ''; maxTokens.value = remoteInference.maxTokens; consent.value = remoteInference.consent === true; if (remoteInference.connected) await load(); }));
+onMounted(() => run(async () => { if (!api) throw new Error('Restart BonzAI to enable OpenRouter settings.'); await refreshRemoteInference(); mediaModels.value = { image: '', speech: '', video: '', vision: '', ...(remoteInference.mediaModels || {}) }; speechVoice.value = remoteInference.speechVoice || ''; source.value = web ? 'openrouter' : remoteInference.source; model.value = (web ? remoteInference.accountModel : remoteInference.model) || ''; maxTokens.value = remoteInference.maxTokens; consent.value = remoteInference.consent === true; if (signedIn.value) await load(); }));
 </script>
 <style scoped>
 .remote-settings, .remote-settings * { box-sizing:border-box; }
@@ -87,4 +105,6 @@ onMounted(() => run(async () => { if (!api) throw new Error('Restart BonzAI to e
 .remote-settings .remote-consent { display:flex; align-items:flex-start; gap:10px; line-height:1.5; font-size:13px; }
 .remote-error { color:var(--bz-danger); }
 .remote-settings > button { justify-self:start; }
+.remote-signin { justify-self:start; display:inline-flex; align-items:center; gap:var(--bz-space-2); }
+.remote-signin__logo { width:var(--bz-space-5); height:var(--bz-space-4); flex:none; }
 </style>

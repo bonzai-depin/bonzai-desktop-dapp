@@ -9,6 +9,7 @@ import { reactive, readonly } from 'vue';
 import { io } from 'socket.io-client';
 import { getHttpErrorMessage } from '../services/auth.service.js';
 import { requestTask } from './taskJournal.js';
+import { isWeb } from '../services/host.js';
 
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.VITE_API_BASE) ||
@@ -18,6 +19,8 @@ const API_BASE =
 const WS_GEN = `${API_BASE}/generation`;
 
 const socketOpts = {
+  // A browser has no local media server to listen to: the socket exists and stays closed.
+  autoConnect: !isWeb,
   transports: ['polling', 'websocket'],
   upgrade: true,
   forceNew: false, // Reuse connection
@@ -112,7 +115,7 @@ export const ensureGenerationSocket = () => {
   if (genSocket) {
     // Socket exists but not connected - try to reconnect
     try {
-      genSocket.connect();
+      if (!isWeb) genSocket.connect();
     } catch (e) {
       console.warn('[generationStore] Reconnect failed:', e);
     }

@@ -1,5 +1,19 @@
 <template>
-  <section class="bz-download-requirement" :class="{ 'is-error': !!error, 'is-blocked': noSpace && !error }" :aria-busy="active" :aria-label="heading">
+  <!-- In a browser nothing is downloaded: the card asks for the OpenRouter account, a model, or the desktop app. -->
+  <section v-if="isWeb" class="bz-download-requirement" :aria-label="webCard.title">
+    <div class="bz-download-requirement__head">
+      <span class="material-symbols-outlined bz-download-requirement__icon" aria-hidden="true">{{ webCard.icon }}</span>
+      <div class="bz-download-requirement__heading">
+        <p class="bz-download-requirement__title fira-sans-condensed-black-italic">{{ webCard.title }}</p>
+      </div>
+      <div class="bz-download-requirement__actions">
+        <a v-if="webCard.href" class="bz-btn bz-btn--primary bz-btn--sm" :href="webCard.href" target="_blank" rel="noopener noreferrer">{{ webCard.action }}</a>
+        <button v-else type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="openInference">{{ webCard.action }}</button>
+      </div>
+    </div>
+    <p class="bz-download-requirement__notice">{{ webCard.body }}</p>
+  </section>
+  <section v-else class="bz-download-requirement" :class="{ 'is-error': !!error, 'is-blocked': noSpace && !error }" :aria-busy="active" :aria-label="heading">
     <div class="bz-download-requirement__head">
       <span class="material-symbols-outlined bz-download-requirement__icon" aria-hidden="true">{{ error ? 'error_outline' : noSpace ? 'hard_drive' : updateOnly ? 'update' : 'download' }}</span>
       <div class="bz-download-requirement__heading">
@@ -50,6 +64,8 @@
 import { computed } from 'vue';
 import { useI18n } from '../i18n/index.js';
 import { downloadCard, downloadItems, downloadTasks, downloadPercent, downloadSize } from '../utils/downloadPresentation.js';
+import { isWeb, REMOTE_KINDS, DESKTOP_DOWNLOAD_URL } from '../services/host.js';
+import { remoteInference } from '../stores/remoteInference.js';
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -81,6 +97,16 @@ const props = defineProps({
 });
 defineEmits(['download', 'cancel', 'update']);
 const { t, number } = useI18n();
+// What the card says in a browser: sign in, choose a model for this kind of work, or get the desktop app.
+const webCard = computed(() => {
+  // A 3D scene is written by the language model.
+  const kind = props.category === '3d' ? 'language' : props.category;
+  const what = t(`web.kinds.${REMOTE_KINDS.includes(kind) ? kind : 'resources'}`);
+  if (!REMOTE_KINDS.includes(kind)) return { icon: 'computer', title: t('web.desktopTitle'), body: t('web.desktopBody', { what }), action: t('web.getDesktop'), href: DESKTOP_DOWNLOAD_URL };
+  if (!(remoteInference.signedIn ?? remoteInference.connected)) return { icon: 'login', title: t('web.signInTitle'), body: t('web.signInBody'), action: t('web.signIn') };
+  return { icon: 'tune', title: t('web.chooseTitle'), body: t('web.chooseBody', { what }), action: t('web.choose') };
+});
+const openInference = () => window.dispatchEvent(new CustomEvent('bonzai:open-network'));
 // Nothing to download, only the update to offer: the card is about the update, and its one action is Update.
 const updateOnly = computed(() => !props.active && props.updateCount > 0 && !props.items.length && !(props.needBytes > 0));
 const heading = computed(() => props.title || t(props.active ? 'create.downloading' : updateOnly.value ? 'rcDownloads.updateAvailable' : 'create.downloadRequired'));

@@ -4,6 +4,7 @@ This directory contains concise references for implemented BonzAI systems. Publi
 
 | Document | Scope |
 | --- | --- |
+| [BonzAI on the web](WEB.md) | The desktop renderer on a browser bridge, Sign in with OpenRouter, key storage, and what is refused as desktop-only |
 | [OpenRouter consumer inference](OPENROUTER.md) | Optional remote LLM routing, credentials, spending controls and attribution |
 | [Inference engine comparison](INFERENCE_ENGINE_BENCHMARK.md) | Reproducible local server timing, workloads and comparison limits |
 | [Media Mint pipeline](MINTING.md) | Selected media, preview, license validation, portable 3D tokens and their play on the web, metadata and confirmation handling |
