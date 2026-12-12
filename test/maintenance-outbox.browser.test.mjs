@@ -118,6 +118,8 @@ test("a refused message is sent again under the owner's name, and an unconfirmed
     // ── Refused: the review says why, and the way forward is a new real sending, under a name. ──
     await row(page, "OT-2026-00004 : intervention annulée", "email").filter({ hasText: t.refused }).getByRole("button", { name: t.open }).click();
     assert.equal(await dialog.locator('[data-part="why"]').innerText(), t.refused);
+    // Its state reads as words, spaced: "Échec · Version 1", not "Échec· version1".
+    assert.match(await dialog.locator("dt", { hasText: /^État$/ }).locator("xpath=following-sibling::dd").innerText(), /^\S.* · Version \d+$/);
     // With no name the sending does not leave (the field is required), though the version is approved.
     await dialog.getByLabel(t.allow).check();
     await dialog.getByRole("button", { name: t.send, exact: true }).click();

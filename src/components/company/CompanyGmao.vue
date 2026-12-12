@@ -1638,7 +1638,7 @@
             <div>
               <dt>{{ ui("État") }}</dt>
               <dd>
-                {{ messageStatus(form) }}{{ ui("· version") }}{{ form.revision }}
+                {{ messageStatus(form) }} · {{ ui("Version") }} {{ form.revision }}
               </dd>
             </div>
           </dl>
