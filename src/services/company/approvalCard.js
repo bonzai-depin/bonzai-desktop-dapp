@@ -422,10 +422,15 @@ export function quoteAgreementCard(r = {}, { locale = "en", amount = "", given =
  * rejects the request, with the owner's reason.
  */
 export function clientRequestCard(r = {}, { locale = "en", site = "" } = {}) {
-  const t = (source, params) => operationText(source, locale, params);
+  const t = (source, params) => operationText(source, locale, params), client = text(r.clientName);
+  // A client with no site: the request cannot become a work order yet. The sentence said "on ?" above a card that
+  // could not be allowed. It now says what is missing and who it is missing for (review 63, D4).
+  const effect = site ? t("Creates a corrective work order on {site} from the request this client typed on its page. Nothing is sent from here.", { site: text(site) })
+    : client ? t("{client} has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.", { client })
+    : t("This client has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.");
   return proposal({
     type: "maintenance.clientRequest", title: text(r.label),
-    effect: t("Creates a corrective work order on {site} from the request this client typed on its page. Nothing is sent from here.", { site: text(site) || "?" }),
+    effect,
     args: [{ label: t("Request"), value: text(r.label) }, { label: t("Site"), value: text(site) }],
     missing: site ? [] : ["site"],
   });

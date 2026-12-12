@@ -234,6 +234,8 @@ assert.equal(orders(), before);
 const [waiting] = links.clientRequests(id);
 assert.deepEqual([waiting.subject, waiting.status, waiting.untrusted, waiting.clientId], ["Climatisation en panne <script>", "received", true, acme.id]);
 assert.equal(brief(id, { now }).sections.decide.find((l) => l.code === "client_requests").count, 1);
+// The request comes with its client's name: the card names the client when it has no site to put the request on.
+assert.deepEqual(brief(id, { now }).sections.decide.find((l) => l.code === "client_requests").refs.map((r) => [r.clientId, r.clientName]), [[acme.id, "ACME"]]);
 // Untrusted input is bounded: wrong type, oversized or empty posts are refused, and so is a flood.
 assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: '{"subject":"Panne"}', type: "application/json" })).status, 404);
 assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "x".repeat(9000) }) })).status, 404);

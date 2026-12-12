@@ -6690,7 +6690,11 @@
     "La période d’astreinte doit finir après son début.": "cmms_03ab0977c",
     "The on-call period must end after it starts.": "cmms_03ab0977c",
     "Enter the VAT rate: no quote and no contract give it for this work.": "cmms_914be4eec",
-    "Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux.": "cmms_914be4eec"
+    "Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux.": "cmms_914be4eec",
+    "{client} has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.": "cmms_f58ed00cd",
+    "{client} n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.": "cmms_f58ed00cd",
+    "This client has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.": "cmms_19558545c",
+    "Ce client n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.": "cmms_19558545c"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10729,7 +10733,9 @@
     "cmms_6ebdfe325": "Give an opening time and a later closing time.",
     "cmms_9bfaeb3c7": "On-call needs a name, a start and an end.",
     "cmms_03ab0977c": "The on-call period must end after it starts.",
-    "cmms_914be4eec": "Enter the VAT rate: no quote and no contract give it for this work."
+    "cmms_914be4eec": "Enter the VAT rate: no quote and no contract give it for this work.",
+    "cmms_f58ed00cd": "{client} has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.",
+    "cmms_19558545c": "This client has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14768,6 +14774,8 @@
     "cmms_6ebdfe325": "Indiquez une heure d’ouverture et une heure de fermeture plus tardive.",
     "cmms_9bfaeb3c7": "Une astreinte demande un nom, un début et une fin.",
     "cmms_03ab0977c": "La période d’astreinte doit finir après son début.",
-    "cmms_914be4eec": "Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux."
+    "cmms_914be4eec": "Saisissez le taux de TVA : aucun devis ni contrat ne le donne pour ces travaux.",
+    "cmms_f58ed00cd": "{client} n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.",
+    "cmms_19558545c": "Ce client n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici."
   }
 }

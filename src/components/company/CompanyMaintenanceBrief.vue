@@ -1008,7 +1008,7 @@ async function decide(l, decision, reason) {
                 <!-- A client's request is accepted on a site, or rejected with a reason, on the approval card (review 25). -->
                 <ApprovalCard :card="clientRequestCard(r, { locale: i18n.state.locale, site: requestSiteName(r) })" :busy="busy" :error="errorOf('request:' + r.id)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
                   @allow="decideRequest(r, 'accept')" @deny="decideRequest(r, 'reject', $event)">
-                  <label>{{ ui("Site") }}<select :value="requestSite[r.id] || sitesOf(r.clientId)[0]?.id" @change="requestSite[r.id] = $event.target.value"><option v-for="site in sitesOf(r.clientId)" :key="site.id" :value="site.id">{{ site.name }}</option></select></label>
+                  <label v-if="sitesOf(r.clientId).length">{{ ui("Site") }}<select :value="requestSite[r.id] || sitesOf(r.clientId)[0]?.id" @change="requestSite[r.id] = $event.target.value"><option v-for="site in sitesOf(r.clientId)" :key="site.id" :value="site.id">{{ site.name }}</option></select></label>
                   <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 </ApprovalCard>
               </div>

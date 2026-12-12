@@ -5,6 +5,7 @@ import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 
 // Review 13, the standard paths. What a team's standing instructions prepared is decided on the approval card in the
 // brief where the owner reads it, like any waiting action: the card says what approving does and whether a message
@@ -54,18 +55,19 @@ async function mountMaintenance(page) {
 // Review 25: the maintenance brief's other decisions, each on its approval card. A slot the history offers for a work
 // order near its deadline, a client's agreement to a quote, a request a client typed on its page, and a group of
 // proposals read from documents, which the card lists in full.
-async function mountMaintenanceDecisions(page) {
-  await page.evaluate(async () => {
+async function mountMaintenanceDecisions(page, given = {}) {
+  await page.evaluate(async (given) => {
     const source = await fetch('/src/components/company/CompanyMaintenanceBrief.vue').then((r) => r.text());
     const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: Brief } = await import('/src/components/company/CompanyMaintenanceBrief.vue');
     const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
-    i18n.setLocale('fr');
+    i18n.setLocale(given.locale || 'fr');
     const now = Date.now(), calls = (window.__calls = []);
     const slot = new Date(now + 86400000); slot.setHours(9, 0, 0, 0);
     const drift = { type: 'drift', id: 'wo-2', workOrderId: 'wo-2', label: 'OI_000100007 · Groupe froid à l’arrêt', deadline: now + 30 * 3600000, hoursLeft: 30, planned: null, slot: window.__driftSlot ?? slot.getTime() };
     const agreement = { type: 'quote_approval', id: 'qa1', workOrderId: 'wo-3', clientId: 'c1', label: 'DV_000100002 · Remplacement compresseur', signer: 'C. Petit', givenAt: now - 3600000, totalCents: 1250000, changed: false, untrusted: true };
-    const request = { type: 'client_request', id: 'cr1', clientId: 'c1', label: 'Bruit en toiture', details: 'Un bruit régulier vient du groupe en toiture depuis lundi.', untrusted: true };
+    // As main sends it: the request with its client's name. `given.noSite` is a client that has no site yet.
+    const request = { type: 'client_request', id: 'cr1', clientId: 'c1', clientName: 'Garage Lemoine', label: 'Bruit en toiture', details: 'Un bruit régulier vient du groupe en toiture depuis lundi.', untrusted: true };
     const names = ['ALPHA SERVICES', 'BRAVO LOGISTIQUE', 'CHARLIE AUTOMOBILES', 'DELTA HÔTELLERIE', 'ECHO NETTOYAGE', 'FOXTROT IMMOBILIER'];
     const group = { key: 'g1', expected: names.length, sources: [{ name: 'clients-2026.xlsx' }], items: names.map((title, i) => ({ actionId: `ia${i}`, title })) };
     const api = new Proxy({
@@ -84,9 +86,9 @@ async function mountMaintenanceDecisions(page) {
     }, { get: (target, name) => target[name] ?? (async () => ({})) });
     const intake = { decideGroup: async (...args) => { calls.push(['group', args[1]]); return { applied: 6, left: 0, dismissed: 6 }; } };
     window.electronAPI = { db: { gmao: api, companyIntake: new Proxy(intake, { get: (target, name) => target[name] ?? (async () => ({})) }) } };
-    createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO', 'Dispatcher'], sites: [{ id: 's1', name: 'SITE NORD', clientId: 'c1' }, { id: 's2', name: 'SITE TOITURE', clientId: 'c1' }] }) })
+    createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO', 'Dispatcher'], sites: given.noSite ? [] : [{ id: 's1', name: 'SITE NORD', clientId: 'c1' }, { id: 's2', name: 'SITE TOITURE', clientId: 'c1' }] }) })
       .use(createI18nPlugin()).mount('#app');
-  });
+  }, given);
   await page.locator('.brief-section--decide .brief-line__head').first().waitFor();
 }
 
@@ -272,6 +274,38 @@ test('the slot, a client agreement, a client request and a group are decided on 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Review 63, D4. A request typed by a client that has no site yet cannot become a work order: the card read "Crée une
+// intervention corrective sur ? …" above two buttons that stayed off. It says what is missing, and for whom.
+for (const [locale, w] of [['fr', { line: 'demande client reçue par lien', said: 'Garage Lemoine n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.', allow: 'Autoriser une fois', name: 'Votre nom' }],
+  ['en', { line: 'client request received by link', said: 'Garage Lemoine has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.', allow: 'Allow once', name: 'Your name' }]])
+  test(`a client's request with no site to put it on says so, names the client, and cannot be allowed (${locale})`, { skip: !url, timeout: 120000 }, async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+    try {
+      const { page, errors } = await page0(browser);
+      await mountMaintenanceDecisions(page, { noSite: true, locale });
+      const card = await openAnyLine(page, w.line);
+      await card.getByText(w.said, { exact: true }).waitFor();
+      assert.doesNotMatch((await card.innerText()).replace(/\s+/g, ' '), / \?(\s|$)|sur \?|on \?/);
+      // No list of sites is offered when there is none to choose.
+      assert.equal(await card.locator('select').count(), 0);
+      // With the owner's name in, the card still cannot be allowed: there is no site to create the work order on.
+      await card.getByLabel(w.name).fill('Camille');
+      assert.equal(await card.getByRole('button', { name: w.allow, exact: true }).isDisabled(), true);
+      assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c[0] === 'request')), []);
+      assert.deepEqual(errors, []);
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+          await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+          await page.setViewportSize({ width, height: 1000 });
+          await waitForFonts(page);
+          await page.waitForTimeout(400);
+          await card.screenshot({ path: `${shots}/request-no-site-${locale}-${theme}-${width}.png` });
+        }
+      }
+    } finally { await browser.close(); }
+  });
 
 test('the slot, agreement, request and group cards read well in dark and light, wide and narrow', { skip: !url, timeout: 240000 }, async () => {
   const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));

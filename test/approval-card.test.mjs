@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { approvalCard, allowsForTask, onceAct, purchaseCard, salesProposalCard, maintenanceProposalCard, clientReportCard, quoteFindingCard, standingReportCard } from "../src/services/company/approvalCard.js";
+import { approvalCard, allowsForTask, onceAct, purchaseCard, salesProposalCard, maintenanceProposalCard, clientReportCard, clientRequestCard, quoteFindingCard, standingReportCard } from "../src/services/company/approvalCard.js";
 import { runFixture } from "./helpers/company-fixture.mjs";
 import { TASK_GRANTABLE, taskGrantClass } from "../src/shared/taskGrants.js";
 import { actionReach } from "../src/services/company/approvalCard.js";
@@ -35,6 +35,31 @@ test("every action a team can request shows its effect in each of the seven lang
     if (en.leaves) assert.equal(en.undo === "yes", false, `${type}: what leaves the device cannot be called undoable`);
   }
   assert.equal(REAL_ACTION_TYPES.length, 239, "the real action types, counted from their executors");
+});
+
+// Review 63, D4. A client's request becomes a work order on one of its sites. For a client with none the card read
+// "Crée une intervention corrective sur ? …": a question mark where the owner looks for what will happen. The
+// sentence now says what is missing and for whom, and the card still cannot be allowed.
+test("a client's request with no site to put it on names the client and says a site comes first, in every language", () => {
+  const request = { label: "Bruit en toiture", clientName: "Garage Lemoine" };
+  const said = (locale, r = request, site = "") => clientRequestCard(r, { locale, site });
+  assert.equal(said("fr").effect, "Garage Lemoine n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.");
+  assert.equal(said("en").effect, "Garage Lemoine has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.");
+  // A request whose client's name did not come with it still reads as a sentence.
+  assert.equal(said("fr", { label: "Bruit en toiture" }).effect, "Ce client n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.");
+  assert.equal(said("en", { label: "Bruit en toiture" }).effect, "This client has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.");
+  for (const locale of LOCALES) for (const r of [request, { label: "Bruit en toiture" }]) {
+    const card = said(locale, r);
+    assert.doesNotMatch(card.effect, /\?|？|\{\w+\}/, `${locale}: ${card.effect}`);
+    assert.equal(card.effect.includes("Garage Lemoine"), r === request, `${locale}: ${card.effect}`);
+    // It still cannot be allowed: the site is what is missing.
+    assert.deepEqual(card.missing, ["site"]);
+    // Each language has its own sentence, not the English one.
+    if (locale !== "en") assert.notEqual(card.effect, said("en", r).effect, locale);
+  }
+  // With a site, the sentence is the one it was, on that site.
+  assert.equal(said("fr", request, "SITE NORD").effect, "Crée une intervention corrective sur SITE NORD à partir de la demande saisie par ce client sur sa page. Rien n’est envoyé d’ici.");
+  assert.deepEqual(said("fr", request, "SITE NORD").missing, []);
 });
 
 test("paying, sending, publishing and cancelling are allowed once each time, and only work that stays here and can be changed is allowed for a task", () => {
