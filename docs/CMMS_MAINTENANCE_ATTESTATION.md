@@ -77,7 +77,8 @@ entretien, qui n’est pas demandée par l’annexe.
 - Elle est composée dans la police de l’application (Fira Sans), que la page porte en elle : l’écran
   remet à l’impression le fichier embarqué (`src/services/company/pageTypeface.js`), et rien d’autre
   n’est accepté à sa place (ni adresse, ni autre contenu). Aucune ressource n’est demandée au
-  réseau ; sans la police, la page s’imprime dans celle du système.
+  réseau ; sans la police, la page s’imprime dans celle du système. L’impression la remet aussi d’elle-même
+  (`src/main/gmao/pageFace.js`), comme à tout document imprimé par l’application.
 - **Avant d’imprimer**, chaque ligne dit ce que le compte rendu classé du technicien remplit déjà :
   « 4 rubriques sur 6 renseignées par le technicien », ou « Le compte rendu de la visite ne
   renseigne aucune des 6 rubriques : elles sont à écrire à la main ». Le propriétaire sait ainsi ce

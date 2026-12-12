@@ -139,3 +139,75 @@ test("the client report is the saved draft word for word, escaped, with no price
   assert.throws(() => reportHtml({ text: "Compte-rendu\nSite\nTitre" }), /Nothing is recorded/);
   assert.ok(reportHtml({ text, locale: "en" }).includes("Intervention report"));
 });
+
+// 74-C: every document main prints reads in the product's typeface, as the screen and the attestation do, and nothing
+// already printed changes version for it: the face is handed to the print, not written into the document.
+test("a printed document is handed the product's typeface and its own text is left as it was", async () => {
+  const { pageFace, withPageFace } = await import("../src/main/gmao/pageFace.js");
+  const { billingDocumentHtml } = await import("../src/services/company/billingDocuments.js");
+  const { reportHtml } = await import("../src/shared/interventionReport.js");
+  const face = pageFace();
+  const bundled = fs.readFileSync(new URL("../src/assets/fonts/FiraSans-Regular.ttf", import.meta.url));
+  assert.ok(Buffer.from(face.replace(/^data:font\/ttf;base64,/, ""), "base64").equals(bundled), "the face is the bundled file");
+  const invoice = billingDocumentHtml({ number: "FAC-2026-0001", currency: "EUR", lines: [{ description: "Visite", quantity: 1, unitPriceCents: 10000, vatRate: 20 }] }, { name: "Atelier" });
+  const report = reportHtml({ text: "Compte-rendu — OI-1\nSite\n\nPassages\n- Courroie remplacée", number: "OI-1", locale: "fr" });
+  for (const html of [invoice, report]) {
+    const before = html, printed = withPageFace(html, face);
+    assert.equal(html, before, "the document's own text is unchanged");
+    const policy = printed.match(/Content-Security-Policy" content="([^"]*)"/)[1];
+    assert.match(policy, /^default-src 'none'; ?style-src 'unsafe-inline'; font-src data:$/, "fonts are allowed as given, nothing else");
+    assert.ok(printed.includes(`src:url(${face}) format('truetype')`) && printed.includes("body,body *{font-family:'Fira Sans',"));
+    assert.ok(!/https?:/.test(printed.replace(html, "")), "nothing to fetch is added");
+  }
+  // A page that already takes a face keeps its policy; one with no face to give, or no head, is printed as it is.
+  const own = `<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"></head><body></body></html>`;
+  assert.equal(withPageFace(own, face).match(/content="([^"]*)"/)[1], "default-src 'none'; style-src 'unsafe-inline'; font-src data:");
+  assert.equal(withPageFace(invoice, ""), invoice);
+  assert.equal(withPageFace(invoice, "https://example.invalid/face.ttf"), invoice, "only the file itself is taken");
+  assert.equal(withPageFace("<p>x</p>", face), "<p>x</p>");
+  assert.equal(pageFace([path.join(os.tmpdir(), "no-such-face.ttf")]), "", "without the file the page prints in the system's face");
+});
+
+test(
+  "Electron prints the invoice and the intervention report in the product's typeface",
+  { skip: !process.env.BONZAI_PDF_SMOKE, timeout: 30000 },
+  async () => {
+    const { billingDocumentHtml } = await import("../src/services/company/billingDocuments.js");
+    const { reportHtml } = await import("../src/shared/interventionReport.js");
+    const pages = [
+      billingDocumentHtml({ number: "FAC-2026-0001", currency: "EUR", lines: [{ description: "Visite", quantity: 1, unitPriceCents: 10000, vatRate: 20 }] }, { name: "Atelier" }),
+      reportHtml({ text: "Compte-rendu — OI-1\nSite\n\nPassages\n- Courroie remplacée", number: "OI-1", locale: "fr" }),
+    ];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bonzai-document-face-"));
+    const outfile = path.join(dir, "run.cjs");
+    try {
+      await build({
+        stdin: {
+          contents: `import {app} from 'electron';import {printLocalPdf} from './src/main/gmao/pdf.js';app.setPath('userData',${JSON.stringify(dir)});app.on('window-all-closed',()=>{});app.whenReady().then(async()=>{try{for(const html of ${JSON.stringify(pages)}){const bytes=await printLocalPdf(html);const text=Buffer.from(bytes).toString('latin1');console.log('face',text.startsWith('%PDF-'),/FiraSans/.test(text));}app.exit(0);}catch(e){console.error(e);app.exit(1)}});`,
+          resolveDir: process.cwd(),
+        },
+        outfile, bundle: true, platform: "node", format: "esm", external: ["electron"],
+        banner: { js: "import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);" },
+      });
+      const run = outfile.replace(/\.cjs$/, ".mjs");
+      fs.renameSync(outfile, run);
+      // pageFace looks beside the bundle first, as it does beside the bundled main. The app is kept open between
+      // prints, as the application's own window keeps it: closing the only window would otherwise quit it.
+      fs.copyFileSync(new URL("../src/assets/fonts/FiraSans-Regular.ttf", import.meta.url), path.join(dir, "FiraSans-Regular.ttf"));
+      const result = await new Promise((resolve, reject) => {
+        const env = { ...process.env };
+        delete env.ELECTRON_RUN_AS_NODE;
+        const child = spawn(require("electron"), [run], { env });
+        let output = "";
+        child.stdout.on("data", (x) => (output += x));
+        child.stderr.on("data", (x) => (output += x));
+        child.on("error", reject);
+        child.on("exit", (code) => resolve({ code, output }));
+      });
+      assert.equal(result.code, 0, result.output);
+      assert.deepEqual(result.output.match(/^face .*$/gm), ["face true true", "face true true"], result.output);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

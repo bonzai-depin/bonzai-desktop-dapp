@@ -1,6 +1,7 @@
 import { BrowserWindow } from "electron";
+import { withPageFace } from "./pageFace.js";
 
-/** Print an escaped local document; no application renderer or remote resources. */
+/** Print an escaped local document in the product's typeface; no application renderer or remote resources. */
 export async function printLocalPdf(html) {
   const win = new BrowserWindow({
     show: false,
@@ -19,7 +20,7 @@ export async function printLocalPdf(html) {
   );
   try {
     await win.loadURL(
-      "data:text/html;charset=utf-8," + encodeURIComponent(html),
+      "data:text/html;charset=utf-8," + encodeURIComponent(withPageFace(html)),
     );
     return await win.webContents.printToPDF({
       printBackground: true,

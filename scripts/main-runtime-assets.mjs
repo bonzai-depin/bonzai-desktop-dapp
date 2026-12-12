@@ -12,6 +12,8 @@ export function mainRuntimeAssets(root = process.cwd()) {
       files.push(['src/template.jinja', 'template.jinja']);
       // Tray icon for background mode, read next to the bundled main.js.
       files.push(['src/assets/logo.png', 'logo.png']);
+      // The product's typeface on the documents main prints (src/main/gmao/pageFace.js).
+      files.push(['src/assets/fonts/FiraSans-Regular.ttf', 'FiraSans-Regular.ttf']);
       for (const name of readdirSync(resolve(root, 'src/main/db/migrations')).sort()) {
         if (name.endsWith('.sql')) files.push([`src/main/db/migrations/${name}`, `migrations/${name}`]);
       }
