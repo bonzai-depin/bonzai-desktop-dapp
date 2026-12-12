@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync, readdirSync } from 'node:fs';
 import { rpcBuildTarget, selectGpuBackend, buildConfigurationMatches, assertWindowsGpuFiles,
-  portableLinuxFlags, portableLibraryNames, assertLinuxPortableFiles } from '../scripts/llama-build-targets.mjs';
+  portableLinuxFlags, portableLibraryNames, assertLinuxPortableFiles, llamaPatchList, patchesMatch } from '../scripts/llama-build-targets.mjs';
 
 test('recognizes legacy and renamed upstream RPC build targets', () => {
   assert.equal(rpcBuildTarget('set(TARGET rpc-server)\nadd_executable(${TARGET} rpc-server.cpp)'), 'rpc-server');
@@ -67,4 +68,28 @@ test('ARM64 CUDA packages keep GPU acceleration, RPC pooling and a CPU fallback'
     assert.throws(() => assertLinuxPortableFiles(files.filter(name => name !== missing), 'cuda'), /missing/);
   }
   assert.doesNotThrow(() => assertLinuxPortableFiles(files.filter(name => name !== 'libggml-cuda.so'), 'cpu'));
+});
+
+test('binaries built without the current llama.cpp patches are rebuilt', () => {
+  const files = { 'b.patch': 'second', 'a.patch': 'first', 'README.md': 'notes' };
+  const patches = llamaPatchList(Object.keys(files), name => files[name]);
+  assert.deepEqual(patches.map(entry => entry.name), ['a.patch', 'b.patch'], 'applied in name order, patches only');
+  assert.equal(patchesMatch({ patches }, patches), true);
+  assert.equal(patchesMatch({}, patches), false, 'a build from before the patches existed');
+  const edited = llamaPatchList(Object.keys(files), name => name === 'a.patch' ? 'first, revised' : files[name]);
+  assert.equal(patchesMatch({ patches }, edited), false, 'a revised patch');
+  assert.equal(patchesMatch({}, []), true, 'no patches, nothing to match');
+});
+
+test('release builds use the llama.cpp commit the patches are written for, which the Mac binary was built from', () => {
+  // A patch made for one commit may not apply to another, and the build stops when one does not.
+  const marker = JSON.parse(readFileSync(new URL('../bin/macos-arm64/.llama-source.json', import.meta.url), 'utf8'));
+  const workflows = readdirSync(new URL('../.github/workflows/', import.meta.url)).filter(name => /\.ya?ml$/.test(name));
+  const pins = workflows.flatMap(name => [...readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8')
+    .matchAll(/LLAMA_CPP_REF:\s*([0-9a-f]{40})/g)].map(match => ({ name, sha: match[1] })));
+  assert.ok(pins.length >= 4, 'macOS, Windows, Linux and Linux ARM64 releases pin llama.cpp');
+  for (const pin of pins) assert.equal(pin.sha, marker.sha, pin.name);
+  const patchDir = new URL('../scripts/llama-patches/', import.meta.url);
+  const patches = llamaPatchList(readdirSync(patchDir), name => readFileSync(new URL(name, patchDir)));
+  assert.ok(patchesMatch(marker, patches), 'the bundled Mac binary carries every current patch');
 });

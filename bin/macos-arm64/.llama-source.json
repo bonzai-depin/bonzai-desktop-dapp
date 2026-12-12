@@ -1,6 +1,12 @@
 {
-  "ref": "master",
+  "ref": "ad4b0a3092d6ceec471ec6c973adbba817380351",
   "sha": "ad4b0a3092d6ceec471ec6c973adbba817380351",
+  "patches": [
+    {
+      "name": "0001-metal-flash-attn-indexed-bias.patch",
+      "sha256": "6d1a15df710dca8443da0a9f7492e85d45c33ad371873732e0e3746e220a3396"
+    }
+  ],
   "cmakeFlags": [
     "-DGGML_RPC=ON",
     "-DCMAKE_BUILD_TYPE=Release",
@@ -20,5 +26,5 @@
     "-DGGML_NATIVE=OFF",
     "-DCMAKE_OSX_ARCHITECTURES=arm64"
   ],
-  "builtAt": "2026-12-11T14:57:45.097Z"
+  "builtAt": "2026-12-12T15:42:56.258Z"
 }

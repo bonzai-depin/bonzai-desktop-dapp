@@ -115,25 +115,26 @@ test('split reasoning is returned inside think tags so it never mixes into the a
   assert.equal(createReasoningJoiner(null).push(undefined, 'text'), 'text');
 });
 
-test('on a Mac Inkling runs without flash attention, so its attention stays on the GPU', () => {
-  // Metal has no flash-attention kernel for Inkling's relative-position bias, so each attention
-  // pass ran on the CPU: Q2 wrote 6.5 tokens/s and read 51 with it, 20.5 and 154 without
-  // (measured 2026-12-12, M1 Max, 8K prompt, the 3D view's 32K context).
-  const asked = { filename: 'inkling-2-mini-ud-q2_k_xl.gguf', kvCacheTypeK: 'q8_0', kvCacheTypeV: 'q8_0' }; // what 3D asks for
-  const mac = { ...asked, ...inkling2Runtime('darwin') };
-  const args = buildArgs({ ...mac, modelPath: '/m/' + mac.filename, port: 1, ctxSize: 32768, flashAttention: mac.flashAttention !== false });
-  assert.equal(value(args, '-fa'), 'off');
-  // A quantized V cache needs flash attention: llama-server would refuse it.
-  assert.ok(!args.includes('-ctk') && !args.includes('-ctv'));
-  // CUDA, ROCm and Vulkan run the bias inside flash attention and keep both.
-  for (const platform of ['linux', 'win32']) {
-    const other = { ...asked, ...inkling2Runtime(platform) };
-    const otherArgs = buildArgs({ ...other, modelPath: '/m/' + other.filename, port: 1, ctxSize: 32768, flashAttention: other.flashAttention !== false });
-    assert.equal(value(otherArgs, '-fa'), 'on');
-    assert.equal(value(otherArgs, '-ctk'), 'q8_0');
+test('Inkling keeps flash attention and the 8-bit cache on every platform, a Mac included', () => {
+  // Upstream Metal had no flash-attention kernel for Inkling's indexed bias: with flash attention
+  // each attention pass ran on the CPU (6.5 tokens/s), and without it llama-server reserved a 4.9 GB
+  // attention buffer at 32K that put Q4 into swap on a 32 GB Mac (2-3 tokens/s in a 3D run).
+  // The bundled llama.cpp applies the bias inside Metal's kernels, so nothing is traded away.
+  const asked = { filename: 'inkling-2-mini-ud-q4_k_xl.gguf', kvCacheTypeK: 'q8_0', kvCacheTypeV: 'q8_0' }; // what 3D asks for
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    const model = { ...asked, ...inkling2Runtime(platform) };
+    const args = buildArgs({ ...model, modelPath: '/m/' + model.filename, port: 1, ctxSize: 32768, flashAttention: model.flashAttention !== false });
+    assert.equal(value(args, '-fa'), 'on', platform);
+    assert.equal(value(args, '-ctk'), 'q8_0', platform);
+    assert.equal(value(args, '-ctv'), 'q8_0', platform);
   }
-  assert.equal(inkling2Runtime('darwin').sampling, INKLING2_RUNTIME.sampling, 'the rest of the profile is unchanged');
-  // Every load path takes the platform profile, the company pool included.
+  // The Mac binary is built with the patch that carries the kernel; without it the profile above is slow.
+  const patch = readFileSync(new URL('../scripts/llama-patches/0001-metal-flash-attn-indexed-bias.patch', import.meta.url), 'utf8');
+  assert.match(patch, /FC_flash_attn_ext_has_ibias/);
+  assert.match(patch, /FC_flash_attn_ext_vec_has_ibias/);
+  const marker = JSON.parse(readFileSync(new URL('../bin/macos-arm64/.llama-source.json', import.meta.url), 'utf8'));
+  assert.ok(marker.patches?.some(entry => entry.name === '0001-metal-flash-attn-indexed-bias.patch'), 'the bundled Mac llama-server carries the patch');
+  // Every load path takes the same profile, the company pool included.
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(main, /isInkling2\(incomingFilename\)\) currentModel = \{ \.\.\.currentModel, \.\.\.inkling2Runtime\(\) \}/);
   const pool = readFileSync(new URL('../src/services/llamaServer.pool.js', import.meta.url), 'utf8');
@@ -152,9 +153,9 @@ test('the 3D visual review fits the vision model\'s context with a long brief', 
   assert.match(main, /ctxSize: VISION_REVIEW_CONTEXT,/);
 });
 
-test('Inkling Q4 keeps the 32K 3D asks for on a 32 GB Mac with the 16-bit cache Metal needs', () => {
-  // Sized as a generic MoE of its size (100 KB a token at 16 bits), Q4 got 16K once its cache was
-  // 16-bit, and a level's prompt had to be cut. llama-server reports 32 KB a token for the 8 slots that
+test('Inkling Q4 keeps the 32K 3D asks for on a 32 GB Mac', () => {
+  // Sized as a generic MoE of its size (100 KB a token at 16 bits), Q4 got 16K with a 16-bit cache,
+  // and a level's prompt had to be cut. llama-server reports 32 KB a token for the 8 slots that
   // span the context, and 240 MB for the 40 that keep a 1,024-token window.
   assert.equal(INKLING2_RUNTIME.kvBytesPerToken16, 8 * 8 * 128 * 2 * 2);
   const system = { ram: 32 * 1024 ** 3, ramAvailable: 32 * 1024 ** 3 * .4, vram: 0 };

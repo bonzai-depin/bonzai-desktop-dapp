@@ -21,7 +21,7 @@ env:
   BONZAI_PROTOCOL_CONFIG_ENV: ${{ vars.BONZAI_PROTOCOL_CONFIG_ENV }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   TORCHVISION_WARN_WHEN_EXTENSION_LOADING_FAILS: "1"
-  LLAMA_CPP_REF: 00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f
+  LLAMA_CPP_REF: ad4b0a3092d6ceec471ec6c973adbba817380351
 
 concurrency:
   group: release-linux-arm64-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}

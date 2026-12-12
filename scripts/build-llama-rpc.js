@@ -32,7 +32,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { fileURLToPath } from "url";
-import { rpcBuildTarget, selectGpuBackend, buildConfigurationMatches, assertWindowsGpuFiles, portableLinuxFlags, portableLibraryNames, assertLinuxPortableFiles } from "./llama-build-targets.mjs";
+import { rpcBuildTarget, selectGpuBackend, buildConfigurationMatches, assertWindowsGpuFiles, portableLinuxFlags, portableLibraryNames, assertLinuxPortableFiles, llamaPatchList, patchesMatch } from "./llama-build-targets.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +56,9 @@ const BIN_DIR = path.join(ROOT, "bin", `${PLATFORM_KEY}-${ARCH}`);
 const PORTABLE_LINUX = PLATFORM === "linux" && /^(1|true)$/i.test(process.env.BONZAI_LLAMA_PORTABLE || "");
 let selectedBackend = "cpu";
 const SOURCE_MARKER = path.join(BIN_DIR, ".llama-source.json");
+// BonzAI fixes applied on top of the checked-out llama.cpp (see docs/DESKTOP_RELEASES.md).
+const PATCH_DIR = path.join(ROOT, "scripts", "llama-patches");
+const PATCHES = llamaPatchList(fs.existsSync(PATCH_DIR) ? fs.readdirSync(PATCH_DIR) : [], name => fs.readFileSync(path.join(PATCH_DIR, name)));
 const BUILD_DIR = path.join(os.tmpdir(), "bonzai-llama-rpc-build");
 const SRC_DIR = path.join(BUILD_DIR, "llama-src");
 const CMAKE_BUILD_DIR = path.join(BUILD_DIR, "build");
@@ -212,6 +215,12 @@ function cloneSource(ref) {
   const headSha = execSync(`git -C "${SRC_DIR}" rev-parse HEAD`, { encoding: "utf8" }).trim();
   console.log(`  Checked out ${ref} → ${headSha.slice(0, 12)}`);
 
+  // A patch that no longer applies stops the build: shipping without it would lose the fix.
+  for (const { name } of PATCHES) {
+    run(`git -C "${SRC_DIR}" apply --whitespace=nowarn "${path.join(PATCH_DIR, name)}"`);
+    console.log(`  Applied ${name}`);
+  }
+
   // Verify the build targets exist in the checked-out tree.
   const rpcSrc = path.join(SRC_DIR, "tools", "rpc", "rpc-server.cpp");
   const serverSrc = path.join(SRC_DIR, "tools", "server", "server.cpp");
@@ -225,7 +234,7 @@ function cloneSource(ref) {
     process.exit(1);
   }
 
-  return { ref, sha: headSha };
+  return { ref, sha: headSha, patches: PATCHES };
 }
 
 function readSourceMarker() {
@@ -441,7 +450,7 @@ const prevMarker = readSourceMarker();
 const refMatches = prevMarker && prevMarker.ref === requestedRef;
 const shaMatches = requestedSha && prevMarker?.sha === requestedSha;
 const sourceMatches = requestedSha ? shaMatches : refMatches;
-const configurationMatches = buildConfigurationMatches(prevMarker, cmakeFlags);
+const configurationMatches = buildConfigurationMatches(prevMarker, cmakeFlags) && patchesMatch(prevMarker, PATCHES);
 
 if (fs.existsSync(rpcBin) && fs.existsSync(serverBin) && fs.existsSync(quantizeBin) && fs.existsSync(converterScript) && fs.existsSync(path.join(path.dirname(converterScript), "conversion", "__init__.py")) && !shouldClean && sourceMatches && configurationMatches) {
   verify();

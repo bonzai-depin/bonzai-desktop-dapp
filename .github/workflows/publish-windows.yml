@@ -21,7 +21,7 @@ env:
   BONZAI_PROTOCOL_CONFIG_ENV: ${{ vars.BONZAI_PROTOCOL_CONFIG_ENV }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   TORCHVISION_WARN_WHEN_EXTENSION_LOADING_FAILS: "1"
-  LLAMA_CPP_REF: 00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f
+  LLAMA_CPP_REF: ad4b0a3092d6ceec471ec6c973adbba817380351
 
 concurrency:
   group: release-windows-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}
@@ -97,7 +97,7 @@ jobs:
           path: |
             bin/windows-x64
             src/server/scripts
-          key: windows-vulkan-v1-${{ env.LLAMA_CPP_REF }}-${{ env.VULKAN_VERSION }}-${{ hashFiles('scripts/build-llama-rpc.js', 'scripts/llama-build-targets.mjs') }}
+          key: windows-vulkan-v1-${{ env.LLAMA_CPP_REF }}-${{ env.VULKAN_VERSION }}-${{ hashFiles('scripts/build-llama-rpc.js', 'scripts/llama-build-targets.mjs', 'scripts/llama-patches/*.patch') }}
 
       - name: Build llama.cpp RPC binaries
         run: |

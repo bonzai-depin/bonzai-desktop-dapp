@@ -29,22 +29,16 @@ export const INKLING2_RUNTIME = Object.freeze({
   kvBytesPerToken16: 32768,
   fixedCacheBytes: 240 * 1024 ** 2,
 });
-// Metal has no flash-attention kernel for the relative-position bias Inkling 2 adds to
-// every attention call (llama.cpp turns it down in ggml-metal-device.m), so with flash
-// attention on, each of its 48 attention passes per token ran on the CPU: Q2 and Q4 wrote
-// 6.5 tokens/s and read a prompt at 51 on an M1 Max. Without it the bias joins the mask
-// and stays on the GPU: 20 tokens/s and 154. A quantized V cache needs flash attention,
-// so the cache is 16-bit, about 0.6 GB more at 32K. CUDA, ROCm and Vulkan run the bias
-// inside flash attention and keep both.
-const INKLING2_METAL_RUNTIME = Object.freeze({
-  ...INKLING2_RUNTIME,
-  flashAttention: false,
-  kvCacheTypeK: undefined,
-  kvCacheTypeV: undefined,
-});
-/** Inkling 2's profile on this platform: on a Mac, without flash attention. */
+// Inkling 2 adds an indexed relative-position bias to every attention call. Upstream Metal
+// had no flash-attention kernel for it, so each of its 48 attention passes per token ran on
+// the CPU (6.5 tokens/s on an M1 Max), and turning flash attention off instead reserved a
+// 4.9 GB attention buffer at 32K that pushed Q4 into swap on a 32 GB Mac. The bundled
+// llama.cpp applies the bias inside Metal's kernels (scripts/llama-patches), so every
+// platform keeps flash attention and the 8-bit cache.
+/** Inkling 2's profile on this platform: the same everywhere since Metal runs the bias. */
 export function inkling2Runtime(platform = process.platform) {
-  return platform === 'darwin' ? INKLING2_METAL_RUNTIME : INKLING2_RUNTIME;
+  void platform;
+  return INKLING2_RUNTIME;
 }
 
 // Qwen4 35B-A3B runtime profile (unsloth/Qwen4-35B-A3B-GGUF), keyed by filename.

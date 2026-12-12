@@ -11,7 +11,13 @@ from missing frozen libraries. `scripts/pyinstaller-hooks/hook-torchvision.py`
 collects the dynamically loaded operators, including nightly `_C_stable` libraries.
 Native GPU generation still requires hardware validation.
 
-CI pins llama.cpp with `LLAMA_CPP_REF`. Its renamed `ggml-rpc-server` target is
+CI pins llama.cpp with `LLAMA_CPP_REF`, the commit the bundled macOS binary is
+built from (`bin/macos-arm64/.llama-source.json`). `npm run build:rpc` applies
+the fixes in `scripts/llama-patches/` in name order after checkout and stops if
+one no longer applies; the marker records each patch's hash, and a changed patch
+forces a rebuild. `0001-metal-flash-attn-indexed-bias` runs the indexed
+attention bias (Inkling 2) inside Metal's flash-attention kernels; drop a patch
+once upstream carries the change. Its renamed `ggml-rpc-server` target is
 packaged as `rpc-server`, preserving the application's runtime paths. BonzAI
 provides the user interface and HTTPS downloads, so the embedded llama.cpp web
 UI and OpenSSL integration are disabled. macOS also avoids Homebrew libomp;

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // Upstream renamed the RPC executable; BonzAI's runtime path remains rpc-server.
 export function rpcBuildTarget(cmake) {
   for (const target of ['ggml-rpc-server', 'rpc-server']) {
@@ -18,6 +19,18 @@ export function selectGpuBackend(requested, available) {
 }
 
 // A cached CPU build must never satisfy a request for a GPU release build.
+// BonzAI's own fixes to upstream llama.cpp, applied in name order after checkout.
+// Each one names what it fixes; drop it once upstream carries the same change.
+export function llamaPatchList(names, read) {
+  return names.filter(name => name.endsWith('.patch')).sort()
+    .map(name => ({ name, sha256: createHash('sha256').update(read(name)).digest('hex') }));
+}
+
+// Binaries built without the current patches (or with older versions of them) are stale.
+export function patchesMatch(marker, patches) {
+  return JSON.stringify(marker?.patches || []) === JSON.stringify(patches);
+}
+
 export function buildConfigurationMatches(marker, flags) {
   return Array.isArray(marker?.cmakeFlags) &&
     JSON.stringify(marker.cmakeFlags) === JSON.stringify(flags);
