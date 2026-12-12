@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, nextTick } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationError } from "../../i18n/operations.js";
 import * as gmaoApi from "../../services/company/gmao.js";
@@ -11,6 +11,8 @@ import { ATTESTATION_WORDS } from "../../shared/maintenanceAttestation.js";
  * completed maintenance says so, and one with no power on record is not taken as inside or outside the rule. The
  * attestation is a preparation the owner completes, signs and hands over: it is made under a name, and not sent.
  * Each line also says whether one was prepared here for that maintenance, or the day it is to be handed over by.
+ * A line of the brief opens the block on its equipment (`show`). An equipment with no power on record takes it
+ * here, on its own line: until then the block cannot say whether the rule covers it.
  */
 const props = defineProps({ companyId: { type: String, required: true } });
 const t = (key, params) => i18n.t(`companyScreen.${key}`, params);
@@ -27,6 +29,40 @@ async function load() {
 }
 watch(() => props.companyId, () => { data.value = null; done.value = ""; if (open.value) load(); });
 watch(open, (v) => { if (v) load(); });
+const emit = defineEmits(["changed"]);
+
+// Opened from the brief: the block comes into view on the equipment the line was about.
+const root = ref(null), focused = ref("");
+watch([data, focused, open], async () => {
+  if (!open.value || !focused.value || !data.value) return;
+  await nextTick();
+  const line = [...(root.value?.querySelectorAll("[data-asset]") || [])].find((el) => el.dataset.asset === focused.value);
+  line?.closest("details")?.setAttribute("open", "");
+  (line || root.value)?.scrollIntoView?.({ block: line ? "center" : "start", behavior: "smooth" });
+});
+function show(assetId = "") {
+  focused.value = "";
+  open.value = true;
+  nextTick(() => { focused.value = assetId || ""; if (!assetId) root.value?.scrollIntoView?.({ block: "start", behavior: "smooth" }); });
+}
+defineExpose({ show });
+
+// The power, entered on the equipment's own line.
+// A refusal is said beside the field it is about.
+const powering = ref(""), power = ref(""), powerError = ref("");
+const askPower = (row) => { powering.value = powering.value === row.assetId ? "" : row.assetId; power.value = ""; powerError.value = ""; };
+async function savePower(row) {
+  if (busy.value) return;
+  busy.value = row.assetId; powerError.value = ""; done.value = "";
+  try {
+    await gmaoApi.saveAssetPower(props.companyId, { assetId: row.assetId, powerKw: power.value });
+    powering.value = "";
+    focused.value = row.assetId;
+    await load();
+    emit("changed");
+  } catch (e) { powerError.value = /The power is a number/.test(String(e?.message || e)) ? t("attestPowerBad") : operationError(e, i18n.state.locale); }
+  finally { busy.value = ""; }
+}
 
 const day = (date) => (date ? new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`)) : "");
 const named = (row) => [row.equipment || t("fluidYearNoEquipment"), row.powerKw != null && `${new Intl.NumberFormat(i18n.state.locale).format(row.powerKw)} kW`].filter(Boolean).join(" · ");
@@ -60,7 +96,7 @@ async function prepare(row) {
 </script>
 
 <template>
-  <section class="att" :aria-label="t('attestTitle')">
+  <section ref="root" class="att" :aria-label="t('attestTitle')">
     <header class="att-head">
       <div>
         <h3>{{ t("attestTitle") }}</h3>
@@ -91,7 +127,7 @@ async function prepare(row) {
             <summary v-if="group.key === 'unknown'">{{ t("attestUnknown", { count: group.rows.length }) }}</summary>
             <p v-if="group.key === 'unknown'" class="att-note">{{ t("attestNoPower") }}</p>
             <ul class="att-list">
-              <li v-for="row in group.rows" :key="row.assetId" :data-state="!row.last ? 'none' : row.late ? 'late' : 'due'">
+              <li v-for="row in group.rows" :key="row.assetId" :data-asset="row.assetId" :class="{ 'is-focused': focused === row.assetId }" :data-state="!row.last ? 'none' : row.late ? 'late' : 'due'">
                 <div>
                   <strong>{{ named(row) }}</strong>
                   <small>{{ place(row) }}</small>
@@ -99,9 +135,18 @@ async function prepare(row) {
                   <span v-if="row.last" :class="{ 'att-flag': row.late }">{{ due(row) }}</span>
                   <span v-if="row.last" data-part="handed">{{ handed(row) }}</span>
                 </div>
-                <div v-if="row.last" class="att-actions">
-                  <button v-tip="t('attestPrepareTip')" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :class="{ 'bz-btn--running': busy === row.assetId }" :disabled="!!busy || !!nameFirst" @click="prepare(row)">{{ t("attestPrepare") }}</button>
+                <div v-if="row.last || row.scope === 'unknown'" class="att-actions">
+                  <button v-if="row.scope === 'unknown'" v-tip="t('attestPowerTip')" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="powering === row.assetId" @click="askPower(row)">{{ t("attestPowerEnter") }}</button>
+                  <button v-if="row.last" v-tip="t('attestPrepareTip')" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :class="{ 'bz-btn--running': busy === row.assetId && powering !== row.assetId }" :disabled="!!busy || !!nameFirst" @click="prepare(row)">{{ t("attestPrepare") }}</button>
                 </div>
+                <form v-if="powering === row.assetId" class="att-power" @submit.prevent="savePower(row)">
+                  <label><span>{{ t("attestPowerField") }}</span><input v-model.trim="power" type="text" inputmode="decimal" maxlength="12" autocomplete="off" /></label>
+                  <div class="att-actions">
+                    <button v-tip="t('attestPowerSaveTip')" type="submit" class="bz-btn bz-btn--primary bz-btn--sm" :class="{ 'bz-btn--running': busy === row.assetId }" :disabled="!!busy || !power">{{ t("fluidPlateSave") }}</button>
+                    <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="powering = ''">{{ t("fluidPlateCancel") }}</button>
+                  </div>
+                  <p v-if="powerError" class="att-error" role="alert">{{ powerError }}</p>
+                </form>
               </li>
             </ul>
           </component>
@@ -137,6 +182,12 @@ async function prepare(row) {
 .att-list li { display: flex; gap: var(--bz-space-3) var(--bz-space-4); flex-wrap: wrap; align-items: center; justify-content: space-between; padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); min-width: 0; }
 .att-list li > div:first-child { display: grid; gap: var(--bz-space-1); min-width: 0; flex: 1 1 260px; font-size: var(--bz-type-body); }
 .att-list span { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.att-list li.is-focused { box-shadow: inset 2px 0 0 var(--bz-border-brand); padding-left: var(--bz-space-3); }
+.att-power { flex: 1 1 100%; display: flex; gap: var(--bz-space-3) var(--bz-space-4); flex-wrap: wrap; align-items: end; min-width: 0; }
+.att-power label { display: grid; gap: var(--bz-space-1); min-width: 0; flex: 0 1 220px; font-size: var(--bz-type-body); color: var(--bz-fg-mid); }
+.att-power label > span { font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.att-power .att-error { flex: 1 1 100%; }
+.att-power input { font: inherit; font-size: var(--bz-type-body); color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); padding: var(--bz-space-2) var(--bz-space-3); min-width: 0; width: 100%; box-sizing: border-box; }
 .att-list .att-flag { color: var(--bz-fg); border-left: 2px solid var(--bz-accent); padding-left: var(--bz-space-2); }
 .att strong { overflow-wrap: anywhere; }
 @media (max-width: 720px) {

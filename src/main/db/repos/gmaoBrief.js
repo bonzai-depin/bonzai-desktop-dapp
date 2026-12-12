@@ -13,6 +13,7 @@ import { received } from "./companySales.js";
 import * as register from "./companyRegister.js";
 import { workOrderZone } from "./companyZone.js";
 import * as dutyRepo from "./gmaoDuty.js";
+import * as regulated from "./gmaoRegulated.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -148,6 +149,12 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   const purchases = db.prepare(`SELECT p.id, p.description, p.work_order_id FROM gmao_procurements p JOIN gmao_work_orders w ON w.id=p.work_order_id WHERE p.company_id=?${scope.replace("site_id", "w.site_id")} AND p.status='requested' LIMIT 200`).all(companyId, ...(siteIds || []));
   sections.decide.push(...line("purchases_to_decide", purchases, {}, (p) => ({ type: "purchase", id: p.id, workOrderId: p.work_order_id, label: p.description })));
 
+  // Regulated outputs, from the same standing their blocks show (regulatedDue.js): a two-year maintenance that is
+  // late, falls due soon or was never recorded (each can be opened as a work order from here, under a name), an
+  // attestation to prepare within its fifteen days or past them, and the records the team needs to tell.
+  const owed = regulated.due(companyId, { now, siteIds }).lines;
+  sections.decide.push(...owed.maintenance_overdue, ...owed.maintenance_due_soon, ...owed.maintenance_unrecorded, ...owed.attestations_to_prepare, ...owed.attestations_late, ...owed.regulated_to_complete);
+
   // A voicemail nobody has listened to may be a breakdown: it waits here, with the decisions.
   if (!clientId) {
     const unheard = db.prepare("SELECT id, name, created_at FROM company_intake_sources WHERE company_id=? AND status='review' AND json_extract(data,'$.metadata.recording.state')='to_hear' ORDER BY created_at LIMIT 100").all(companyId);
@@ -170,6 +177,8 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   sections.watch.push(...line("deadlines_unattended", drift.unattended, {}, (r) => r));
   sections.watch.push(...line("deadlines_missed", drift.missed, {}, (r) => r));
   if (!drift.hours && drift.unread) sections.decide.push({ code: "duty_hours_missing", count: drift.unread, params: {}, refs: [] });
+  // A leak check past the interval its equipment's band asks, or none on record where the band asks one.
+  sections.watch.push(...owed.leak_checks_overdue);
   sections.watch.push(...line("preventive_overdue", orders(`${TO_DO} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) < ?`, start)));
   sections.watch.push(...line("corrective_unplanned", orders(`${TO_DO} AND type<>'preventive' AND scheduled_at IS NULL AND COALESCE(received_at, reported_at) < ?`, now - 2 * DAY)));
   // Standing instructions the owner wrote: each line is one rule and the work orders that break it now.

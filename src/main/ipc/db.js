@@ -69,6 +69,7 @@ import * as gmaoManuals from "../db/repos/gmaoManuals.js";
 import * as gmaoFirstRun from "../db/repos/gmaoFirstRun.js";
 import * as gmaoFluidForms from "../db/repos/gmaoFluidForms.js";
 import * as gmaoAttestations from "../db/repos/gmaoAttestations.js";
+import * as gmaoRegulated from "../db/repos/gmaoRegulated.js";
 import * as gmaoQuoteDrafts from "../db/repos/gmaoQuoteDrafts.js";
 import * as gmaoQuoteApprovals from "../db/repos/gmaoQuoteApprovals.js";
 import * as treasuryRepo from "../db/repos/treasury.js";
@@ -730,6 +731,9 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     broadcast("db:audit:changed", { companyId });
     return { bytes, filename: made.filename, order: made.order };
   });
+  ipcMain.handle("db:gmao:saveAssetPower", (_e, companyId, input) => { try { return gmaoAttestations.savePower(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); broadcast("db:audit:changed", { companyId }); } });
+  // A maintenance the brief says is due becomes a preventive work order on the owner's click, under their name.
+  ipcMain.handle("db:gmao:planMaintenance", (_e, companyId, input) => { try { return gmaoRegulated.plan(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:manuals", (_e, companyId) => gmaoManuals.list(companyId));
   ipcMain.handle("db:gmao:saveManual", (_e, companyId, input) => { try { return gmaoManuals.save(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:removeManual", (_e, companyId, manualId, input) => { try { return gmaoManuals.remove(companyId, manualId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });

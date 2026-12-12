@@ -328,6 +328,8 @@ test("a refrigerant sheet is prepared from one dossier's own records and declare
   runFixture("test/fixtures/company/fluid-forms.js", /Fluid forms passed/));
 test("a two-year maintenance attestation is prepared from the equipment's last completed maintenance and sends nothing", () =>
   runFixture("test/fixtures/company/maintenance-attestations.js", /Maintenance attestations passed/));
+test("the brief says what the regulated outputs owe, from the records, and a due maintenance is planned only on the owner's click and name", () =>
+  runFixture("test/fixtures/company/regulated-brief.js", /Regulated brief passed/));
 test("an imported manual answers with its page, only for the equipment it covers, and only for its team", () =>
   runFixture("test/fixtures/company/equipment-manuals.js", /Equipment manuals passed/));
 test("a voicemail waits to be listened to, and only a person's own words about it are analysed", () =>

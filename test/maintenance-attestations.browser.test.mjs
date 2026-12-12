@@ -93,8 +93,16 @@ async function opened(browser, { locale = "fr", width = 1280, theme = "midnight"
         return { bytes: new TextEncoder().encode(html), filename: `maintenance-attestation-${row.last.order}.pdf`, order: row.last.order };
       },
     };
+    // Main keeps the power on the equipment's sheet; the stand-in keeps it on its own copy, so the next read holds it.
+    gmao.saveAssetPower = async (id, input) => {
+      calls.push(["saveAssetPower", id, input]);
+      const kw = Number(String(input.powerKw).replace(",", "."));
+      if (!(kw > 0)) throw new Error("The power is a number above zero.");
+      equipment.find((e) => e.assetId === input.assetId).powerKw = kw;
+      return { saved: true, powerKw: kw };
+    };
     window.electronAPI = { db: { gmao } };
-    window.__app = createApp({ render: () => h(View, { companyId: "maintenance" }) });
+    window.__app = createApp({ render: () => h(View, { companyId: "maintenance", ref: (view) => { window.__view = view; }, onChanged: () => calls.push(["changed"]) }) });
     window.__app.use(createI18nPlugin()).directive("tip", vTip);
     window.__app.mount("#app");
   }, { servedDeps: await servedDepsVersion(url), locale, equipment, orders });
@@ -173,6 +181,59 @@ for (const locale of ["fr", "en"]) {
       await page.waitForTimeout(300);
       assert.deepEqual([(await page.locator('.att [role="alert"]').textContent()).trim(), downloads, await page.locator('.att [role="status"]').count()], [copy.siret, 0, 0]);
       for (const width of [1280, 720]) { await page.setViewportSize({ width, height: 900 }); assert.deepEqual(await widening(page), [], `${locale} ${width}`); }
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
+}
+
+// The brief says an equipment that holds refrigerant has no power on record, and leads here. The block must then
+// open on that equipment, and take its power on the spot: until it is on record, nobody can say whether the
+// two-yearly maintenance covers it.
+const POWER = {
+  fr: { enter: "Renseigner la puissance", field: "Puissance nominale (kW)", bad: "La puissance est un nombre supérieur à zéro.", save: "Enregistrer", line: "SUD-002 · Climatiseur · 9,5 kW" },
+  en: { enter: "Enter the power", field: "Rated power (kW)", bad: "The power is a number above zero.", save: "Save", line: "SUD-002 · Climatiseur · 9.5 kW" },
+};
+for (const locale of ["fr", "en"]) {
+  test(`opened from the brief on an equipment with no power on record, the block takes its power there (${locale})`, { skip: !url, timeout: 120000 }, async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+    try {
+      const { page, errors } = await opened(browser, { locale, equipment: structuredClone(EQUIPMENT) }), t = POWER[locale];
+      // Closed until the brief's line leads here: it then opens on the equipment, inside its closed group.
+      assert.equal(await page.locator(".att-body").count(), 0);
+      await page.evaluate(() => window.__view.show("a4"));
+      const line = page.locator('.att-list > li[data-asset="a4"]');
+      await line.waitFor();
+      await page.locator('details[data-part="unknown"][open]').waitFor();
+      await page.locator(".att-list > li.is-focused").waitFor();
+      assert.deepEqual([await page.locator(".att-list > li.is-focused").getAttribute("data-asset"), await line.locator(".att-power").count()], ["a4", 0]);
+      // Equipment whose power is known is not asked for it.
+      assert.equal(await page.locator('.att-list > li[data-asset="a1"]').getByRole("button", { name: t.enter }).count(), 0);
+      await line.getByRole("button", { name: t.enter }).click();
+      assert.equal((await line.locator(".att-power label span").textContent()).trim(), t.field);
+      // What is not a power is refused in the reader's words, and nothing is kept.
+      await line.locator(".att-power input").fill("beaucoup");
+      await line.getByRole("button", { name: t.save }).click();
+      // Said beside the field, not at the top of the block.
+      await line.locator('.att-power [role="alert"]').waitFor();
+      assert.deepEqual([(await line.locator('.att-power [role="alert"]').textContent()).trim(), await page.locator('.att [role="alert"]').count()], [t.bad, 1]);
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        for (const theme of ["midnight", "light"]) for (const width of [1440, 720]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.evaluate((x) => document.documentElement.setAttribute("data-theme", x), theme);
+          await waitForFonts(page);
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: `${shots}/maintenance-attestations-power-${locale}-${theme === "midnight" ? "dark" : "light"}-${width}.png`, fullPage: true });
+        }
+      }
+      await line.locator(".att-power input").fill("9,5");
+      await line.getByRole("button", { name: t.save }).click();
+      // Kept on the equipment, and read again: at 9.5 kW it now stands inside the rule's range, still in view.
+      const moved = page.locator('.att-group[data-part="in"] li[data-asset="a4"]');
+      await moved.waitFor();
+      assert.deepEqual([(await moved.locator("strong").textContent()).trim(), await moved.getAttribute("class"), await page.locator(".att-power").count(), await page.locator('details[data-part="unknown"]').count(), await page.locator('.att [role="alert"]').count()], [t.line, "is-focused", 0, 0, 0]);
+      const calls = await page.evaluate(() => window.__calls.filter((c) => c[0] !== "attestations"));
+      assert.deepEqual(calls, [["saveAssetPower", "maintenance", { assetId: "a4", powerKw: "beaucoup" }], ["saveAssetPower", "maintenance", { assetId: "a4", powerKw: "9,5" }], ["changed"]]);
       assert.deepEqual(errors, []);
     } finally { await browser.close(); }
   });

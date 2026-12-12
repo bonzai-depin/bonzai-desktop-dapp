@@ -86,7 +86,7 @@ async function opened(browser, { locale = "fr", width = 1280, theme = "midnight"
       noteFluidYear: async (id, input) => { calls.push(["noteFluidYear", id, input]); return { noted: true }; },
     };
     window.electronAPI = { db: { gmao } };
-    window.__app = createApp({ render: () => h(View, { companyId: "maintenance" }) });
+    window.__app = createApp({ render: () => h(View, { companyId: "maintenance", ref: (view) => { window.__view = view; } }) });
     window.__app.use(createI18nPlugin()).directive("tip", vTip);
     window.__app.mount("#app");
   }, { servedDeps: await servedDepsVersion(url), locale, records });
@@ -207,6 +207,30 @@ for (const locale of ["fr", "en"]) {
     } finally { await browser.close(); }
   });
 }
+
+// The brief says an equipment lacks a figure from its plate, or that its leak check is late, and leads here. The
+// block must open on that equipment: on its plate's form where the figure is missing, so it is entered at once.
+test("opened from the brief on an equipment, the block shows it, with its plate to enter where a figure is missing", { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+  try {
+    const { page, errors } = await opened(browser);
+    assert.equal(await page.locator(".rfy-body").count(), 0);
+    await page.evaluate(() => window.__view.show("a2"));
+    const line = page.locator('.rfy-plates > li[data-asset="a2"]');
+    await line.locator(".rfy-plate").waitFor();
+    assert.deepEqual([await page.locator(".rfy-plates > li.is-focused").evaluateAll((all) => all.map((li) => li.dataset.asset)), await page.locator(".rfy-plate").count()], [["a2"], 1]);
+    // With its figures on record it is shown, and its form stays closed: there is nothing to ask.
+    const typed = line.locator('.rfy-plate input[type="text"]');
+    await typed.nth(0).fill("R-32"); await typed.nth(1).fill("3"); await typed.nth(2).fill("2");
+    await line.getByRole("button", { name: WORDS.fr.bands.save }).click();
+    await page.locator(".rfy-plate").waitFor({ state: "detached" });
+    await page.evaluate(() => window.__view.show("a2"));
+    await page.locator('.rfy-plates > li.is-focused[data-asset="a2"]').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".rfy-plate").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
 
 test("a team with no refrigerant record reads so and is offered no export; what main refuses is said", { skip: !url, timeout: 120000 }, async () => {
   const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));

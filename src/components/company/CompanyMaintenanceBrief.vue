@@ -10,6 +10,7 @@ import { clockAt, clockWords, instantAt, shortTime, skippedClock, slotWords, slo
 import { deadlineWords } from "../../services/company/deadlineWords.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import { estimateText } from "../../shared/fieldReport.js";
+import { MAINTENANCE_SOON_DAYS } from "../../shared/regulatedDue.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
 import { queryPrompt } from "../../shared/maintenanceQueries.js";
@@ -172,6 +173,14 @@ function worded(l) {
       deadlines_unattended: counted(i18n.t("companyScreen.briefDeadlinesUnattended", p), l.count),
       deadlines_missed: counted(i18n.t("companyScreen.briefDeadlinesMissed", p), l.count),
       duty_hours_missing: counted(i18n.t("companyScreen.briefDutyHoursMissing", p), l.count),
+      // Regulated outputs (shared/regulatedDue.js): what is due, each record opening its block on its equipment.
+      maintenance_overdue: counted(i18n.t("companyScreen.briefMaintenanceOverdue", p), l.count),
+      maintenance_due_soon: counted(i18n.t("companyScreen.briefMaintenanceSoon", { ...p, days: MAINTENANCE_SOON_DAYS }), l.count),
+      maintenance_unrecorded: counted(i18n.t("companyScreen.briefMaintenanceUnrecorded", p), l.count),
+      attestations_to_prepare: counted(i18n.t("companyScreen.briefAttestToPrepare", p), l.count),
+      attestations_late: counted(i18n.t("companyScreen.briefAttestLate", p), l.count),
+      leak_checks_overdue: counted(i18n.t("companyScreen.briefLeakOverdue", p), l.count),
+      regulated_to_complete: counted(i18n.t("companyScreen.briefRegulatedToComplete", p), l.count),
       actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p),
         announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
       quote_approvals: ui("{count} accord(s) de client sur devis, à accepter", p),
@@ -482,6 +491,27 @@ const root = ref(null);
 watch([answer, command], ([a, c]) => { if (a || c) nextTick(() => root.value?.querySelector(".brief-nothing, .brief-command, .brief-answer")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); });
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
 // A waiting agent action reads as what it wants to do, never as its kind in code.
+// A regulated line cites the record it is read from: the last maintenance and the day the next falls due, the
+// visit an attestation is owed for, the last leak check and what the band asks, or the figures to complete.
+const fullDay = (date) => (/^\d{4}-\d{2}-\d{2}$/.test(date || "") ? new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`)) : "");
+const PLANNABLE = ["maintenance_overdue", "maintenance_due_soon", "maintenance_unrecorded"];
+const regulatedNote = (code, r) => {
+  const t = (key, params) => i18n.t(`companyScreen.${key}`, params), visit = { date: fullDay(r.lastDate), order: r.lastOrder };
+  if (code === "maintenance_overdue") return t("briefMaintLate", { ...visit, due: fullDay(r.dueDate) });
+  if (code === "maintenance_due_soon") return t("briefMaintLast", { ...visit, due: fullDay(r.dueDate) });
+  if (code === "maintenance_unrecorded") return t("attestNoLast");
+  if (code === "attestations_to_prepare") return t("briefAttestOwed", { ...visit, by: fullDay(r.attestBy) });
+  if (code === "attestations_late") return t("briefAttestPast", { ...visit, by: fullDay(r.attestBy) });
+  if (code === "leak_checks_overdue") return r.lastDate ? t("briefLeakLast", { date: fullDay(r.lastDate), months: r.months }) : t("briefLeakNone", { months: r.months });
+  if (code === "regulated_to_complete") return t("briefNeeds", { list: (r.needs || []).map((n) => t(n === "power" ? "briefNeedsPower" : "briefNeedsPlate")).join(", ") });
+  return "";
+};
+// A maintenance that is due becomes a preventive work order on the owner's click, under their name; the work
+// order's words are the owner's language. Nothing is scheduled or sent by it.
+const planMaintenance = (r) => run(() => gmao.planMaintenance(props.companyId, { assetId: r.assetId, plannedBy: owner.value.trim(),
+  title: i18n.t("companyScreen.maintenanceOrderTitle", { equipment: r.equipment || r.label }),
+  description: r.lastDate ? i18n.t("companyScreen.maintenanceOrderDescLast", { date: fullDay(r.lastDate), order: r.lastOrder }) : i18n.t("companyScreen.maintenanceOrderDescNone") }),
+  (x) => i18n.t(x?.existing ? "companyScreen.briefMaintenanceAlready" : "companyScreen.briefMaintenancePlanned", { number: x?.number || "", date: fullDay(x?.dueDate || r.dueDate) }));
 // What a report from the field came with, and what the receiving device found lacking against its contract.
 const reportNote = (r) => (r.technician && r.day ? [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: weekDay(r.day) }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") : "");
 const LACKS = { report: "briefReportLackReport", photo: "briefReportLackPhoto", acceptance: "briefReportLackAcceptance" };
@@ -565,7 +595,8 @@ function toggle(key) {
   checked.value = "";
 }
 function openRef(r) {
-  if (r.type === "field_report") emit("open-report", r.sourceId);
+  if (r.type === "regulated") emit("go", r.block, r.assetId);
+  else if (r.type === "field_report") emit("open-report", r.sourceId);
   else if (r.type === "work_order") emit("open-order", r.id);
   else if (r.workOrderId) emit("open-order", r.workOrderId);
   else if (r.type === "source") emit("open-source", r.id);
@@ -763,6 +794,7 @@ async function decide(l, decision, reason) {
               <button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)">
                 <strong>{{ refLabel(r) }}</strong>
                 <small v-if="r.type === 'field_report' || l.code === 'field_reports_filed'" data-part="report-note">{{ reportNote(r) }}</small>
+                <small v-else-if="r.type === 'regulated'" data-part="regulated-note">{{ regulatedNote(l.code, r) }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
                 <small v-else-if="r.type === 'deadline'" class="brief-deadline" :data-tone="deadlineNote(r).tone">{{ deadlineNote(r).text }}</small>
                 <small v-else-if="r.declined">{{ declinedNote(r) }}</small>
@@ -776,6 +808,23 @@ async function decide(l, decision, reason) {
               <div v-if="r.type === 'field_report'" class="brief-action">
                 <small>{{ reportLacks(r) ? i18n.t("companyScreen.briefReportIncompleteNote") : ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
                 <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" @click="emit('open-report', r.sourceId)">{{ ui("Lire ce compte rendu") }}</button></div>
+              </div>
+              <!-- Regulated outputs: the block that shows the record, and for a maintenance that is due, its work order on the owner's click. -->
+              <div v-if="r.type === 'regulated'" class="brief-action" data-part="regulated-action">
+                <small v-if="r.planned" data-part="regulated-planned">{{ i18n.t("companyScreen.briefMaintPlanned", { order: r.planned.order }) }}</small>
+                <div class="brief-actions">
+                  <button v-if="PLANNABLE.includes(l.code) && !r.planned" v-tip="i18n.t('companyScreen.briefPlanMaintenanceTip')" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'plan:' + r.assetId" @click="arm('plan:' + r.assetId)">{{ i18n.t("companyScreen.briefPlanMaintenance") }}</button>
+                  <button v-if="r.planned" class="bz-btn bz-btn--sm" @click="emit('open-order', r.planned.workOrderId)">{{ ui("Ouvrir le dossier") }}</button>
+                  <button v-tip="i18n.t('companyScreen.briefRegulatedOpenTip')" class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('go', r.block, r.assetId)">{{ i18n.t(r.block === "fluids" ? "companyScreen.briefOpenFluids" : "companyScreen.briefOpenAttestations") }}<span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span></button>
+                </div>
+                <div v-if="armed === 'plan:' + r.assetId" class="brief-action brief-plan" role="group" :aria-label="i18n.t('companyScreen.briefPlanMaintenance')">
+                  <small>{{ i18n.t("companyScreen.briefPlanMaintenanceNote", { date: fullDay(r.dueDate) }) }}</small>
+                  <label class="brief-field">{{ i18n.t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                  <div class="brief-actions">
+                    <button v-tip="owner.trim() ? i18n.t('companyScreen.briefPlanMaintenanceConfirmTip') : i18n.t('companyScreen.approvalNameFirst')" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" :aria-disabled="!owner.trim()" @click="owner.trim() && planMaintenance(r)">{{ i18n.t("companyScreen.briefPlanMaintenanceConfirm") }}</button>
+                    <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="armed = ''">{{ i18n.t("companyScreen.fluidPlateCancel") }}</button>
+                  </div>
+                </div>
               </div>
               <div v-if="r.type === 'handover'" class="brief-action" data-tour="brief-handover">
                 <dl class="brief-facts">

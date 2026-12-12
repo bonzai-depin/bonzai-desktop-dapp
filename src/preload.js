@@ -427,6 +427,8 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       saveFluidCharge: (companyId, input) => ipcRenderer.invoke("db:gmao:saveFluidCharge", companyId, input),
       attestations: (companyId) => ipcRenderer.invoke("db:gmao:attestations", companyId),
       prepareAttestation: (companyId, input) => ipcRenderer.invoke("db:gmao:prepareAttestation", companyId, input),
+      planMaintenance: (companyId, input) => ipcRenderer.invoke("db:gmao:planMaintenance", companyId, input),
+      saveAssetPower: (companyId, input) => ipcRenderer.invoke("db:gmao:saveAssetPower", companyId, input),
       noteFluidSheet: (companyId, input) => ipcRenderer.invoke("db:gmao:noteFluidSheet", companyId, input),
       manuals: (companyId) => ipcRenderer.invoke("db:gmao:manuals", companyId),
       saveManual: (companyId, input) => ipcRenderer.invoke("db:gmao:saveManual", companyId, input),

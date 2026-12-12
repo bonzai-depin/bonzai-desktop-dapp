@@ -45,13 +45,14 @@ export function powerScope(powerKw) {
 }
 
 /**
- * @param equipment `{ assetId, equipment, site, siteAddress, room, brand, model, serial, client, clientAddress, powerKw }`
- * @param orders completed preventive work orders, `{ id, order, assetId, date, technician, notes }` (`date` is the
- *   day it was completed, on the site's clock)
+ * @param equipment `{ assetId, siteId, equipment, site, siteAddress, room, brand, model, serial, client, clientAddress, powerKw }`
+ * @param orders completed preventive work orders, `{ id, order, assetId, date, technician, notes, here }` (`date` is
+ *   the day it was completed, on the site's clock; `here` says the visit was carried out through the product, its
+ *   work order opened before it was completed, and not filed afterwards from an archive)
  * @param prepared attestations already prepared here, `{ workOrderId, date, by }`, in the order they were made
  * @param today "YYYY-MM-DD", on the same clock
  * @returns one row per equipment inside the range or of unknown power, ordered by site then equipment:
- *   `{ ...equipment, powerKw, scope, last: { workOrderId, order, date, technician, notes } | null, dueDate, late,
+ *   `{ ...equipment, powerKw, scope, last: { workOrderId, order, date, technician, notes, here } | null, dueDate, late,
  *   attestBy, prepared: { date, by } | null, earlier: [{ workOrderId, order, date }] }`
  */
 export function maintenanceStanding({ equipment = [], orders = [], prepared = [], today = "" } = {}) {
@@ -62,9 +63,9 @@ export function maintenanceStanding({ equipment = [], orders = [], prepared = []
   return equipment.filter((e) => e?.assetId && powerScope(e.powerKw) !== "out").map((e) => {
     const done = (byAsset.get(e.assetId) || []).sort((a, b) => b.date.localeCompare(a.date) || String(b.order).localeCompare(String(a.order)));
     const cite = (o) => ({ workOrderId: o.id, order: o.order || "", date: o.date });
-    const last = done[0] ? { ...cite(done[0]), technician: done[0].technician || "", notes: done[0].notes || "" } : null;
+    const last = done[0] ? { ...cite(done[0]), technician: done[0].technician || "", notes: done[0].notes || "", here: done[0].here === true } : null;
     const dueDate = last ? monthsLater(last.date, MAINTENANCE_MONTHS) : "";
-    return { assetId: e.assetId, equipment: text(e.equipment), site: text(e.site), siteAddress: text(e.siteAddress), room: text(e.room), brand: text(e.brand), model: text(e.model), serial: text(e.serial), client: text(e.client), clientAddress: text(e.clientAddress),
+    return { assetId: e.assetId, siteId: e.siteId || null, equipment: text(e.equipment), site: text(e.site), siteAddress: text(e.siteAddress), room: text(e.room), brand: text(e.brand), model: text(e.model), serial: text(e.serial), client: text(e.client), clientAddress: text(e.clientAddress),
       powerKw: powerScope(e.powerKw) === "unknown" ? null : Number(e.powerKw), scope: powerScope(e.powerKw),
       last, dueDate, late: last && realDay(today) ? today > dueDate : null, attestBy: last ? daysLater(last.date, ATTESTATION_DAYS) : "", prepared: (last && made.get(last.workOrderId)) || null, earlier: done.slice(1).map(cite) };
   }).sort((a, b) => a.site.localeCompare(b.site) || a.equipment.localeCompare(b.equipment) || a.assetId.localeCompare(b.assetId));

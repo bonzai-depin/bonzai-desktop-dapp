@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, nextTick } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationError } from "../../i18n/operations.js";
 import * as gmaoApi from "../../services/company/gmao.js";
@@ -53,6 +53,24 @@ const groups = computed(() => {
 // What the plate says, as entered, then what follows from it.
 const plate = (e) => [e.equipment || t("fluidYearNoEquipment"), e.site, e.fluid, e.chargeKg != null && `${number(e.chargeKg)} kg`, e.co2eTonnes != null && t("fluidPlateTonnes", { tonnes: number(e.co2eTonnes) }), e.detection && t("fluidPlateDetection"), e.sealed && t("fluidPlateSealed"), e.months && t("fluidBandEvery", { months: e.months }), lacks(e)].filter(Boolean).join(" · ");
 const editing = ref(""), form = ref({ fluid: "", chargeKg: "", co2eTonnes: "", detection: false, sealed: false });
+// Opened from the brief: the block comes into view on the equipment the line was about, on its plate's form
+// where a figure the threshold needs is missing.
+const root = ref(null), focused = ref("");
+watch([data, focused, open], async () => {
+  if (!open.value || !focused.value || !data.value) return;
+  const e = (data.value.thresholds || []).find((x) => x.assetId === focused.value);
+  if (e?.missing && editing.value !== e.assetId) edit(e);
+  await nextTick();
+  const line = [...(root.value?.querySelectorAll("[data-asset]") || [])].find((el) => el.dataset.asset === focused.value);
+  (line || root.value)?.scrollIntoView?.({ block: line ? "center" : "start", behavior: "smooth" });
+});
+function show(assetId = "") {
+  focused.value = "";
+  open.value = true;
+  nextTick(() => { focused.value = assetId || ""; if (!assetId) root.value?.scrollIntoView?.({ block: "start", behavior: "smooth" }); });
+}
+defineExpose({ show });
+const emit = defineEmits(["changed"]);
 function edit(e) {
   if (editing.value === e.assetId) { editing.value = ""; return; }
   const typed = (n) => (n == null ? "" : number(n, { useGrouping: false }));
@@ -66,6 +84,7 @@ async function savePlate(e) {
     await gmaoApi.saveFluidCharge(props.companyId, { assetId: e.assetId, ...form.value });
     editing.value = "";
     data.value = await gmaoApi.fluidYear(props.companyId, { year: data.value.year });
+    emit("changed");
   } catch (err) { error.value = operationError(err, i18n.state.locale); }
   finally { busy.value = false; }
 }
@@ -96,7 +115,7 @@ async function exportYear() {
 </script>
 
 <template>
-  <section class="rfy" :aria-label="t('fluidYearTitle')">
+  <section ref="root" class="rfy" :aria-label="t('fluidYearTitle')">
     <header class="rfy-head">
       <div>
         <h3>{{ t("fluidYearTitle") }}</h3>
@@ -157,7 +176,7 @@ async function exportYear() {
                 <strong>{{ bandName(g.band) }}</strong>
                 <span>{{ g.band ? t("fluidBandLine", { equipment: g.rows.length, checks: g.checks, year: data.year }) : t("fluidBandNoneNote") }}</span>
                 <ul class="rfy-cited rfy-plates">
-                  <li v-for="e in g.rows" :key="e.assetId">
+                  <li v-for="e in g.rows" :key="e.assetId" :data-asset="e.assetId" :class="{ 'is-focused': focused === e.assetId }">
                     <span>{{ plate(e) }}</span>
                     <b>{{ t("fluidBandChecks", { year: data.year, made: e.made }) }}</b>
                     <button v-tip="t('fluidPlateTip')" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="editing === e.assetId" @click="edit(e)">{{ e.missing ? t("fluidPlateEnter") : t("fluidPlateEdit") }}</button>
@@ -232,6 +251,7 @@ async function exportYear() {
 .rfy-cited li > span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .rfy-cited b { font-weight: var(--bz-weight-strong); color: var(--bz-fg); font-variant-numeric: tabular-nums; }
 .rfy-plates li { align-items: center; }
+.rfy-plates li.is-focused { box-shadow: inset 2px 0 0 var(--bz-border-brand); padding-left: var(--bz-space-3); }
 .rfy-plates .bz-btn { width: auto; flex: none; }
 .rfy-plate { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bz-space-3) var(--bz-space-4); min-width: 0; padding: var(--bz-space-3) 0 var(--bz-space-2); }
 .rfy-plate label { display: grid; gap: var(--bz-space-1); min-width: 0; font-size: var(--bz-type-body); align-content: start; }

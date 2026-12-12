@@ -75,6 +75,48 @@ entretien, qui n’est pas demandée par l’annexe.
   d’envoi. Le PDF est fabriqué sur l’ordinateur du responsable, sans ressource distante.
 - La page tient sur une feuille A4 dans les sept langues de l’application.
 
+## Ce que dit le point du jour
+
+Le responsable n’a pas à ouvrir les blocs pour apprendre qu’une échéance arrive : le point du
+jour le dit, à partir des mêmes lectures (`src/shared/regulatedDue.js`). Chaque ligne nomme
+l’équipement et son site, cite la fiche dont elle vient et ouvre le bloc sur cet équipement.
+
+| Ligne | Section | Quand | Ce qu’elle cite |
+| --- | --- | --- | --- |
+| Entretien en retard | À décider | plus de 24 mois depuis le dernier entretien | dernier entretien, intervention, échéance |
+| Entretien à refaire | À décider | échéance dans les 60 jours | les mêmes |
+| Équipement sans entretien au dossier | À décider | de 4 à 70 kW, aucun entretien terminé | rien : il n’y a pas de fiche |
+| Attestation à préparer | À décider | visite faite ici, dans ses 15 jours, aucune préparée ici | la visite, la date limite |
+| Attestation hors délai | À décider | la même, passé le 15ᵉ jour | la visite, la date dépassée |
+| Équipement à compléter | À décider | fluide au dossier, puissance ou chiffre de plaque absent | ce qui manque |
+| Contrôle d’étanchéité en retard | À surveiller | plaque renseignée, dernier contrôle plus ancien que l’intervalle de sa tranche, ou aucun au dossier | dernier contrôle, intervalle |
+
+- **« Planifier l’entretien »** : sur les trois lignes d’entretien. Le premier clic ouvre une
+  étape qui dit ce qui sera créé ; l’intervention préventive n’existe qu’après le nom du
+  responsable et sa confirmation (`gmaoRegulated.plan`, journal `gmao.maintenancePlanned`).
+  Elle porte l’équipement et son échéance, le jour du site ; sans entretien au dossier,
+  l’échéance est à 60 jours. Rien n’est planifié ni envoyé : la proposition de semaine la
+  place comme les autres. Un second clic ne crée rien et rend l’intervention déjà ouverte.
+- **Une intervention préventive déjà ouverte** sur l’équipement retire la ligne « à refaire »
+  et « sans entretien ». Un entretien en retard reste dit, avec cette intervention, jusqu’à
+  la visite.
+- **Attestation** : la ligne ne concerne qu’une visite menée dans le produit, dont
+  l’intervention existait avant d’être terminée. Pour une visite classée après coup depuis
+  une archive, l’application ne peut pas savoir ce qui a été remis à l’époque : le bloc le
+  dit (« aucune préparée ici »), le point du jour ne la réclame pas. Préparer l’attestation
+  ici retire la ligne.
+- **Contrôle d’étanchéité** : rien n’est dit d’un équipement sans chiffre de plaque. Il n’a
+  pas de tranche, donc pas d’intervalle ; le chiffre est demandé à la ligne « à compléter ».
+  Une charge ou une récupération n’est pas un contrôle.
+- **Puissance** : elle n’est demandée que pour un équipement dont une fiche montre qu’il
+  contient du fluide (plaque, ou opération sur fluide). Les autres équipements sans puissance
+  restent listés à part dans le bloc, sans ligne au point du jour. Elle se saisit dans le
+  bloc, sur la ligne de l’équipement (`gmaoAttestations.savePower`, journal
+  `gmao.assetPower`).
+- Sous le filtre d’un client, seules les lignes de ses sites sont dites.
+- Pour revenir en arrière : retirer les deux `push` de `owed` dans
+  `src/main/db/repos/gmaoBrief.js`. Les blocs ne changent pas.
+
 ## Non couvert
 
 - Les chaudières et les systèmes de plus de 70 kW, qui relèvent d’autres règles.
@@ -89,3 +131,6 @@ entretien, qui n’est pas demandée par l’annexe.
 - `src/components/company/CompanyMaintenanceAttestations.vue` : la liste et la préparation.
 - `test/maintenance-attestation.test.mjs`, `test/fixtures/company/maintenance-attestations.js`,
   `test/maintenance-attestations.browser.test.mjs`.
+- Point du jour : `src/shared/regulatedDue.js` (les règles), `src/main/db/repos/gmaoRegulated.js`
+  (lecture, « Planifier l’entretien »), `test/regulated-due.test.mjs`,
+  `test/fixtures/company/regulated-brief.js`, `test/maintenance-regulated-brief.browser.test.mjs`.

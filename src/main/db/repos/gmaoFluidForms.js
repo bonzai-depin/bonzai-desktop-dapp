@@ -3,6 +3,8 @@ import * as audit from "./audit.js";
 import { interventionSheets, normalizeOperator, CERFA_15497 } from "../../../shared/cerfa15497.js";
 import { refrigerantYear, recordYear } from "../../../shared/refrigerantYear.js";
 import { normalizeCharge } from "../../../shared/leakCheckBands.js";
+import { sitesZone } from "./companyZone.js";
+import { dateIn } from "../../../shared/proposalDay.js";
 
 /**
  * Refrigerant intervention sheets, prepared from the fluid records of a work order. This reads
@@ -48,11 +50,12 @@ export function notePrepared(companyId, { workOrderId, preparedBy } = {}) {
  * A year of the team's refrigerant operations, from every fluid record it holds: what was charged and recovered,
  * fluid by fluid, and the leak checks made on each piece of equipment, each figure with the records it is the sum
  * of and every record that cannot be counted named (refrigerantYear.js). `years` are those with a dated record,
- * latest first; with no year asked, the latest. It reads only: nothing is declared, sent or changed.
+ * latest first; with no year asked, the latest (the current one where no record is dated yet). It reads only:
+ * nothing is declared, sent or changed.
  * Records are read in the order they were written (two saved in the same millisecond keep that order, which their
  * ids do not), so the operations of one dossier on one day are cited as the technician entered them.
  */
-export function year(companyId, { year: asked } = {}) {
+export function year(companyId, { year: asked, now = Date.now() } = {}) {
   team(companyId);
   const held = db().prepare(`SELECT a.id, a.asset_code, a.equipment_type, a.brand, a.model_reference, a.serial_number, a.metadata, s.name AS site
     FROM gmao_assets a LEFT JOIN gmao_sites s ON s.id=a.site_id WHERE a.company_id=? ORDER BY a.created_at, a.rowid`).all(companyId);
@@ -65,7 +68,29 @@ export function year(companyId, { year: asked } = {}) {
   // The equipment that holds refrigerant: any with the plate's figures on record, and any a fluid record names.
   const named = new Set(records.map((r) => r.assetId).filter(Boolean));
   const equipment = held.map((a) => ({ assetId: a.id, equipment: assets.get(a.id), site: a.site || "", charge: parse(a.metadata).refrigerant || null })).filter((e) => e.charge || named.has(e.assetId));
-  return { years, ...refrigerantYear({ year: /^\d{4}$/.test(String(asked ?? "")) ? String(asked) : years[0] || "", records, equipment }) };
+  // With no dated record, the equipment is still set against its threshold, in the current year on the sites'
+  // clock: its plate can be entered there before the first operation is dated.
+  const current = equipment.length ? dateIn(now, sitesZone(companyId)).slice(0, 4) : "";
+  return { years, ...refrigerantYear({ year: /^\d{4}$/.test(String(asked ?? "")) ? String(asked) : years[0] || current, records, equipment }) };
+}
+
+/**
+ * The equipment a record shows to hold refrigerant (the plate's figures, or a fluid record that names it), each
+ * with what the plate says and the day of its last leak check on record, whatever the year. The brief reads the
+ * check each band asks for from this (regulatedDue.js).
+ */
+export function holders(companyId) {
+  team(companyId);
+  const last = new Map();
+  for (const r of db().prepare("SELECT data FROM gmao_case_records WHERE company_id=? AND kind='fluid' ORDER BY created_at, rowid").all(companyId).map((r) => parse(r.data))) {
+    if (!r.assetId) continue;
+    if (!last.has(r.assetId)) last.set(r.assetId, "");
+    if (r.operation === "leak_test" && recordYear(r) && r.date > last.get(r.assetId)) last.set(r.assetId, r.date);
+  }
+  return db().prepare(`SELECT a.id, a.site_id, a.asset_code, a.equipment_type, a.brand, a.model_reference, a.serial_number, a.power_kw, a.metadata, s.name AS site
+    FROM gmao_assets a LEFT JOIN gmao_sites s ON s.id=a.site_id WHERE a.company_id=? ORDER BY a.created_at, a.rowid`).all(companyId)
+    .map((a) => ({ assetId: a.id, siteId: a.site_id, equipment: assetLabel(a), site: a.site || "", charge: parse(a.metadata).refrigerant || null, powerKw: a.power_kw, lastCheck: last.get(a.id) || "" }))
+    .filter((e) => e.charge || last.has(e.assetId));
 }
 
 /** Leaves a trace that a year's figures were exported, by whom. The file is the owner's to check and to file. */

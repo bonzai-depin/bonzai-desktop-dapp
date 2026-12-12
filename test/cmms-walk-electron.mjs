@@ -283,6 +283,34 @@ app.whenReady().then(async () => {
     pass('client report: the saved draft printed to a real PDF and filed once among the documents; nothing sent');
     pass('technician link: taken by the first phone, closed to a second device, restored by a named release; jobs read over HTTP, a report with a photo received once, filed only after the review; its finding asks for a quote with the hours and parts the technician gave');
 
+    // ── 8b. Regulated outputs: the brief says what is due, and a due maintenance is planned under a name ──
+    const regulated = await page(`
+      const api = window.electronAPI.db.gmao, id = 'walk', site = ${JSON.stringify(made.site.id)};
+      const unit = await api.saveAsset(id, { siteId: site, assetCode: 'WLK-PAC', equipmentType: 'Pompe à chaleur', powerKw: 12 });
+      const cold = await api.saveAsset(id, { siteId: site, assetCode: 'WLK-FRD', equipmentType: 'Groupe froid' });
+      await api.saveFluidCharge(id, { assetId: cold.id, fluid: 'R-32', chargeKg: 3, co2eTonnes: 2 });
+      const line = (b, code) => [...b.sections.decide, ...b.sections.watch].find((l) => l.code === code)?.refs.map((r) => [r.assetId, r.needs || null]) || [];
+      const before = await api.brief(id, { locale: 'fr' });
+      const refused = await api.planMaintenance(id, { assetId: unit.id, title: 'Entretien obligatoire · WLK-PAC' }).then(() => 'created', (e) => String(e.message));
+      const planned = await api.planMaintenance(id, { assetId: unit.id, plannedBy: 'Owner', title: 'Entretien obligatoire · WLK-PAC', description: '' });
+      const again = await api.planMaintenance(id, { assetId: unit.id, plannedBy: 'Owner', title: 'Encore', description: '' });
+      const power = await api.saveAssetPower(id, { assetId: cold.id, powerKw: '9,5' });
+      const after = await api.brief(id, { locale: 'fr' });
+      return { unit: unit.id, cold: cold.id, due: line(before, 'maintenance_unrecorded'), complete: line(before, 'regulated_to_complete'), refused, planned, again, power,
+        dueAfter: line(after, 'maintenance_unrecorded'), completeAfter: line(after, 'regulated_to_complete') };`);
+    const has = (list, id) => list.some((r) => r[0] === id);
+    // The 12 kW unit has no maintenance on record; the cold unit holds refrigerant and its power is not on record.
+    assert.ok(has(regulated.due, regulated.unit) && !has(regulated.due, regulated.cold), JSON.stringify(regulated.due));
+    assert.deepEqual(regulated.complete.filter((r) => r[0] === regulated.cold), [[regulated.cold, ['power']]]);
+    assert.match(regulated.refused, /Name who plans this/);
+    assert.deepEqual([regulated.planned.existing, regulated.again.existing, regulated.again.workOrderId, regulated.power], [false, true, regulated.planned.workOrderId, { saved: true, powerKw: 9.5 }]);
+    const plannedRow = db.prepare("SELECT type, asset_id, scheduled_at, title FROM gmao_work_orders WHERE id=?").get(regulated.planned.workOrderId);
+    assert.deepEqual([plannedRow.type, plannedRow.asset_id, plannedRow.scheduled_at, plannedRow.title], ['preventive', regulated.unit, null, 'Entretien obligatoire · WLK-PAC']);
+    assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id='walk' AND action='gmao.maintenancePlanned'").get().n, 1, 'planned once, under a name');
+    // Planned, the unit leaves the line; at 9.5 kW the cold unit is now inside the rule with no maintenance on record.
+    assert.ok(!has(regulated.dueAfter, regulated.unit) && has(regulated.dueAfter, regulated.cold) && !has(regulated.completeAfter, regulated.cold), JSON.stringify([regulated.dueAfter, regulated.completeAfter]));
+    pass('regulated outputs: the brief names a maintenance with none on record and a power to complete; the maintenance is planned once, under a name, and nothing is scheduled');
+
     // ── 9. Revocation closes both doors at once, and the listener stops with the last link ────
     await page(`
       const api = window.electronAPI.db.gmao, t = await api.technicianLinks('walk');

@@ -87,6 +87,8 @@ export const noteFluidYear = (companyId, input) => requireApi().noteFluidYear(co
 export const saveFluidCharge = (companyId, input) => requireApi().saveFluidCharge(companyId, input);
 export const attestations = (companyId) => requireApi().attestations(companyId);
 export const prepareAttestation = (companyId, input) => requireApi().prepareAttestation(companyId, input);
+export const planMaintenance = (companyId, input) => requireApi().planMaintenance(companyId, input);
+export const saveAssetPower = (companyId, input) => requireApi().saveAssetPower(companyId, input);
 export const noteFluidSheet = (companyId, input) => requireApi().noteFluidSheet(companyId, input);
 export const manuals = (companyId) => requireApi().manuals(companyId);
 export const saveManual = (companyId, input) => requireApi().saveManual(companyId, input);

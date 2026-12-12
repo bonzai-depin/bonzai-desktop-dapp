@@ -41,7 +41,9 @@ test("each equipment stands on its last completed maintenance; one with none is 
     // No power on record: listed, apart.
     ["d", "unknown", null, "OT-4", "2026-01-15", "2028-01-15", false, "2026-01-30", null, []],
   ]);
-  assert.deepEqual(rows[0].last, { workOrderId: "2", order: "OT-2", date: "2025-03-12", technician: "A. Martin", notes: "Nettoyage des échangeurs." });
+  // A visit is "here" only when its work order says it was carried out through the product: never by default.
+  assert.deepEqual(rows[0].last, { workOrderId: "2", order: "OT-2", date: "2025-03-12", technician: "A. Martin", notes: "Nettoyage des échangeurs.", here: false });
+  assert.equal(maintenanceStanding({ today: "2026-12-12", equipment: [unit("a", "x", 12)], orders: [done("2", "a", "2025-03-12", { here: true })] })[0].last.here, true);
   assert.deepEqual([rows[0].site, rows[0].siteAddress, rows[0].room, rows[0].brand, rows[0].model, rows[0].serial, rows[0].client, rows[0].clientAddress, rows[3].last.technician, rows[3].last.notes],
     ["SITE NORD", "12 rue des Ateliers, Lille", "Toiture", "Marque", "PAC-12", "SN-0042", "ACME", "5 avenue Exemple, 13000 Marseille", "", ""]);
   // On the due day itself it is not late; the day after it is. With no "today" nothing is said.

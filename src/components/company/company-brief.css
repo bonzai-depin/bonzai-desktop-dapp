@@ -109,6 +109,8 @@
 .brief-request small { color: var(--bz-fg-mid); }
 .brief-action { display: grid; gap: var(--bz-space-2); padding: 0 var(--bz-space-3) var(--bz-space-3); min-width: 0; }
 .brief-action small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+/* A step taken under a name, opened below its button: it sits inside its action, with no padding of its own. */
+.brief-action > .brief-plan { padding: 0; }
 .brief-action textarea { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); padding: var(--bz-space-2) var(--bz-space-3); width: 100%; max-width: 640px; box-sizing: border-box; resize: vertical; }
 .brief-action textarea:focus-visible, .brief-field input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 .brief-ready, .brief-warn { display: flex; gap: var(--bz-space-2); align-items: flex-start; margin: 0; font-size: var(--bz-type-body); overflow-wrap: anywhere; }

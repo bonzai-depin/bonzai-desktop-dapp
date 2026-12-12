@@ -105,7 +105,7 @@
           @open-order="(id) => open(orders.find((w) => w.id === id) || (data.workOrders || []).find((w) => w.id === id))"
           @open-source="view = 'documents'"
           @open-report="(sourceId) => $emit('open-intake', sourceId)"
-          @go="(target, wanted) => { if (target === 'duty') return dutyPanel?.show(); view = target; filter = wanted || 'all'; }"
+          @go="(target, wanted) => { if (target === 'duty') return dutyPanel?.show(); if (target === 'attestations') return attestPanel?.show(wanted); if (target === 'fluids') return fluidYearPanel?.show(wanted); view = target; filter = wanted || 'all'; }"
           @add-client="edit('client')"
           @changed="store.refreshActive()"
         />
@@ -124,8 +124,8 @@
         <CompanyDutyHours v-if="!clientId" ref="dutyPanel" :company-id="store.state.activeId" :duty="data.duty" :on-call="data.onCall || []" :sites="(data.sites || []).map((site) => ({ id: site.id, name: site.name }))" :now="now" @changed="store.refreshActive()" />
         <CompanyEquipmentManuals v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyFluidForms v-if="!clientId" :company-id="store.state.activeId" />
-        <CompanyRefrigerantYear v-if="!clientId" :company-id="store.state.activeId" />
-        <CompanyMaintenanceAttestations v-if="!clientId" :company-id="store.state.activeId" />
+        <CompanyRefrigerantYear v-if="!clientId" ref="fluidYearPanel" :company-id="store.state.activeId" @changed="store.refreshActive()" />
+        <CompanyMaintenanceAttestations v-if="!clientId" ref="attestPanel" :company-id="store.state.activeId" @changed="store.refreshActive()" />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
         <div class="ops-metrics" data-tour="today-metrics">
           <button
@@ -2381,7 +2381,7 @@ const money = (v) =>
 // the device reads another (slotWords), as in the brief.
 const clockOf = (record) => record?.timeZone || data.value.timeZone;
 // What a deadline is read against, as main sends it: the team's hours (none until entered) and its on-call periods.
-const dutyPanel = ref(null);
+const dutyPanel = ref(null), attestPanel = ref(null), fluidYearPanel = ref(null);
 const deadlinesOf = (order) => orderDeadlines(order, { zone: data.value.duty?.zone, hours: data.value.duty?.hours || null, onCall: data.value.onCall || [] }, now.value);
 // (`named` false: the line's view names the zone once, in its header.)
 const date = (v, withTime = true, record, named = true) =>
