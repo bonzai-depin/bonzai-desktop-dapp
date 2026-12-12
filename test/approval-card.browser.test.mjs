@@ -194,6 +194,13 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       // as a line each, not as JSON.
       assert.deepEqual(await disputed.locator('.approval-card__args > div').evaluateAll((rows) => rows.map((r) => [r.querySelector('dt').textContent.trim(), r.querySelector('dd').textContent.trim()])),
         [['Record', 'Froid Express'], ['Name', 'Froid Express Caraïbes'], ['Contacts', 'Email: achats@froidexpress-caraibes.example']]);
+      // Review 63, D6. Only a value may be cut inside a word, where an address can be longer than its line: a label
+      // of the card breaks between words, and the long address still stays inside its column. (The card's sentences
+      // are paragraphs: they follow the company screens' own rule for paragraphs, company-design.css.)
+      assert.deepEqual(await disputed.evaluate((card) => {
+        const wrap = (el) => getComputedStyle(el).overflowWrap, values = [...card.querySelectorAll('.approval-card__args dd')];
+        return { card: wrap(card), labels: [...new Set([...card.querySelectorAll('.approval-card__args dt')].map(wrap))], values: [...new Set(values.map(wrap))], inside: values.every((v) => v.scrollWidth <= v.clientWidth) };
+      }), { card: 'break-word', labels: ['break-word'], values: ['anywhere'], inside: true }, `${theme} ${width}`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-disputed-${theme}-${width}.png`, fullPage: true });
       await page.evaluate(() => window.fixture.i18n.setLocale('fr'));

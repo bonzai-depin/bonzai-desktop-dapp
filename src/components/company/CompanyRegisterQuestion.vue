@@ -81,7 +81,20 @@ async function keep() {
 .register-question__values { display: grid; gap: var(--bz-space-2); }
 .register-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--bz-space-3); padding: var(--bz-space-3) var(--bz-space-4); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: var(--bz-canvas); cursor: pointer; }
 .register-choice.chosen { border-color: var(--bz-accent); }
-.register-choice input { margin: 2px 0 0; accent-color: var(--bz-accent); }
+/* The choice is drawn with the app's tokens (review 63, D6): the browser's own radio button kept the system's size
+   and colours beside the app's. It is still a radio button: the keyboard and a screen reader find it as one. */
+.register-choice input { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-content: center; width: var(--bz-space-4); height: var(--bz-space-4); min-height: 0; margin: 2px 0 0; padding: 0; border: 1px solid var(--bz-fg-mid); border-radius: 50%; background: var(--bz-canvas); box-shadow: none; cursor: pointer; transition: border-color var(--bz-dur-fast) var(--bz-ease); }
+.register-choice input::before { content: ""; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--bz-accent); transform: scale(0); transition: transform var(--bz-dur-fast) var(--bz-ease); }
+.register-choice input:checked { border-color: var(--bz-accent); }
+.register-choice input:checked::before { transform: scale(1); }
+.register-choice input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 3px; }
+@media (forced-colors: active) {
+  .register-choice input { appearance: auto; -webkit-appearance: auto; }
+  .register-choice input::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .register-choice input, .register-choice input::before { transition: none; }
+}
 .register-choice__body { display: grid; gap: var(--bz-space-1); min-width: 0; }
 .register-choice__body strong { color: var(--bz-fg); font: var(--bz-weight-strong) var(--bz-type-body)/var(--bz-leading-body) var(--bz-font-body); }
 .register-choice__body small { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }

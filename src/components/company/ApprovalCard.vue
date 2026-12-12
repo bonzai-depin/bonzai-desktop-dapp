@@ -186,12 +186,15 @@ let cards = 0, handOff = 0;
 const FOCUSABLE = "button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], summary, [tabindex]:not([tabindex='-1'])";
 </script>
 <style scoped>
-.approval-card { display: grid; gap: var(--bz-space-5); min-width: 0; overflow-wrap: anywhere; }
+/* A word is cut inside itself only in the value column, where an address or an identifier can be longer than its
+   line (review 63, D6). A sentence or a label breaks between words: with "anywhere" on the whole card, a narrow
+   column cut them mid-word. A word wider than the card itself still breaks, so nothing runs off the card. */
+.approval-card { display: grid; gap: var(--bz-space-5); min-width: 0; overflow-wrap: break-word; }
 .approval-card__effect { margin: 0; max-width: 64ch; color: var(--bz-fg); font: var(--bz-weight-strong) var(--bz-type-body)/var(--bz-leading-body) var(--bz-font-body); }
 .approval-card__args { display: grid; gap: var(--bz-space-4); margin: 0; }
 .approval-card__args > div { display: grid; grid-template-columns: minmax(96px, 160px) minmax(0, 1fr); gap: var(--bz-space-5); }
 .approval-card__args dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); padding-top: 2px; }
-.approval-card__args dd { margin: 0; min-width: 0; color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); white-space: pre-wrap; }
+.approval-card__args dd { margin: 0; min-width: 0; color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-card__key { font-family: var(--bz-font-mono); }
 .approval-card__facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--bz-space-3) var(--bz-space-6); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .approval-card__facts li { display: flex; align-items: flex-start; gap: var(--bz-space-2); min-width: 0; }

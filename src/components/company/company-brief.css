@@ -69,8 +69,9 @@
 .brief-ask:focus-within { border-color: var(--bz-border-brand); background: var(--bz-card); }
 .brief-ask__field { flex: 1 1 280px; display: flex; gap: var(--bz-space-3); align-items: center; padding: 0 var(--bz-space-3); min-height: var(--bz-space-7); color: var(--bz-fg-mid); }
 .brief-ask__field .material-symbols-outlined { color: var(--bz-accent); }
-.brief-ask .brief-ask__field input[type="text"] { flex: 1; min-width: 0; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; outline: 0; color: var(--bz-fg); font: inherit; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); min-height: calc(var(--bz-space-6) + var(--bz-space-3)); }
-.brief-ask__field input::placeholder { color: var(--bz-fg-low); }
+.brief-ask .brief-ask__field input[type="text"] { flex: 1; min-width: 0; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; outline: 0; color: var(--bz-fg); font: inherit; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); min-height: calc(var(--bz-space-6) + var(--bz-space-3)); text-overflow: ellipsis; }
+/* On a narrow window the hint is longer than the box: it ends in an ellipsis, not in the middle of a word. */
+.brief-ask__field input::placeholder { color: var(--bz-fg-low); text-overflow: ellipsis; }
 .brief-ask .bz-btn { width: auto; flex: none; }
 /* While the sentence is read, a line runs under the field; the field stays usable. */
 .brief-ask.is-reading::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 40%; background: var(--bz-accent); animation: brief-read 1.2s var(--bz-ease) infinite; }

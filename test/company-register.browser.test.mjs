@@ -5,6 +5,7 @@ import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { waitForFonts } from './helpers/fonts-loaded.mjs';
 
 // The teams of one business read one register, built from the records they keep. Each value says which
 // team's record holds it and when that record last changed. When two records disagree, both values stay, the
@@ -154,11 +155,28 @@ test('two records that disagree make one question in the brief, answered there f
     assert.deepEqual(await untipped(page, '.register-question'), [], 'a control of the question without a tip');
     await question.getByText('4 boulevard Général de Gaulle, 97200 Fort-de-France').click();
     await question.getByLabel('Your name, for the log').fill('Wilhem');
+    // Review 63, D6. The choice is the app's own control, not the browser's radio button, which kept the system's
+    // size and colours beside the app's: drawn from the tokens, its dot showing on the value chosen and on no other.
+    await page.waitForTimeout(400); // the dot and the ring ease in
+    const drawn = await question.locator('.register-choice input').evaluateAll((inputs) => {
+      const token = (name) => { const probe = document.createElement('i'); probe.style.cssText = `position:absolute;width:var(${name});color:var(${name})`; document.body.append(probe); const cs = getComputedStyle(probe), out = [cs.width, cs.color]; probe.remove(); return out; };
+      const [size] = token('--bz-space-4'), [, accent] = token('--bz-accent');
+      return inputs.map((input) => { const cs = getComputedStyle(input), dot = getComputedStyle(input, '::before');
+        return { type: input.type, checked: input.checked, native: cs.appearance !== 'none', sized: cs.width === size && cs.height === size, round: cs.borderRadius === '50%', ring: cs.borderColor === accent, dot: dot.transform !== 'matrix(0, 0, 0, 0, 0, 0)', dotAccent: dot.backgroundColor === accent }; });
+    });
+    assert.equal(drawn.length >= 2, true);
+    assert.deepEqual(drawn.map((d) => [d.type, d.native, d.sized, d.round, d.dotAccent]), drawn.map(() => ['radio', false, true, true, true]));
+    assert.deepEqual(drawn.map((d) => [d.ring, d.dot]), drawn.map((d) => [d.checked, d.checked]));
+    assert.equal(drawn.filter((d) => d.checked).length, 1);
+    // The ask box's hint is longer than a narrow box: it ends in an ellipsis, never in the middle of a word.
+    assert.deepEqual(await page.locator('.brief-ask__field input').evaluate((input) => [getComputedStyle(input).textOverflow, getComputedStyle(input, '::placeholder').textOverflow]), ['ellipsis', 'ellipsis']);
     if (shots) {
       mkdirSync(shots, { recursive: true });
       for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
         await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
         await page.setViewportSize({ width, height: 1000 });
+        await waitForFonts(page);
+        await page.waitForTimeout(300);
         await page.screenshot({ path: `${shots}/register-brief-question-${theme}-${width}.png`, fullPage: true });
       }
     }
