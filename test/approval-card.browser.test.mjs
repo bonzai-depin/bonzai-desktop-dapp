@@ -26,7 +26,8 @@ const approvals = [
   { id: 'kyoto', role: 'Finance', requestedBy: 'Remboursement Kyoto', action: { type: 'stripe.refund', chargeId: 'ch_3Kyoto', amount: 48000, currency: 'JPY', currencyFrom: 'ledger' } },
   { id: 'zero', role: 'Finance', requestedBy: 'Prélèvement vide', action: { type: 'stripe.chargeOnFile', customerId: 'cus_Martin', amount: 0, currency: 'EUR' } },
   // Review 32: an agent's save of a supplier whose email two teams' records disagree on, as main reports it.
-  { id: 'supplier', issueId: 'task-1', role: 'Buyer', requestedBy: 'Fiche Froid Express', consequences: { disputes: [{ subject: 'Froid Express', fact: 'email' }] },
+  // Review 63, D3: with the name the supplier is filed under, as main reads it for the queue.
+  { id: 'supplier', issueId: 'task-1', role: 'Buyer', requestedBy: 'Fiche Froid Express', consequences: { disputes: [{ subject: 'Froid Express', fact: 'email' }] }, onFile: [{ id: 'sup-1', name: 'Froid Express' }],
     action: { type: 'purchasing.saveSupplier', recordId: 'sup-1', input: { id: 'sup-1', name: 'Froid Express Caraïbes', contacts: [{ channel: 'email', address: 'achats@froidexpress-caraibes.example' }] } } },
   // Review 34: an agent's contract profile that bills as another SIREN, as main reports what it does to the register.
   { id: 'siren', issueId: 'task-1', role: 'Billing', requestedBy: 'Conditions Nord', consequences: { register: { from: '552100554', to: '732829320', joins: ['Atelier Nord'], leaves: ['Maintenance Sud'], closes: 1 } },
@@ -189,6 +190,10 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       const disputed = page.locator('.approval-card');
       await disputed.getByText('The records disagree on Froid Express · Email. Saving this record does not settle that: you choose the value in the company register.', { exact: true }).waitFor();
       assert.equal(await disputed.getByRole('button', { name: 'Allow for this task' }).count(), 0, 'a disputed record is saved once at a time');
+      // Review 63, D3: the record the save rewrites is one row, by the name it is filed under, and its contacts read
+      // as a line each, not as JSON.
+      assert.deepEqual(await disputed.locator('.approval-card__args > div').evaluateAll((rows) => rows.map((r) => [r.querySelector('dt').textContent.trim(), r.querySelector('dd').textContent.trim()])),
+        [['Record', 'Froid Express'], ['Name', 'Froid Express Caraïbes'], ['Contacts', 'Email: achats@froidexpress-caraibes.example']]);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-disputed-${theme}-${width}.png`, fullPage: true });
       await page.evaluate(() => window.fixture.i18n.setLocale('fr'));

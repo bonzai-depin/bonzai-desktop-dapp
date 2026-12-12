@@ -586,9 +586,21 @@ function dateOf(value, locale) {
  * An argument's value as the owner reads it. `currency` is the currency the action's amounts count in
  * (approvalPresentation.amountCurrency); `teams` names a receiving team.
  */
+// A contact as it is read: "E-mail : achats@example.fr", one to a line. As JSON, a supplier's contacts were brackets
+// and quotes on the card (review 63, D3). Only a contact made of a channel and an address is worded: one that
+// carries anything else is shown whole, as it is, so that nothing an action carries is left off its card.
+const CONTACT_KEYS = new Set(["channel", "address"]);
+const isContact = (c) => !!c && typeof c === "object" && !Array.isArray(c) && typeof c.address === "string" && !!c.address.trim()
+  && (c.channel == null || typeof c.channel === "string") && Object.keys(c).every((k) => CONTACT_KEYS.has(k));
+function contactLine(c, locale) {
+  const channel = String(c.channel || "").trim();
+  if (!channel) return c.address;
+  return operationText("{label}: {value}", locale, { label: Object.hasOwn(VALUE_WORDS, channel) ? operationText(VALUE_WORDS[channel], locale) : channel, value: c.address });
+}
 export function argumentValue(key, value, { locale = "en", currency = "", teams = [] } = {}) {
   if (value == null) return "";
   if (typeof value === "boolean") return operationText(value ? "Yes" : "No", locale);
+  if (key === "contacts" && Array.isArray(value) && value.length && value.every(isContact)) return value.map((c) => contactLine(c, locale)).join("\n");
   if (Array.isArray(value) && value.every((item) => item == null || typeof item !== "object")) {
     return value.filter((item) => item != null && item !== "").map((item) => argumentValue(key, item, { locale, currency, teams })).join(", ");
   }

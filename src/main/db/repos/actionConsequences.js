@@ -64,6 +64,21 @@ export function disputesOf(companyId, action = {}) {
   return held.length ? held.slice(0, 12).map((f) => ({ subject: f.subject, fact: f.fact })) : null;
 }
 
+/**
+ * The purchasing records a waiting action names, by the name each is filed under: `[{ id, name }]`, or null. The card
+ * then says "Froid Express", not the record's id (review 63, D3). Read from this team's records, never from the
+ * action: a save that renames a supplier shows the supplier as it is on file. It is not a consequence: it changes
+ * nothing about how the action may be allowed. Maintenance records are named from the snapshot the card already holds.
+ */
+export function onFileOf(companyId, action = {}) {
+  if (!String(action?.type || "").startsWith("purchasing.")) return null;
+  const ids = [...new Set([action.recordId, action.input?.id].filter((v) => typeof v === "string" || typeof v === "number").map(String).filter(Boolean))];
+  if (!ids.length) return null;
+  const { db } = get(), read = db.prepare("SELECT data FROM purchasing_records WHERE id = ? AND company_id = ?");
+  const named = ids.map((id) => { const d = json(read.get(id, companyId)?.data); return { id, name: String(d.name || d.title || "").trim() }; }).filter((r) => r.name);
+  return named.length ? named : null;
+}
+
 function reachOf(companyId, action) {
   const { db } = get();
   // The engine reads the sale from the input; a stage of proposal, acceptance or loss is what it reports.

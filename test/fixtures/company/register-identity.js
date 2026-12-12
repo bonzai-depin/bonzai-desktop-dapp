@@ -7,7 +7,7 @@ import * as gmao from '../../../src/main/db/repos/gmao.js';
 import * as approvals from '../../../src/main/db/repos/approvals.js';
 import * as issues from '../../../src/main/db/repos/issues.js';
 import * as register from '../../../src/main/db/repos/companyRegister.js';
-import { consequencesOf } from '../../../src/main/db/repos/actionConsequences.js';
+import { consequencesOf, onFileOf } from '../../../src/main/db/repos/actionConsequences.js';
 import { approvalCard } from '../../../src/services/company/approvalCard.js';
 import { carried } from '../../../src/shared/registerGuard.js';
 import { makeCharter } from '../../../src/services/company/charter.js';
@@ -55,6 +55,15 @@ const task = issues.create('buy', { title: 'Tenir les fournisseurs à jour', des
 const queued = approvals.enqueue('buy', { cls: 'purchasing.saveSupplier', action: rename, issueId: task.id, stepId: 'step-1' });
 assert.deepEqual(approvals.pending('buy').find((p) => p.id === queued.id).consequences, { disputes: [{ subject: 'Froid Express', fact: 'email' }] }, 'the queue carries it to the card');
 assert.throws(() => approvals.approve('buy', queued.id, 'task'), /only be allowed once/);
+// Review 63, D3. The queue also carries the name the supplier is filed under: the card says which record the save
+// rewrites by that name, not by its id and not by the name the save would give it.
+assert.deepEqual(approvals.pending('buy').find((p) => p.id === queued.id).onFile, [{ id: ours.id, name: 'Froid Express' }]);
+assert.deepEqual(approvalCard(rename, { locale: 'fr', onFile: approvals.pending('buy').find((p) => p.id === queued.id).onFile }).args.filter((a) => a.label === 'Enregistrement').map((a) => a.value), ['Froid Express']);
+// Another team's record of the same id is not read, a record that does not exist names nothing, and naming a record
+// is no consequence: it leaves the way an action may be allowed as it was.
+assert.equal(onFileOf('upkeep', rename), null);
+assert.equal(onFileOf('buy', { type: 'purchasing.saveSupplier', recordId: 'none', input: { id: 'none', name: 'Inconnu' } }), null);
+assert.equal(onFileOf('buy', { type: 'gmao.saveSupplier', recordId: ours.id }), null);
 // A save of a record no question holds is not flagged.
 const plain = purchasing.saveSupplier('buy', { name: 'Pièces Caraïbes', contacts: [{ channel: 'phone', address: '+596696123456' }] });
 assert.equal(consequencesOf('buy', { type: 'purchasing.saveSupplier', recordId: plain.id, input: { id: plain.id, name: 'Pièces Caraïbes' } }), null);

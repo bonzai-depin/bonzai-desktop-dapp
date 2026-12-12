@@ -85,7 +85,23 @@ export function allowsForTask(action = {}) {
   return taskGrantClass(action) !== null && row.leaves === false && row.undo !== "no" && !onceAct(action) && !actOfAction(action) && actionReach(action) === "here" && !FINAL.has(action.type);
 }
 
-function argsOf(action, locale, teams, gmao) {
+// The record an id names, by the name the team's own records give it: the card says "Froid Service", not "sup-1".
+// Read from the records the card is given, by that id, never from what the action itself says the name is: an
+// action that renames a record shows the record as it is on file, and the new name on its own row.
+const RECORD_LISTS = ["suppliers", "clients", "sites", "assets", "serviceContracts", "plans", "workOrders"];
+function recordName(id, gmao, onFile) {
+  if (!id) return "";
+  // What main read for this action (actionConsequences.js onFileOf): a purchasing record is not in the snapshot.
+  const filed = Array.isArray(onFile) ? onFile.find((r) => r && text(r.id) === id) : null;
+  if (filed && text(filed.name)) return text(filed.name);
+  for (const list of RECORD_LISTS) {
+    const found = Array.isArray(gmao?.[list]) ? gmao[list].find((r) => r && text(r.id) === id) : null;
+    if (found) return text(found.name || found.title || found.assetCode || found.workOrderNumber || "");
+  }
+  return "";
+}
+
+function argsOf(action, locale, teams, gmao, onFile) {
   const summary = approvalSummary(action, gmao, locale, teams);
   const args = summary.fields.map((f) => ({ label: f.label, value: f.value }));
   // Every other argument under its label, its value in words (approvalArguments.js): nothing the action carries is
@@ -96,10 +112,15 @@ function argsOf(action, locale, teams, gmao) {
   const seen = new Set();
   const currency = amountCurrency(action, teams);
   const own = Object.entries(action).filter(([k]) => !ROUTING.has(k) && !(k === "currency" && (action.amountCents != null || action.amount != null)));
-  const extra = [...own, ...Object.entries(action.input && typeof action.input === "object" ? action.input : {}), ...Object.entries(action.params && typeof action.params === "object" ? action.params : {})];
-  for (const [key, value] of extra) {
+  const inner = [...Object.entries(action.input && typeof action.input === "object" ? action.input : {}), ...Object.entries(action.params && typeof action.params === "object" ? action.params : {})];
+  const extra = [...own.map(([key, value]) => [key, value, false]), ...inner.map(([key, value]) => [key, value, true])];
+  // Review 63, D3. An action that names its record at the top (`recordId`) and again in what it saves (`input.id`)
+  // names one record: it is one row, not two rows reading "Record" with the same id.
+  const record = action.recordId != null && typeof action.recordId !== "object" ? text(action.recordId) : "";
+  for (const [key, value, nested] of extra) {
     if (value == null || value === "") continue;
-    const shown = argumentValue(key, value, { locale, currency, teams });
+    if (nested && key === "id" && record && typeof value !== "object" && text(value) === record) continue;
+    const shown = ((key === "recordId" || key === "id") && typeof value !== "object" && recordName(text(value), gmao, onFile)) || argumentValue(key, value, { locale, currency, teams });
     // The same key with the same value, at the top and in the input, is one argument; two keys are two.
     if (said.has(`${key}\u0000${text(value)}`) || seen.has(`${key}\u0000${text(value)}`)) continue;
     seen.add(`${key}\u0000${text(value)}`);
@@ -164,7 +185,7 @@ const ACTS = { pay: "pay", subscribe: "pay", spend: "pay", send: "send", call: "
  * without. `teams` and `gmao` resolve names and work orders; `team` is the id of the team that asks; `locale` is the
  * owner's language; `inTask` is false for an action that belongs to no task, which can only be allowed once.
  */
-export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}, inTask = true, team = null, consequences = null } = {}) {
+export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}, inTask = true, team = null, consequences = null, onFile = null } = {}) {
   const row = factsOf(action.type);
   // What main read on the records the action touches (actionConsequences.js): a write on another team's dossier, or
   // a status message a contract's standing approval sends at once. Either is asked every time.
@@ -184,7 +205,7 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
   const leaves = row.leaves === "providers" ? providers : row.leaves;
   // A row that names what its executor sends shows only that: nothing else the action carries reaches the provider.
   const shown = row.only ? { type: action.type, ...Object.fromEntries(row.only.map((key) => [key, fieldOf(action, key)]).filter(([, v]) => v != null)) } : action;
-  const { title, args } = argsOf(shown, locale, teams, gmao);
+  const { title, args } = argsOf(shown, locale, teams, gmao, onFile);
   const forTask = allowsForTask(action) && inTask && !writesTo && !emails && !disputes.length && !register;
   const t = (source, params) => operationText(source, locale, params);
   return {

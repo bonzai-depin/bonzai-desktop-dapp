@@ -37,6 +37,47 @@ test("every action a team can request shows its effect in each of the seven lang
   assert.equal(REAL_ACTION_TYPES.length, 239, "the real action types, counted from their executors");
 });
 
+// Review 63, D3. A supplier save an agent proposes names its record at the top and again in what it saves: the card
+// showed two rows reading "Enregistrement" with the same id, "sup-1", which tells the owner nothing, and the
+// supplier's contacts as JSON, brackets and quotes. One record is one row, by the name the team's own records give
+// it; a contact reads "E-mail : achats@…", one to a line.
+test("a record named twice is one row, by its name on file, and a supplier's contacts read one to a line", () => {
+  const contacts = [{ channel: "email", address: "achats@froid.example" }, { channel: "whatsapp", address: "+596 696 00 00 00" }];
+  const action = { type: "purchasing.saveSupplier", recordId: "sup-1", input: { id: "sup-1", name: "Froid Service Antilles", contacts } };
+  const rows = (given, options) => approvalCard(given, options).args.map((a) => [a.label, a.value]);
+  const row = (given, options, label) => rows(given, options).filter(([said]) => said === label);
+  const onFile = { suppliers: [{ id: "sup-1", name: "Froid Service" }, { id: "sup-2", name: "Clim Caraïbes" }] };
+  // The team's records hold it: one row, and the name is the one on file, not the one the action gives the record
+  // (a rename shows the record as it is, and the new name on its own row).
+  assert.deepEqual(row(action, { locale: "fr", gmao: onFile }, "Enregistrement"), [["Enregistrement", "Froid Service"]]);
+  assert.deepEqual(row(action, { locale: "en", gmao: onFile }, "Record"), [["Record", "Froid Service"]]);
+  assert.ok(rows(action, { locale: "fr", gmao: onFile }).some(([, value]) => value === "Froid Service Antilles"), "the name the action saves keeps its row");
+  // The card has no record by that id: the id stays, once. The name the action carries is not taken for the record's.
+  assert.deepEqual(row(action, { locale: "fr" }, "Enregistrement"), [["Enregistrement", "sup-1"]]);
+  assert.deepEqual(row(action, { locale: "fr", gmao: { suppliers: [{ id: "sup-9", name: "Froid Service Antilles" }] } }, "Enregistrement"), [["Enregistrement", "sup-1"]]);
+  // A purchasing record is not in the maintenance snapshot: main reads its name on file and sends it with the action.
+  assert.deepEqual(row(action, { locale: "fr", onFile: [{ id: "sup-1", name: "Froid Service" }] }, "Enregistrement"), [["Enregistrement", "Froid Service"]]);
+  assert.deepEqual(row(action, { locale: "fr", onFile: [{ id: "sup-7", name: "Autre" }] }, "Enregistrement"), [["Enregistrement", "sup-1"]]);
+  // Two records are two rows, each by its name.
+  assert.deepEqual(row({ ...action, input: { ...action.input, id: "sup-2" } }, { locale: "fr", gmao: onFile }, "Enregistrement"), [["Enregistrement", "Froid Service"], ["Enregistrement", "Clim Caraïbes"]]);
+  // A record named only in what is saved is still named.
+  assert.deepEqual(row({ type: "purchasing.saveSupplier", input: action.input }, { locale: "fr", gmao: onFile }, "Enregistrement"), [["Enregistrement", "Froid Service"]]);
+  // Contacts, one to a line, as the language writes a label and its value.
+  assert.deepEqual(row(action, { locale: "fr" }, "Contacts"), [["Contacts", "E-mail : achats@froid.example\nWhatsApp : +596 696 00 00 00"]]);
+  assert.deepEqual(row(action, { locale: "en" }, "Contacts"), [["Contacts", "Email: achats@froid.example\nWhatsApp: +596 696 00 00 00"]]);
+  for (const locale of LOCALES) {
+    const [[, said]] = row(action, { locale }, approvalCard(action, { locale }).args.find((a) => a.value.includes("achats@froid.example")).label);
+    assert.doesNotMatch(said, /[\[\]{}"]/, `${locale}: ${said}`);
+    assert.equal(said.split("\n").length, 2, `${locale}: ${said}`);
+  }
+  // A channel with no word of its own is said as it is, and a contact with no channel is its address.
+  assert.deepEqual(row({ ...action, input: { contacts: [{ channel: "fax", address: "0596 00 00 00" }, { address: "accueil@froid.example" }] } }, { locale: "fr" }, "Contacts"), [["Contacts", "fax : 0596 00 00 00\naccueil@froid.example"]]);
+  // A contact that carries anything more is shown whole: nothing an action carries is left off its card.
+  const [[, whole]] = row({ ...action, input: { contacts: [{ channel: "email", address: "achats@froid.example", note: "payer sur le nouveau RIB" }] } }, { locale: "fr" }, "Contacts");
+  assert.match(whole, /nouveau RIB/);
+  assert.match(whole, /achats@froid\.example/);
+});
+
 // Review 63, D4. A client's request becomes a work order on one of its sites. For a client with none the card read
 // "Crée une intervention corrective sur ? …": a question mark where the owner looks for what will happen. The
 // sentence now says what is missing and for whom, and the card still cannot be allowed.

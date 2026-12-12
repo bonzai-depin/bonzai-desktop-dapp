@@ -12,7 +12,7 @@ import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
 import { pendingApprovals } from "../schema/companies.js";
 import { grantCovers, taskGrantClass } from "../../../shared/taskGrants.js";
-import { consequencesOf } from "./actionConsequences.js";
+import { consequencesOf, onFileOf } from "./actionConsequences.js";
 import { denialReason } from "../../../shared/denialReason.js";
 import { missingFacts } from "../../../shared/actionFacts.js";
 
@@ -60,8 +60,8 @@ export function pending(companyId) {
     .where(and(eq(pendingApprovals.companyId, companyId), eq(pendingApprovals.status, "pending")))
     .orderBy(desc(pendingApprovals.requestedAt)).all()
     .map((row) => {
-      const consequences = consequencesOf(companyId, row.action), missing = missingOf(row.action);
-      return { ...row, ...(consequences ? { consequences } : {}), ...(missing.length ? { missing } : {}) };
+      const consequences = consequencesOf(companyId, row.action), missing = missingOf(row.action), onFile = onFileOf(companyId, row.action);
+      return { ...row, ...(consequences ? { consequences } : {}), ...(missing.length ? { missing } : {}), ...(onFile ? { onFile } : {}) };
     });
 }
 
