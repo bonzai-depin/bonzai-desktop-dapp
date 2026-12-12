@@ -251,8 +251,9 @@ app.whenReady().then(async () => {
       report: { day: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()), start: '00:00', end: '00:30', breakMinutes: 15, workPerformed: 'Recherche de fuite, brasure reprise.', checklist: [], equipment: [{ label: 'Groupe froid GF-1', outcome: 'degraded', finding: 'fault', measurements: [], nextAction: 'Remplacer le compresseur', estimate: { hours: '8', parts: [{ name: 'Compresseur scroll', quantity: '1', reference: 'ZR-61' }] } }], parts: [{ name: 'Filtre déshydrateur', quantity: '1', reference: 'FD-164' }], fluids: [], signature: { name: 'C. Petit', signed: false }, remarks: '' } };
     const send = () => fetch(`${base}entry`, { method: 'POST', headers: { 'content-type': 'application/json', ...phone }, body: JSON.stringify(entry) });
     const sent = await send();
-    assert.deepEqual([sent.status, await sent.json()], [200, { status: 'received' }]);
-    assert.deepEqual(await (await send()).json(), { status: 'duplicate' });
+    // The report carries no client acceptance: the phone is told so on arrival (1fb0a679), and the report waits for review.
+    assert.deepEqual([sent.status, await sent.json()], [200, { status: 'received', missing: ['acceptance'] }]);
+    assert.deepEqual(await (await send()).json(), { status: 'duplicate', missing: ['acceptance'] }, 'a second send is the same report, and says the same');
     const proposal = db.prepare("SELECT a.* FROM company_intake_actions a JOIN gmao_field_entries e ON e.source_id=a.source_id WHERE a.company_id='walk'").get();
     assert.equal(proposal.status, 'review');
     assert.equal(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n, 0, 'nothing is filed before the review');
