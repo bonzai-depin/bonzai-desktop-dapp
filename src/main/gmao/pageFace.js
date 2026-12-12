@@ -9,7 +9,12 @@ import { fileURLToPath } from "node:url";
 // is widened for this print to fonts given that way, nothing else. Without the file the page prints in the
 // system's typeface.
 const FILE = "FiraSans-Regular.ttf";
-const here = path.dirname(fileURLToPath(import.meta.url));
+// The folder this code runs from. Loading the module must never fail: a bundle without import.meta (CommonJS) uses
+// its own __dirname, and a print with no face to find still prints.
+const here = (() => {
+  try { return path.dirname(fileURLToPath(import.meta.url)); }
+  catch { return typeof __dirname === "string" ? __dirname : process.cwd(); }
+})();
 // Beside the bundled main (scripts/main-runtime-assets.mjs emits it there), or in the sources when run from them.
 const PLACES = [path.join(here, FILE), path.join(here, "..", "..", "assets", "fonts", FILE)];
 let face;

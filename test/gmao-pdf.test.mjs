@@ -211,3 +211,18 @@ test(
     }
   },
 );
+
+// A bundle with no import.meta (CommonJS, as the print smoke test builds one) once failed to load the printer at all,
+// and Electron stopped on a main-process error dialog. Loading it must never fail; a face it cannot find is no face.
+test("the printer's typeface loads from a CommonJS bundle too", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bonzai-face-cjs-"));
+  try {
+    const outfile = path.join(dir, "face.cjs");
+    await build({ stdin: { contents: `const {pageFace,withPageFace}=require('./src/main/gmao/pageFace.js');module.exports={face:pageFace(),page:withPageFace('<p>x</p>')};`, resolveDir: process.cwd() }, outfile, bundle: true, platform: "node", format: "cjs", logLevel: "silent" });
+    const loaded = require(outfile);
+    assert.equal(typeof loaded.face, "string");
+    assert.equal(loaded.page, "<p>x</p>");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
