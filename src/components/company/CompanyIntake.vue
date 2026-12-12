@@ -810,7 +810,7 @@ onUnmounted(() => {
           <!-- Set aside by the owner (review 28): their own imported row, so the reason is theirs to give or not. -->
           <p v-if="a.status === 'dismissed' && a.decision === 'owner_dismissed'" class="intake-note">{{ a.reason ? operationText("Ignoré par le propriétaire : {reason}", i18n.state.locale, { reason: a.reason }) : operationText("Ignoré par le propriétaire", i18n.state.locale) }}</p>
           <!-- A technician's report sent again before it was decided: the later one stands in its place in the review. -->
-          <p v-if="a.status === 'dismissed' && a.decision === 'replaced_report'" class="intake-note">{{ operationText("Remplacé par un envoi plus récent du technicien", i18n.state.locale) }}</p>
+          <p v-if="a.status === 'dismissed' && a.decision === 'replaced_report'" class="intake-note">{{ i18n.t("companyScreen.reportReplaced") }}</p>
           <!-- A report from the field that arrived after the office closed its work order or gave it to someone else
                (review 73-A): said where the owner decides it, with what filing it does and does not do. -->
           <p v-if="a.data.type === 'maintenance_document' && a.status === 'review' && lateReport" class="intake-note" data-part="report-late">{{ lateReport }} · {{ i18n.t("companyScreen.reportLateNote") }}</p>

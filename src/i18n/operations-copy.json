@@ -6697,8 +6697,6 @@
     "Ce client n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.": "cmms_19558545c",
     "{label}: {value}": "cmms_468ddecac",
     "{label} : {value}": "cmms_468ddecac",
-    "Replaced by a later report from the technician": "cmms_7daa9aded",
-    "Remplacé par un envoi plus récent du technicien": "cmms_7daa9aded",
     "Every line must state its VAT rate.": "cmms_8478a7a6f",
     "Chaque ligne doit indiquer son taux de TVA.": "cmms_8478a7a6f"
   },
@@ -10743,7 +10741,6 @@
     "cmms_f58ed00cd": "{client} has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.",
     "cmms_19558545c": "This client has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.",
     "cmms_468ddecac": "{label}: {value}",
-    "cmms_7daa9aded": "Replaced by a later report from the technician",
     "cmms_8478a7a6f": "Every line must state its VAT rate."
   },
   "fr": {
@@ -14787,7 +14784,6 @@
     "cmms_f58ed00cd": "{client} n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.",
     "cmms_19558545c": "Ce client n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.",
     "cmms_468ddecac": "{label} : {value}",
-    "cmms_7daa9aded": "Remplacé par un envoi plus récent du technicien",
     "cmms_8478a7a6f": "Chaque ligne doit indiquer son taux de TVA."
   }
 }
