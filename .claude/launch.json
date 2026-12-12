@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "bonzai-web", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--config", "vite.web.config.ts", "--port", "5180", "--strictPort"], "port": 5180 }
+  ]
+}
