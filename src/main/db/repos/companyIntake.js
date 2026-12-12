@@ -165,16 +165,28 @@ function assertChunks(chunks) {
   )
     throw new Error("Extracted text exceeds intake limits. Split the file.");
 }
-function fieldCapture(id, input) {
+/**
+ * `check` is set by this device alone, when it receives a technician's report and reads the work order's plan
+ * (ingestFieldReport). A capture that comes from a window can never say it was checked.
+ */
+function fieldCapture(id, input, check = null) {
   const site = db().prepare("SELECT id,name FROM gmao_sites WHERE company_id=? AND id=?").get(id, String(input?.siteId || ""));
   if (!site) throw new Error("Choose the site of this capture.");
   const order = ["note", "field_report"].includes(input?.kind) ? db().prepare("SELECT id,title FROM gmao_work_orders WHERE company_id=? AND id=? AND site_id=?").get(id, String(input.workOrderId || ""), site.id) : null;
   // Names are read from the records, never from the form.
-  const capture = captureMetadata({ ...input, site: site.name, siteId: site.id, workOrder: order?.title || "" });
+  const capture = captureMetadata({ ...input, site: site.name, siteId: site.id, workOrder: order?.title || "", checked: !!check, photoRequired: check?.photoRequired === true });
   if (!capture || (capture.kind !== "nameplate" && !order)) throw new Error(input?.kind !== "nameplate" ? "Choose the work order and the day of this note." : "Say what kind of machine this nameplate belongs to.");
   return capture;
 }
-export const ingest = transaction((id, input = {}) => {
+/** What a window, a mailbox or an import adds to the queue. Whatever else is passed, nothing here is said checked. */
+export const ingest = transaction((id, input = {}) => ingestSource(id, input, null));
+/**
+ * A technician's report as this device receives it (gmaoTechnicianLinks.submit), with what its work order's plan
+ * asks: the one way a report is checked against its contract. Main only: it is not among the operations a window
+ * may call (shared/companyOperations.js), so no window can have a report filed unread.
+ */
+export const ingestFieldReport = transaction((id, input = {}, check = {}) => ingestSource(id, input, { photoRequired: check?.photoRequired === true }));
+function ingestSource(id, input, check) {
   company(id);
   if (input.parentId) read(id, input.parentId); // Only the owning team's saved email can supply context.
   const chunks = input.chunks;
@@ -194,7 +206,7 @@ export const ingest = transaction((id, input = {}) => {
   if (!name) throw new Error("Source name is required.");
   // Byte hash when available; text hash deduplicates pasted/re-delivered messages.
   // A capture from the field names its own place: the site or work order must be this team's.
-  const capture = input.capture ? fieldCapture(id, input.capture) : null;
+  const capture = input.capture ? fieldCapture(id, input.capture, check) : null;
   // The same note about two work orders is two captures.
   const identity = capture ? JSON.stringify([input.blobId || chunks, capture]) : input.blobId || JSON.stringify([input.connectorId || "", input.messageId || "", chunks]);
   // An archive and a current request have different effects. Keep legacy current hashes.
@@ -260,10 +272,10 @@ export const ingest = transaction((id, input = {}) => {
     );
   event(id, key, recording ? "to_hear" : "queued", name);
   // A technician's report is typed field by field: its proposal is ready at once, with no reading
-  // by the team and no model. It still waits for the owner.
+  // by the team and no model. Complete against its contract, it is filed here; otherwise it waits for the owner.
   if (capture?.kind === "field_report" && input.needsExtraction !== true && !input.error) finishChunk(id, read(id, key), { actions: [] });
   return readSource(id, { id: key });
-});
+}
 /**
  * A person listened to a recording. Either they wrote down what it says, and that text is analysed
  * like any message; or there is nothing to do with it, and it is closed with their name.
@@ -408,6 +420,8 @@ function createdSince(id, before) {
  * took it from the owner's own table or capture, the intake model's otherwise. A row stored before rows said who read
  * them is the model's: an unknown reading is never a person's.
  */
+/** The decision recorded on a report filed because code found it complete against its contract. */
+export const COMPLETE_REPORT = "complete_report";
 const byModel = (data, decision) => !String(decision).startsWith("owner_") && data.readBy !== "code";
 function apply(id, a, s, reviewed = false, decision = reviewed ? "owner_unchanged" : fromReader(a.data) ? "reader" : "confident") {
   try {
@@ -461,6 +475,8 @@ function finishChunk(id, s, input) {
   // Main process recomputes recognized tables: model output cannot omit rows or change facts.
   // A capture is rebuilt here from the stored text: what a model added stands only if the text carries it.
   const capture = captureMetadata(s.data.metadata?.capture);
+  // A report this device checked against its contract and found complete needs nobody's reading.
+  const complete = capture?.kind === "field_report" && capture.checked && capture.missing.length === 0;
   const mapped = capture ? captureActions(capture, s.data.chunks[s.cursor], input.capture) : tableIntakeActions(s.data.chunks[s.cursor]);
   const order = [
     "client",
@@ -488,7 +504,7 @@ function finishChunk(id, s, input) {
         ? 'Une archive ne peut pas déclencher une opération courante.' : !supported
         ? "Extracted evidence does not match the source."
         : mapped
-          ? data.reason || (capture ? "A capture from the field waits for your reading." : null)
+          ? data.reason || (capture && !complete ? "A capture from the field waits for your reading." : null)
           : groundedIntakeAction(data, text);
       db()
         .prepare(
@@ -504,6 +520,9 @@ function finishChunk(id, s, input) {
           Date.now(),
         );
       if (!error && data.confidence >= 0.9 && !waitsForReview(data) && (s.data.metadata?.mode !== 'historical' || (data.type === 'work_order' && pastOnly(data)))) apply(id, { id: key, data }, s, NEEDS_REVIEW.includes(data.type));
+      // A complete report from the field: checked by code against its contract, filed as the owner would file it.
+      // If it cannot be filed (its dossier moved meanwhile), it waits for the owner with the reason.
+      else if (!error && complete && data.type === "maintenance_document") apply(id, { id: key, data }, s, true, COMPLETE_REPORT);
       // A kind the owner chose to have filed without review. Never an archive, never a held row.
       else if (!error && !mapped && s.data.metadata?.mode !== 'historical' && autonomous(id, data, s)) apply(id, { id: key, data }, s, true, "auto");
     });
@@ -792,7 +811,20 @@ export function fieldReportsWaiting(id) {
     .all(id)
     .flatMap((r) => {
       const c = captureMetadata(JSON.parse(r.data).metadata?.capture);
-      return c ? [{ actionId: r.id, sourceId: r.source_id, receivedAt: r.created_at, workOrderId: c.workOrderId, workOrder: c.workOrder, siteId: c.siteId, site: c.site, technician: c.technician, day: c.report.day, photos: c.photos.filter((p) => p.role === "photo").length, signed: !!c.report.signature?.signed }] : [];
+      return c ? [{ actionId: r.id, sourceId: r.source_id, receivedAt: r.created_at, workOrderId: c.workOrderId, workOrder: c.workOrder, siteId: c.siteId, site: c.site, technician: c.technician, day: c.report.day, photos: c.photos.filter((p) => p.role === "photo").length, signed: !!c.report.signature?.signed,
+        // What the receiving device found lacking against the contract; a report it found complete waits only if it could not be filed.
+        checked: c.checked, missing: c.missing }] : [];
+    });
+}
+/** Reports from the field filed at receipt because code found them complete against their contract. */
+export function fieldReportsFiled(id, since = 0) {
+  company(id);
+  return db()
+    .prepare("SELECT a.id, a.source_id, a.decided_at, s.data FROM company_intake_actions a JOIN company_intake_sources s ON s.id=a.source_id WHERE a.company_id=? AND a.status='applied' AND a.decision=? AND a.decided_at>=? ORDER BY a.decided_at")
+    .all(id, COMPLETE_REPORT, since)
+    .flatMap((r) => {
+      const c = captureMetadata(JSON.parse(r.data).metadata?.capture);
+      return c ? [{ actionId: r.id, sourceId: r.source_id, filedAt: r.decided_at, workOrderId: c.workOrderId, workOrder: c.workOrder, siteId: c.siteId, site: c.site, technician: c.technician, day: c.report.day, photos: c.photos.filter((p) => p.role === "photo").length }] : [];
     });
 }
 export function reviewGroups(id, { withoutFieldReports = false } = {}) {

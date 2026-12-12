@@ -25,7 +25,7 @@ const calm = gmao.createWorkOrder(id, { siteId: north.id, title: "Contrôle annu
 for (const o of [order, calm]) db.prepare("UPDATE gmao_work_orders SET assignee_human='A. Martin' WHERE id=?").run(o.id);
 const link = technicians.resolve(technicians.createLink(id, { technician: "A. Martin", confirmed: true, approvedBy: "Owner" }, now).token, now);
 let n = 0;
-// A technician's report reaches the dossier only once the owner files it.
+// These reports carry no signature from the site: each waits for the owner, and reaches the dossier once filed.
 const file = (job, equipment, day = "2026-11-18") => {
   technicians.submit(link, { entryKey: `key-${String(++n).padStart(16, "0")}`, job: job.id, kind: "field_report", report: { day, start: "09:00", end: "10:00", workPerformed: "Diagnostic sur place.", equipment } }, now + n);
   const a = db.prepare("SELECT id, revision FROM company_intake_actions WHERE company_id=? AND status='review' ORDER BY rowid DESC LIMIT 1").get(id);

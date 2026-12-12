@@ -10,7 +10,7 @@
  * before the owner ever sees it.
  */
 import { normalizeIdentity } from "./companyIntake.js";
-import { normalizeFieldReport, fieldReportDocument } from "./fieldReport.js";
+import { normalizeFieldReport, fieldReportDocument, fieldReportCheck } from "./fieldReport.js";
 
 export const CAPTURE_KINDS = Object.freeze(["nameplate", "note", "field_report"]);
 const clean = (v, n = 200) => String(v ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, n);
@@ -31,7 +31,11 @@ export function captureMetadata(input) {
     let report;
     try { report = normalizeFieldReport(input.report); } catch { return null; }
     const photos = (Array.isArray(input.photos) ? input.photos : []).slice(0, 8).filter((p) => /^[a-f0-9]{64}$/.test(p?.blobId || "") && ["jpg", "png"].includes(p.ext)).map((p) => ({ blobId: p.blobId, ext: p.ext, role: p.role === "signature" ? "signature" : "photo" }));
-    return { kind: "field_report", site, siteId, workOrderId, workOrder: clean(input.workOrder), technician, timezone: clean(input.timezone, 60), linkId: clean(input.linkId, 100), report, photos };
+    // Whether the receiving device checked it against the contract, and what it lacks: worked out again from the
+    // report itself at every read. A report stored before the check existed was not checked, and waits to be read.
+    const checked = input.checked === true, photoRequired = checked && input.photoRequired === true;
+    const missing = checked ? fieldReportCheck({ report, photos, requirements: photoRequired ? ["photo"] : [] }).missing : [];
+    return { kind: "field_report", site, siteId, workOrderId, workOrder: clean(input.workOrder), technician, timezone: clean(input.timezone, 60), linkId: clean(input.linkId, 100), report, photos, checked, photoRequired, missing };
   }
   if (!workOrderId || !DAY.test(day)) return null;
   return { kind: "note", site, siteId, workOrderId, workOrder: clean(input.workOrder), day, technician: clean(input.technician, 120), timezone: clean(input.timezone, 60) };

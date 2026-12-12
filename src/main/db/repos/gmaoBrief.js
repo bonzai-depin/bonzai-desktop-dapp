@@ -93,12 +93,19 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   // ── What needs the owner ───────────────────────────────────────────────────
   // A technician's report from the field is the first thing to read: it is named, and opens on its own review.
   const reports_ = intake.fieldReportsWaiting(companyId).filter((f) => !siteIds || siteIds.includes(f.siteId));
-  if (reports_.length) {
+  // A report checked at receipt and found complete was filed without the owner: it is under "done". What waits
+  // here is an exception: a report that lacks something its contract asks, named, or one that was never checked.
+  const filed_ = intake.fieldReportsFiled(companyId, since).filter((f) => !siteIds || siteIds.includes(f.siteId));
+  if (reports_.length || filed_.length) {
     const known = new Map(db.prepare("SELECT id, work_order_number, client_oi_number, title FROM gmao_work_orders WHERE company_id=?").all(companyId).map((w) => [w.id, w]));
-    sections.decide.push(...line("field_reports_to_read", reports_, {}, (f) => {
+    const reportRef = (f) => {
       const w = known.get(f.workOrderId);
-      return { type: "field_report", id: f.actionId, sourceId: f.sourceId, workOrderId: f.workOrderId, label: (w ? `${w.client_oi_number || w.work_order_number} · ${w.title}` : f.workOrder || f.site).slice(0, 160), site: f.site, technician: f.technician, day: f.day, photos: f.photos, signed: f.signed };
-    }));
+      return { type: "field_report", id: f.actionId, sourceId: f.sourceId, workOrderId: f.workOrderId, label: (w ? `${w.client_oi_number || w.work_order_number} · ${w.title}` : f.workOrder || f.site).slice(0, 160), site: f.site, technician: f.technician, day: f.day, photos: f.photos, signed: f.signed, missing: f.missing || [] };
+    };
+    const lacking = reports_.filter((f) => f.checked && f.missing.length);
+    sections.decide.push(...line("field_reports_incomplete", lacking, {}, reportRef), ...line("field_reports_to_read", reports_.filter((f) => !lacking.includes(f)), {}, reportRef));
+    // It opens its work order, where it now is; two reports on one order are two lines.
+    sections.done.push(...line("field_reports_filed", filed_, {}, (f) => ({ ...reportRef(f), type: "report_filed", signed: true })));
   }
   if (!clientId)
     for (const g of intake.reviewGroups(companyId, { withoutFieldReports: true })) {

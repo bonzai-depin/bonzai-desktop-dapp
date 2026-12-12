@@ -236,7 +236,7 @@ app.whenReady().then(async () => {
       await new Promise((r) => setTimeout(r, 300));
       const name = root.querySelectorAll('.tech-form input[type=text]')[1]; name.value = 'Owner'; name.dispatchEvent(new Event('input'));
       await new Promise((r) => setTimeout(r, 300));
-      const text = root.innerText; if (!text.includes('1 attempt(s) from a device other than their phone')) throw new Error('the panel does not show the other device: ' + JSON.stringify({ text: text.slice(0, 900), buttons: [...root.querySelectorAll('button')].map((b) => b.textContent.trim()), errors: window.pageErrors }));
+      const text = root.innerText; if (!text.includes('1 attempt from a device other than their phone')) throw new Error('the panel does not show the other device: ' + JSON.stringify({ text: text.slice(0, 900), buttons: [...root.querySelectorAll('button')].map((b) => b.textContent.trim()), errors: window.pageErrors }));
       [...root.querySelectorAll('.tech-links button')].find((b) => /Release this link/.test(b.textContent)).click();`);
     await waitFor(`/No phone yet/.test(document.querySelector('.tech').innerText)`, 'the released link in the panel');
     const second = await fetch(`${base}jobs`);
@@ -255,9 +255,9 @@ app.whenReady().then(async () => {
     const proposal = db.prepare("SELECT a.* FROM company_intake_actions a JOIN gmao_field_entries e ON e.source_id=a.source_id WHERE a.company_id='walk'").get();
     assert.equal(proposal.status, 'review');
     assert.equal(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n, 0, 'nothing is filed before the review');
-    // In the brief it is a named report to read, among the decisions.
-    const toRead = (await page(`return window.electronAPI.db.gmao.brief('walk', { locale: 'fr' })`)).sections.decide.find((l) => l.code === 'field_reports_to_read');
-    assert.deepEqual([toRead?.count, toRead?.refs[0].technician, toRead?.refs[0].sourceId], [1, 'A. Martin', proposal.source_id]);
+    // The site did not sign it: checked at receipt, it lacks its acceptance. In the brief it is a named exception among the decisions.
+    const toRead = (await page(`return window.electronAPI.db.gmao.brief('walk', { locale: 'fr' })`)).sections.decide.find((l) => l.code === 'field_reports_incomplete');
+    assert.deepEqual([toRead?.count, toRead?.refs[0].technician, toRead?.refs[0].sourceId, toRead?.refs[0].missing], [1, 'A. Martin', proposal.source_id, ['acceptance']]);
     // The owner sees the photo beside the report before deciding.
     const seen = await page(`return window.electronAPI.db.gmao.fieldPhotos('walk', { id: ${JSON.stringify(proposal.source_id)} })`);
     assert.ok(seen.length >= 1 && seen[0].url.startsWith('data:image/'), 'the photo sent with the report is shown at review');

@@ -3,8 +3,9 @@
 Référence d’ingénierie. Un technicien reçoit un lien révocable. Sur son téléphone, il y voit les
 interventions ouvertes qui lui sont attribuées et renvoie un compte rendu de visite (temps sur
 site, travaux, contrôles de la gamme, état et mesures des équipements, pièces, fluide, photos,
-signature du représentant du site) ou la photo d’une plaque signalétique. Rien de ce qu’un
-technicien envoie ne se classe tout seul.
+signature du représentant du site) ou la photo d’une plaque signalétique. À la réception,
+l’appareil contrôle le compte rendu contre ce que l’intervention demande : complet, il est classé
+sans que personne le lise ; incomplet, il attend le propriétaire avec ce qui lui manque.
 
 ## Ce que c’est, et ce que ce n’est pas
 
@@ -36,13 +37,15 @@ interchangeables.
   typé (`src/shared/fieldReport.js`), six photos au plus, JPEG ou PNG vérifiés sur leurs premiers
   octets, 2,5 Mo chacune, 40 envois par heure et 30 requêtes par minute et par lien.
 - **Un envoi devient un original et une proposition** : le compte rendu est conservé en fichier
-  texte, ses photos en blobs, et une proposition `maintenance_document` attend en relecture comme
-  tout import. La classer est l’acte du propriétaire ; alors seulement la visite, les pièces, le
-  fluide et les signatures rejoignent le dossier sous le modèle de révision du casework, et les
-  photos deviennent des documents de l’intervention. Une photo de plaque est mise en file de
-  lecture et propose un équipement sur le site de l’intervention.
+  texte, ses photos en blobs, et une proposition `maintenance_document` est créée. Classée (par le
+  code quand le compte rendu est complet, par le propriétaire sinon : voir « Contrôle à la
+  réception »), la visite, les pièces, le fluide et les signatures rejoignent le dossier sous le
+  modèle de révision du casework, et les photos deviennent des documents de l’intervention. Une
+  photo de plaque est mise en file de lecture et propose un équipement sur le site de
+  l’intervention.
 - **Rien de ce qu’un technicien envoie n’atteint un client ni ne touche à l’argent** : ni
-  changement d’état, ni message, ni devis, ni facture. La réception est tracée au journal.
+  changement d’état, ni message, ni devis, ni facture, que le compte rendu soit classé par le code
+  ou par le propriétaire. La réception est tracée au journal.
 
 ## Un lien, un téléphone
 
@@ -94,6 +97,48 @@ des passages des documents importés par le bureau pour ce modèle, chacun avec 
 page, reproduits tels quels. Rien n’est rédigé. Le fichier reste sur l’appareil du bureau, la
 question part en `POST` (pas dans l’adresse), et il faut du réseau. Une intervention d’un autre
 technicien répond `not_assigned`.
+
+## Contrôle à la réception
+
+Un compte rendu complet n’a pas besoin d’être lu par le propriétaire ; seules les exceptions lui
+arrivent. Le contrôle est du code (`fieldReportCheck`, `src/shared/fieldReport.js`), fait par
+l’appareil au moment où il reçoit l’envoi (`submit`, `src/main/db/repos/gmaoTechnicianLinks.js`).
+Il porte sur les trois choses que la clôture d’une intervention demande (`validateCompletion`,
+`src/services/company/gmaoDomain.js`) :
+
+| Ce qui est demandé | Tenu quand | Sinon, il manque |
+| --- | --- | --- |
+| Le compte rendu | les travaux réalisés sont écrits (trois caractères au moins) | `report` |
+| La photo, quand le contrat en demande une | la gamme de l’intervention liste `photo` dans ses preuves (`gmao_maintenance_plans.evidence_requirements`) et une photo au moins accompagne l’envoi ; une intervention sans gamme n’en demande pas | `photo` |
+| L’acceptation | le représentant du site est nommé et sa signature tracée accompagne l’envoi | `acceptance` |
+
+- **Complet** : la proposition est classée aussitôt, sans lecture, avec la décision
+  `complete_report`. Le journal dit `gmao.fieldEntry.filed` ; le point du jour le rapporte sous
+  « Fait par l’équipe » (`field_reports_filed`) et ne demande rien.
+- **Incomplet** : rien n’est classé. Le journal dit `gmao.fieldEntry.received` avec ce qui manque ;
+  le point du jour le remonte sous « À décider » (`field_reports_incomplete`), nommé par son
+  intervention, avec ce qui lui manque. Le propriétaire le lit, puis le classe tel quel ou demande
+  au technicien ce qui manque.
+- **Jamais contrôlé** (un compte rendu reçu avant ce contrôle, une saisie depuis une fenêtre) : il
+  attend d’être lu, comme avant (`field_reports_to_read`).
+- **Seul l’appareil dit qu’un compte rendu a été contrôlé.** Ce que le téléphone dit de la photo
+  demandée n’est pas lu : la gamme est un enregistrement de l’appareil. Une saisie venue d’une
+  fenêtre ne peut pas se dire contrôlée. Ce qui manque est recalculé à chaque lecture depuis le
+  compte rendu et ses fichiers ; une liste enregistrée n’est jamais crue.
+- **Reçu une fois, classé une fois** : un envoi répété (réponse perdue, renvoi automatique) porte
+  la même clé et reçoit `duplicate` ; ni seconde proposition, ni second classement.
+- **Si le classement échoue** (le dossier a changé entre-temps), le compte rendu attend le
+  propriétaire avec la raison, comme tout import.
+- **Ce que le contrôle ne regarde pas** : les points de la gamme laissés non cochés, la valeur des
+  mesures, le jour de la visite au regard du jour prévu. Un constat de panne dans un compte rendu
+  complet est classé avec lui et demande son devis dans le point du jour (« Du constat au devis »).
+- **Le téléphone n’apprend pas le résultat** : l’appareil lui répond `received` dans les deux cas,
+  et la page dit « Envoyé. Le bureau l’a reçu. ». Dire au technicien, sur place, ce qui manque
+  n’est pas fait.
+- **Revenir en arrière** : un compte rendu classé par le code est le même enregistrement que celui
+  que le propriétaire aurait classé ; il se corrige dans le dossier, ou se retire en supprimant
+  son import dans les documents entrants. Pour revenir à la lecture systématique, retirer la
+  branche `complete` de `finishChunk` (`src/main/db/repos/companyIntake.js`).
 
 ## Du constat au devis
 
@@ -174,8 +219,12 @@ n’arrivera que depuis une meilleure connexion.
 
 ## Tests
 
-`test/field-report.test.mjs` (bornes, proposition, page et script), le jeu `technician-page.js` de
-`test/maintenance-register.test.mjs` (périmètre, doublons, refus, limites, révocation, aucun effet
-côté client) et `test/technician-page.browser.test.mjs` (navigateur réel : sans réseau,
-rechargement, renvoi, réponse perdue, refus, lien terminé). Le jeu `schema-upgrade.js` vérifie qu’une base
+`test/field-report.test.mjs` (bornes, proposition, contrôle à la réception, page et script), le jeu
+`technician-page.js` de `test/maintenance-register.test.mjs` (périmètre, doublons, refus, limites,
+révocation, compte rendu complet classé une fois, incomplet remonté avec ce qui manque, aucun effet
+côté client), `test/technician-page.browser.test.mjs` (navigateur réel : sans réseau, rechargement,
+renvoi, réponse perdue, refus, lien terminé), `test/field-report-arrival.browser.test.mjs` (la vraie
+page dans un navigateur contre le code de l’appareil et sa base : sans réseau, puis réseau, reçu et
+classé une fois malgré une réponse perdue, incomplet remonté au point du jour) et
+`test/maintenance-field-reports.browser.test.mjs` (les lignes du point du jour, en sept langues). Le jeu `schema-upgrade.js` vérifie qu’une base
 d’avant la refonte reçoit toutes les migrations suivantes sans rien perdre.

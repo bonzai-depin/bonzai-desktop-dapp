@@ -51,6 +51,24 @@ export function normalizeFieldReport(input = {}) {
   return { day, start, end, breakMinutes, workPerformed, checklist, equipment, parts, fluids, signature: { name: signer, signed: input.signature?.signed === true && !!signer }, remarks: clean(input.remarks, 1000) };
 }
 
+/** What a report can lack against what its work order asks, in the order it is said. */
+export const REPORT_GAPS = Object.freeze(["report", "photo", "acceptance"]);
+/**
+ * A report against what its work order asks: the three things closing the order needs (validateCompletion in
+ * gmaoDomain.js). What was done; a photo where the maintenance plan asks for one; and the site's acceptance, which
+ * on a report from the field is its representative's signature: named, and drawn, so that the dossier holds it.
+ * Code checks this at receipt, so that a complete report is filed without anyone reading it and an incomplete one
+ * reaches the owner with what it lacks.
+ * @param report a normalized report  @param photos `[{ role }]`, the drawn signature among them  @param requirements the plan's evidence list
+ */
+export function fieldReportCheck({ report, photos = [], requirements = [] } = {}) {
+  const missing = [], files = Array.isArray(photos) ? photos : [];
+  if (String(report?.workPerformed || "").trim().length < 3) missing.push("report");
+  if ((Array.isArray(requirements) ? requirements : []).includes("photo") && !files.some((p) => p?.role === "photo")) missing.push("photo");
+  if (report?.signature?.signed !== true || !files.some((p) => p?.role === "signature")) missing.push("acceptance");
+  return { complete: missing.length === 0, missing };
+}
+
 const measured = (e) => e.measurements.map((m) => `${m.name} ${m.value}${m.unit ? ` ${m.unit}` : ""}`).join(" ; ");
 /** The report in plain lines: the original the proposal points back to. */
 export function fieldReportText(capture) {

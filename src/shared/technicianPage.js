@@ -95,7 +95,8 @@ const COPY = {
   send: ["Send the report", "Envoyer le compte rendu", "发送报告", "보고서 보내기", "報告を送信", "Enviar el informe", "Отправить отчёт"],
   need: ["Give the day, the arrival and departure times, and what was done.", "Indiquez le jour, les heures d’arrivée et de départ, et ce qui a été fait.", "请填写日期、到达和离开时间，以及完成的工作。", "날짜, 도착·출발 시간, 수행한 작업을 입력하세요.", "日付、到着・退出時刻、実施した作業を入力してください。", "Indique el día, las horas de llegada y salida, y lo que se hizo.", "Укажите день, время прибытия и отъезда и что было сделано."],
   kept: ["Saved on this phone. It is sent as soon as the network is back.", "Enregistré sur ce téléphone. L’envoi part dès que le réseau revient.", "已保存在本机。网络恢复后立即发送。", "이 휴대폰에 저장했습니다. 네트워크가 돌아오면 바로 전송됩니다.", "この端末に保存しました。通信が戻りしだい送信します。", "Guardado en este teléfono. Se envía en cuanto vuelva la red.", "Сохранено в телефоне. Отправится, как только появится сеть."],
-  sentOk: ["Sent. The office reads it before anything is filed.", "Envoyé. Le bureau le relit avant tout classement.", "已发送。办公室审阅后才会归档。", "전송했습니다. 사무실에서 확인한 뒤에 기록됩니다.", "送信しました。事務所が確認してから記録されます。", "Enviado. La oficina lo revisa antes de archivarlo.", "Отправлено. Офис проверит, прежде чем что-либо будет внесено."],
+  // True whether the report is filed at receipt (complete) or waits for the owner: the phone is not told which.
+  sentOk: ["Sent. The office has received it.", "Envoyé. Le bureau l’a reçu.", "已发送。办公室已收到。", "전송했습니다. 사무실에서 받았습니다.", "送信しました。事務所が受け取りました。", "Enviado. La oficina lo ha recibido.", "Отправлено. Офис его получил."],
   plate: ["Nameplate photo", "Photo de plaque", "铭牌照片", "명판 사진", "銘板の写真", "Foto de la placa", "Фото шильдика"],
   plateKind: ["Kind of machine", "Type de machine", "设备类型", "장비 종류", "機器の種類", "Tipo de máquina", "Тип оборудования"],
   platePhoto: ["Photo of the plate", "Photo de la plaque", "铭牌照片", "명판 사진", "銘板の写真", "Foto de la placa", "Фото шильдика"],

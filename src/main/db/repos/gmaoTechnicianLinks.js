@@ -136,6 +136,12 @@ export function recordAccess(link, now = Date.now()) {
   if (!link.lastAccessAt || Math.floor(link.lastAccessAt / DAY) !== Math.floor(now / DAY)) trail(link.companyId, "gmao.technicianLink.access", `Page terrain consultée à distance (${link.technician}).`);
 }
 
+/** What the maintenance plan of a work order asks as evidence; nothing for an order with no plan. */
+const planAsks = (order) => {
+  if (!order.maintenance_plan_id) return [];
+  try { const v = JSON.parse(db().prepare("SELECT evidence_requirements FROM gmao_maintenance_plans WHERE id=? AND company_id=?").get(order.maintenance_plan_id, order.company_id)?.evidence_requirements || "[]"); return Array.isArray(v) ? v.map(String) : []; }
+  catch { return []; }
+};
 const isoDay = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : null);
 const assigned = (link) => db().prepare("SELECT o.*, s.name AS site_name, s.address AS site_address, s.commune AS site_commune FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.assignee_human IS NOT NULL ORDER BY COALESCE(o.scheduled_at, o.preventive_due_at, o.received_at, o.reported_at) LIMIT 2000")
   .all(link.companyId).filter((o) => same(o.assignee_human, link.technician));
@@ -222,8 +228,12 @@ export function submit(link, input = {}, now = Date.now()) {
     const capture = { kind: "field_report", siteId: order.site_id, site: order.site_name, workOrderId: order.id, workOrder: order.title, technician: link.technician, timezone: String(input.timezone || "").slice(0, 60), linkId: link.id, report, photos };
     const text = fieldReportText({ ...capture, workOrder: `${order.client_oi_number || order.work_order_number} · ${order.title}` });
     const original = blobs.write(Buffer.from(`${text}\n\nClé d’envoi : ${key}\n`, "utf8"), "txt", { mimeType: "text/plain", source: "gmao-field-entry", sourceId: link.companyId, originalName: `compte-rendu-${report.day}.txt` });
-    const source = intake.ingest(link.companyId, { name: `Compte rendu de terrain · ${link.technician} · ${report.day}`.slice(0, 240), blobId: original.id, ext: "txt", chunks: [text], capture });
-    trail(link.companyId, "gmao.fieldEntry.received", `Compte rendu de terrain reçu de ${link.technician} ; en attente de votre lecture.`, { workOrderId: order.id, sourceId: source.id });
+    // Checked here against what the work order asks: the photo where its maintenance plan asks for one, and the
+    // site's signature. What the phone says about that is not read: the plan is this device's record.
+    const source = intake.ingestFieldReport(link.companyId, { name: `Compte rendu de terrain · ${link.technician} · ${report.day}`.slice(0, 240), blobId: original.id, ext: "txt", chunks: [text], capture }, { photoRequired: planAsks(order).includes("photo") });
+    const filed = source.actions.length > 0 && source.actions.every((a) => a.status === "applied"), lacks = source.metadata?.capture?.missing || [];
+    trail(link.companyId, filed ? "gmao.fieldEntry.filed" : "gmao.fieldEntry.received", filed ? `Compte rendu de terrain reçu de ${link.technician} ; complet, classé sans lecture.`
+      : `Compte rendu de terrain reçu de ${link.technician} ; en attente de votre lecture${lacks.length ? ` (manque : ${lacks.join(", ")})` : ""}.`, { workOrderId: order.id, sourceId: source.id, ...(lacks.length ? { missing: lacks } : {}) });
     return keep("field_report", source);
   })();
 }

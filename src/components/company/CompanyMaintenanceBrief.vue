@@ -143,6 +143,10 @@ function worded(l) {
       proposals_held: ui("{count} proposition(s) impossible(s) à classer · {kind}", p),
       messages_to_send: ui("{count} message(s) client attendent votre accord avant envoi", p),
       field_reports_to_read: ui("{count} compte(s) rendu(s) de terrain à lire", p),
+      // Checked at receipt against what the work order asks: one lacking something is an exception to read, a
+      // complete one was filed by code and is only reported.
+      field_reports_incomplete: counted(i18n.t("companyScreen.briefReportsIncomplete", p), l.count),
+      field_reports_filed: counted(i18n.t("companyScreen.briefReportsFiled", p), l.count),
       ready_to_invoice: ui("{count} intervention(s) prête(s) à facturer", p),
       purchases_to_decide: ui("{count} demande(s) de pièces à arbitrer", p),
       recordings_to_hear: ui("{count} message(s) vocal(aux) à écouter", p),
@@ -478,6 +482,13 @@ const root = ref(null);
 watch([answer, command], ([a, c]) => { if (a || c) nextTick(() => root.value?.querySelector(".brief-nothing, .brief-command, .brief-answer")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); });
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
 // A waiting agent action reads as what it wants to do, never as its kind in code.
+// What a report from the field came with, and what the receiving device found lacking against its contract.
+const reportNote = (r) => (r.technician && r.day ? [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: weekDay(r.day) }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") : "");
+const LACKS = { report: "briefReportLackReport", photo: "briefReportLackPhoto", acceptance: "briefReportLackAcceptance" };
+const reportLacks = (r) => {
+  const list = (Array.isArray(r.missing) ? r.missing : []).filter((m) => LACKS[m]).map((m) => i18n.t(`companyScreen.${LACKS[m]}`));
+  return list.length ? i18n.t("companyScreen.briefReportLacks", { list: list.join(", ") }) : "";
+};
 const refLabel = (r) => (r.type === "approval" && r.action ? approvalSentence(r.action, r.role ? roleName(r.role) : "", i18n.state.locale)
   : r.type === "declined" && !r.label && r.week ? ui("Semaine du {day}", { day: weekDay(r.week) }) : r.label);
 // The reason the owner gave when refusing (review 25): on the refused item in the history, and on the next proposal
@@ -751,7 +762,7 @@ async function decide(l, decision, reason) {
             <li v-for="r in l.refs" :key="r.id" class="brief-item">
               <button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)">
                 <strong>{{ refLabel(r) }}</strong>
-                <small v-if="r.type === 'field_report'">{{ [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: r.day }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") }}</small>
+                <small v-if="r.type === 'field_report' || l.code === 'field_reports_filed'" data-part="report-note">{{ reportNote(r) }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
                 <small v-else-if="r.type === 'deadline'" class="brief-deadline" :data-tone="deadlineNote(r).tone">{{ deadlineNote(r).text }}</small>
                 <small v-else-if="r.declined">{{ declinedNote(r) }}</small>
@@ -760,9 +771,10 @@ async function decide(l, decision, reason) {
                 <small v-else-if="r.details" class="brief-evidence">{{ r.details }}</small>
                 <small v-else-if="historyNote(r)">{{ historyNote(r) }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
+                <small v-if="reportLacks(r)" class="brief-deadline" data-tone="warning" data-part="report-lacks">{{ reportLacks(r) }}</small>
               </button>
               <div v-if="r.type === 'field_report'" class="brief-action">
-                <small>{{ ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
+                <small>{{ reportLacks(r) ? i18n.t("companyScreen.briefReportIncompleteNote") : ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
                 <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" @click="emit('open-report', r.sourceId)">{{ ui("Lire ce compte rendu") }}</button></div>
               </div>
               <div v-if="r.type === 'handover'" class="brief-action" data-tour="brief-handover">

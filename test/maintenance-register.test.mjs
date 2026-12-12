@@ -312,7 +312,7 @@ test("history findings name their records, measure lateness against the owner's 
 test("a capture from the field waits for the owner, on the place the form chose, with only what its text carries", () =>
   runFixture("test/fixtures/company/field-capture.js", /Field capture passed/));
 
-test("a technician's phone sends reports that wait for the owner, within the work assigned to them", () =>
+test("a technician's report is checked against its work order on arrival: complete it is filed once, incomplete it waits for the owner with what it lacks", () =>
   runFixture("test/fixtures/company/technician-page.js", /Technician page passed/));
 test("a filed finding that calls for work is put to the owner as a quote to prepare, with its words and no figure", () =>
   runFixture("test/fixtures/company/quote-findings.js", /Quote findings passed/));

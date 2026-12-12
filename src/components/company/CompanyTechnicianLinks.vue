@@ -7,7 +7,8 @@ import * as gmaoApi from "../../services/company/gmao.js";
 /**
  * Field access for technicians. The owner opens one revocable link per technician; on a phone it
  * shows that technician's open work orders and takes back visit reports and nameplate photos.
- * Everything sent waits in the review. The link's secret is shown once, here, and never again.
+ * A report complete against its work order is filed when it arrives; anything else waits in the review. The
+ * link's secret is shown once, here, and never again.
  */
 const props = defineProps({ companyId: { type: String, required: true } });
 const emit = defineEmits(["open-review"]);
@@ -80,7 +81,7 @@ async function copy() {
     <header class="tech-head">
       <div>
         <h3>{{ ui("Accès terrain des techniciens") }}</h3>
-        <p class="tech-sub">{{ ui("Un lien par technicien ouvre ses interventions sur son téléphone. Ce qu’il envoie attend votre lecture.") }}</p>
+        <p class="tech-sub">{{ i18n.t("companyScreen.techLinksSub") }}</p>
       </div>
       <div class="tech-actions">
         <span v-if="active" class="tech-count">{{ ui("{count} lien(s) actif(s)", { count: active }) }}</span>

@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeFieldReport, fieldReportText, fieldReportDocument, normalizeEstimate, estimateText, FIELD_LIMITS } from "../src/shared/fieldReport.js";
+import { normalizeFieldReport, fieldReportText, fieldReportDocument, fieldReportCheck, REPORT_GAPS, normalizeEstimate, estimateText, FIELD_LIMITS } from "../src/shared/fieldReport.js";
 import { captureMetadata, captureActions } from "../src/shared/fieldCapture.js";
 import { technicianPageHtml, technicianCopy, TECHNICIAN_COPY_KEYS, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS } from "../src/shared/technicianPage.js";
 import { CLIENT_LOCALES } from "../src/shared/clientPortal.js";
+import { COMPANY_OPERATIONS } from "../src/shared/companyOperations.js";
 
 const report = { day: "2026-11-18", start: "09:00", end: "11:30", breakMinutes: 15, workPerformed: "Brasure reprise sur la ligne liquide.",
   checklist: [{ label: "Pressions relevées", done: true }, { label: "Filtres", done: false }],
@@ -54,6 +55,70 @@ test("the proposal of a report says only what the technician typed, on the place
   const doc = fieldReportDocument(capture);
   assert.deepEqual(doc.visits[0].segments[0], { date: "2026-11-18", start: "09:00", end: "11:30", breakMinutes: 15, technicians: ["A. Martin"], timezone: "Europe/Paris" });
   assert.deepEqual(doc.signatures.map((s) => [s.role, s.status]), [["technician", "present"], ["site_representative", "present"]]);
+});
+
+// The owner should not have to read a report that holds everything its work order asks. So code decides, at
+// receipt, whether one does: the same three things closing the order needs.
+test("a report is complete against its work order when it says what was done, carries the photo its plan asks for and is signed by the site", () => {
+  const photo = { role: "photo" }, drawn = { role: "signature" }, asked = ["compte_rendu", "photo", "service_fait"];
+  const check = (over = {}, photos = [photo, drawn], requirements = asked) => fieldReportCheck({ report: normalizeFieldReport({ ...report, ...over }), photos, requirements });
+  assert.deepEqual(check(), { complete: true, missing: [] });
+  // A photo is owed only where the maintenance plan asks for one: an order with no plan, or a plan that asks none.
+  assert.deepEqual(check({}, [drawn], []), { complete: true, missing: [] });
+  assert.deepEqual(check({}, [drawn], ["certificate", "service_fait"]), { complete: true, missing: [] });
+  assert.deepEqual(fieldReportCheck({ report: normalizeFieldReport(report), photos: [drawn] }), { complete: true, missing: [] });
+  // The drawn signature is not a photo of the work.
+  assert.deepEqual(check({}, [drawn]), { complete: false, missing: ["photo"] });
+  // Acceptance is the site's signature, named and drawn: a name alone, or one said signed with no drawing to file, is not one.
+  assert.deepEqual(check({ signature: { name: "C. Petit", signed: false } }).missing, ["acceptance"]);
+  assert.deepEqual(check({ signature: { name: "", signed: true } }).missing, ["acceptance"]);
+  assert.deepEqual(check({}, [photo]).missing, ["acceptance"]);
+  assert.deepEqual(check({ signature: {} }, []).missing, ["photo", "acceptance"]);
+  // A report with no account of the work is refused before it is kept (normalizeFieldReport); the check says it all the same.
+  assert.deepEqual(fieldReportCheck({ report: { workPerformed: " ", signature: { signed: true } }, photos: [photo, drawn] }).missing, ["report"]);
+  assert.deepEqual(fieldReportCheck(), { complete: false, missing: ["report", "acceptance"] });
+  assert.deepEqual(fieldReportCheck({ report: null, photos: "x", requirements: "photo" }).missing, ["report", "acceptance"]);
+  assert.deepEqual([...REPORT_GAPS], ["report", "photo", "acceptance"]);
+});
+
+// What decides that nobody reads a report cannot be said by the phone, nor by a stored line someone edited.
+test("a kept report says it was checked only when the receiving device said so, and what it lacks is worked out again at every read", () => {
+  const base = { kind: "field_report", site: "SITE NORD", siteId: "s1", workOrderId: "w1", technician: "A. Martin", report };
+  const photo = { blobId: "a".repeat(64), ext: "jpg" }, drawn = { blobId: "b".repeat(64), ext: "png", role: "signature" };
+  const said = (input) => { const c = captureMetadata({ ...base, ...input }); return { checked: c.checked, photoRequired: c.photoRequired, missing: c.missing }; };
+  // Not checked (a report kept before the check existed, a note typed in a window): it says nothing about what it lacks.
+  assert.deepEqual(said({ photos: [photo, drawn] }), { checked: false, photoRequired: false, missing: [] });
+  assert.deepEqual(said({ checked: "yes", photoRequired: true, missing: [], photos: [] }), { checked: false, photoRequired: false, missing: [] });
+  assert.deepEqual(said({ checked: true, photos: [photo, drawn] }), { checked: true, photoRequired: false, missing: [] });
+  assert.deepEqual(said({ checked: true, photoRequired: true, photos: [photo, drawn] }), { checked: true, photoRequired: true, missing: [] });
+  // A stored "missing" is never read: the list comes from the report and the files kept with it.
+  assert.deepEqual(said({ checked: true, photoRequired: true, missing: [], photos: [drawn] }), { checked: true, photoRequired: true, missing: ["photo"] });
+  assert.deepEqual(said({ checked: true, missing: [], report: { ...report, signature: { name: "", signed: false } }, photos: [photo] }).missing, ["acceptance"]);
+  assert.deepEqual(said({ checked: true, missing: ["photo"], photos: [drawn] }).missing, []);
+});
+
+// An exception the owner cannot read is no exception raised: every gap the check can find has its words in the
+// brief, in each language of the app, so a gap added to the check cannot reach the owner as a line that says nothing.
+test("everything a report can lack has its words in the brief, in every language", async () => {
+  const { readFileSync } = await import("node:fs");
+  const catalog = readFileSync(new URL("../src/i18n/screen-company.js", import.meta.url), "utf8");
+  const view = readFileSync(new URL("../src/components/company/CompanyMaintenanceBrief.vue", import.meta.url), "utf8");
+  for (const gap of REPORT_GAPS) {
+    const key = `briefReportLack${gap[0].toUpperCase()}${gap.slice(1)}`;
+    assert.ok(view.includes(`${gap}: "${key}"`), `the brief has no words for a report lacking its ${gap}`);
+    const line = catalog.split("\n").find((l) => l.startsWith(`  ${key}: [`));
+    assert.ok(line, `${key} is not in the catalog`);
+    const said = JSON.parse(line.slice(line.indexOf("["), line.lastIndexOf("]") + 1));
+    assert.deepEqual([said.length, said.every((x) => typeof x === "string" && x.trim().length > 2)], [7, true], key);
+  }
+});
+
+// The receiving device alone checks a report. The way in that carries the check is not one a window can call: the
+// operations a window may call are this list, and the preload and the handlers are built from it.
+test("no window can ask for a report to be taken as checked", () => {
+  const offered = [...COMPANY_OPERATIONS.companyIntake.reads, ...COMPANY_OPERATIONS.companyIntake.writes];
+  assert.ok(offered.includes("ingest"));
+  assert.deepEqual(offered.filter((name) => /fieldreport|checked/i.test(name)), []);
 });
 
 // A quote drafted the same day needs what only the technician knows: how long and with which parts.
