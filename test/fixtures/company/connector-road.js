@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { get } from "./connection.js";
 import { startStandIns } from "./stand-in-providers.js";
 import * as companies from "../../../src/main/db/repos/companies.js";
@@ -23,8 +24,16 @@ import { makeCharter } from "../../../src/services/company/charter.js";
  * acknowledgement, the approved message leaves by email and SMS, and the calendar holds the visit. Then what the
  * calendar owes when a visit moves, when a write fails or its answer is lost, and when a visit is cancelled.
  * The reading of the mail is given (a model reads it in the app); everything else is what the app runs.
- * With BONZAI_RUN_RECORD=<file> the run is written there, step by step, with what each provider received.
+ *
+ * The run writes its record: each step, then every request as the product built it (method, the provider's real
+ * address, body) with the stand-in's answer. It is compared with the one kept beside this file
+ * (connector-road.record.md), so that a change in what the product asks of a provider shows as a diff in review.
+ * What changes from run to run is written as a stable word: the port, the instants, the generated identifiers and
+ * the credentials. To keep a new record after a deliberate change:
+ *   BONZAI_RUN_RECORD=test/fixtures/company/connector-road.record.md \
+ *     node --test --test-name-pattern="arrives by mail" test/maintenance-register.test.mjs
  */
+const RECORD = path.resolve("test/fixtures/company/connector-road.record.md");
 const { db } = get();
 const HOUR = 3600000, DAY = 24 * HOUR;
 const id = "road", owner = "R. Martin";
@@ -32,6 +41,51 @@ const standIns = await startStandIns();
 const steps = [];
 const said = (title, lines) => steps.push({ title, lines: lines.filter(Boolean) });
 const seen = (r) => `${r.method} ${r.host}${r.path}${r.query} → ${r.status} (${r.auth}${r.idempotencyKey ? ", idempotency key" : ""})`;
+// One request in full: the address the product built for the provider, what it sent, and what came back. The
+// credential is never written: the scheme, and a fixed word in its place.
+const block = (lang, text) => ["", "```" + lang, text, "```", ""];
+const inFull = (r, n) => {
+  const form = r.kind === "twilio" && r.body ? [...new URLSearchParams(r.body)].map(([k, v]) => `${k}: ${v}`).join("\n") : null;
+  const json = (v) => JSON.stringify(v, null, 2);
+  return [`### ${n}. ${r.method} https://${r.host}${r.path}${r.query}`, "",
+    `- Authorization: ${r.auth} <credential>`, ...(r.idempotencyKey ? [`- Idempotency-Key: ${r.idempotencyKey}`] : []),
+    ...(r.body ? ["- Body:", ...block(form ? "text" : "json", form || json(JSON.parse(r.body)))] : ["- Body: none"]),
+    `- Answer: ${r.status}${r.answer?.headers ? ` (${Object.entries(r.answer.headers).map(([k, v]) => `${k}: ${v}`).join(", ")})` : ""}`,
+    ...(r.answer?.data === undefined ? [""] : block("json", json(r.answer.data)))];
+};
+/**
+ * The same record whatever the day, the machine and the run. Each generated value becomes a word numbered by its
+ * first appearance, so that "the same event" and "the same key sent again" still read as such. An instant is named
+ * the same way; one exactly an hour after another is written as that (a visit lasts an hour), and a planned slot
+ * moved by whole days as that.
+ */
+function stable(text) {
+  const names = new Map(), count = {};
+  const name = (kind, value) => names.get(`${kind}:${value}`) || names.set(`${kind}:${value}`, `<${kind}-${(count[kind] = (count[kind] || 0) + 1)}>`).get(`${kind}:${value}`);
+  const bases = [];
+  const instant = (iso) => {
+    const ms = Date.parse(iso), known = bases.find((b) => b.ms === ms);
+    if (known) return known.name;
+    const hour = bases.find((b) => ms - b.ms === HOUR), day = bases.find((b) => b.slot && ms > b.ms && (ms - b.ms) % DAY === 0 && ms - b.ms <= 7 * DAY);
+    const said = hour ? hour.name.replace(">", "+1h>") : day ? day.name.replace(">", `+${(ms - day.ms) / DAY}d>`) : `<instant-${(count.instant = (count.instant || 0) + 1)}>`;
+    // A slot is an instant on a whole minute (a planned time, on whatever clock the machine keeps); one taken from
+    // the run's own clock carries its seconds, and is never the base of a day's move.
+    bases.push({ ms, name: said, slot: !hour && /:00\.000Z$/.test(iso) });
+    return said;
+  };
+  return text
+    .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>")
+    .replace(/\bAC[0-9a-f]{32}\b/g, "<twilio-account>")
+    .replace(/\bSM[0-9a-f]{32}\b/g, (v) => name("sms", v))
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, (v) => name("id", v))
+    .replace(/\b[0-9a-f]{64}\b/g, (v) => name("digest", v))
+    .replace(/\b[0-9a-f]{40}\b/g, (v) => name("event", v))
+    .replace(/(after|before)%3A\d{10}/g, "$1%3A<instant>")
+    .replace(/"internalDate": "\d{13}"/g, '"internalDate": "<instant>"')
+    .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, instant)
+    .replace(/\b\d{2}\/\d{2}\/\d{4}\b/g, "<today>")
+    .replace(/\bOT-\d{4}-/g, "OT-<year>-");
+}
 try {
   // ── The team, its client and its accounts ───────────────────────────────────
   companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } } });
@@ -206,13 +260,26 @@ try {
   assert.equal(calendar.state(id).link, null);
   assert.deepEqual(db.prepare("SELECT status, extra FROM audit_entries WHERE company_id=? AND action='gmao.calendar' ORDER BY seq").all(id).map((e) => [e.status, JSON.parse(e.extra || "{}").approvedBy]), [["approved", owner], ["withdrawn", owner], ["approved", owner]]);
 
+  // ── The last hop refuses a host that is not the connector's ─────────────────
+  // Nothing in the product moves a provider's host. A call built for another one, with a connector's name on it,
+  // is refused before anything is sent: no token leaves for it, and the stand-in hears nothing.
+  const heard = standIns.state.requests.length;
+  for (const [connectorKind, url] of [["sendgrid", "https://mail.example/v3/mail/send"], ["twilio", "https://api.sendgrid.com/v3/mail/send"], ["google_calendar", "http://www.googleapis.com/calendar/v3/calendars/primary/events"], ["gmail", `${standIns.base}/gmail.googleapis.com/gmail/v1/users/me/messages`]])
+    await assert.rejects(standIns.request({ connectorKind, url, method: "POST", body: "{}" }), /Connector host is not allowed/, `${connectorKind} ${url}`);
+  // The mailbox is read, never written: a send built for Gmail's own host is refused as well.
+  await assert.rejects(standIns.request({ connectorKind: "gmail", url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", method: "POST", body: "{}" }));
+  assert.equal(standIns.state.requests.length, heard);
+
   // Nothing left this machine: every request the run made is one the stand-in received.
   assert.ok(standIns.state.requests.every((r) => r.kind && r.status), "every request was answered here");
-  if (process.env.BONZAI_RUN_RECORD) {
+  {
     const byKind = Object.fromEntries(["gmail", "sendgrid", "twilio", "google_calendar"].map((k) => [k, standIns.of(k).length]));
-    fs.writeFileSync(process.env.BONZAI_RUN_RECORD, [
+    const record = stable([
       "# Connector road: recorded stand-in run", "",
-      `Run at ${new Date().toISOString()} against ${standIns.base} (this machine only). No real provider or account was contacted.`,
+      "Written by `test/fixtures/company/connector-road.js` and compared with it at every run: a change in what the product",
+      "asks of a provider shows here as a diff. Generated values are written as stable words (`<event-1>`, `<instant-2>`,",
+      "`<credential>`); what stands is what the product's own code built.", "",
+      `Run against ${standIns.base} (this machine only). No real provider or account was contacted, and every credential was made up for the run.`,
       `Requests received by the stand-ins: ${Object.entries(byKind).map(([k, n]) => `${k} ${n}`).join(", ")}.`, "",
       ...steps.flatMap((s) => [`## ${s.title}`, "", ...s.lines.map((l) => `- ${l}`), ""]),
       "## Afterwards (same run)", "",
@@ -220,9 +287,13 @@ try {
       "- A write the calendar refused (503) stayed on the hold as failed, was said in the brief, and was written on the next pass after the wait.",
       "- A write whose answer was lost (500 after the calendar took it) ended as one event: the next insert got 409 and was followed by a patch.",
       "- A cancelled visit was deleted from the calendar; a completed one stayed.",
-      "- With the instruction taken back, or the account disconnected, nothing more was asked of the calendar.", "",
-      "## Every request, in order", "", ...standIns.state.requests.map((r) => `- ${seen(r)}`), "",
+      "- With the instruction taken back, or the account disconnected, nothing more was asked of the calendar.",
+      "- A call built for a host that is not the connector's was refused before anything was sent (four hosts tried, and a send through the mailbox); none is below.", "",
+      "## Every request, in order, as the product built it", "", ...standIns.state.requests.flatMap((r, i) => inFull(r, i + 1)),
     ].join("\n"));
+    if (process.env.BONZAI_RUN_RECORD) fs.writeFileSync(process.env.BONZAI_RUN_RECORD, record);
+    assert.ok(fs.existsSync(RECORD), `The kept record is missing: ${RECORD}`);
+    assert.equal(record, fs.readFileSync(RECORD, "utf8"), "What the product asks of a provider changed. Read the diff; if it is meant, keep the new record (see the top of connector-road.js).");
   }
 } finally {
   await standIns.stop();

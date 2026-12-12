@@ -73,8 +73,27 @@ hasard au démarrage et n’existent nulle part ailleurs.
 node --test --test-name-pattern="arrives by mail" test/maintenance-register.test.mjs
 ```
 
-Avec `BONZAI_RUN_RECORD=<fichier>`, le parcours écrit son compte rendu : chaque étape, ce que le
-produit a enregistré et chaque requête reçue par les serveurs de remplacement.
+Le parcours écrit son compte rendu, et le compare à celui qui est gardé dans le dépôt :
+[`test/fixtures/company/connector-road.record.md`](../test/fixtures/company/connector-road.record.md).
+On y lit chaque étape, puis chaque requête telle que le produit l’a construite (méthode, adresse
+réelle du fournisseur, corps) avec la réponse du serveur de remplacement. Un changement dans ce que
+le produit demande à un fournisseur fait échouer l’essai et se lit comme un diff de ce fichier.
+
+- Ce qui change d’un passage à l’autre y est écrit par un mot stable : le port (`<port>`), les
+  instants (`<instant-1>`, et `<instant-1+1h>` ou `<instant-1+1d>` pour la fin d’une visite ou un
+  créneau déplacé), les identifiants générés (`<event-1>`, `<id-1>`, `<sms-1>`, `<digest-1>`,
+  numérotés à leur première apparition, si bien qu’une même clé renvoyée se reconnaît), le jour
+  (`<today>`), l’année d’un numéro d’intervention et le compte Twilio.
+- **Aucun identifiant de connexion n’y figure** : seulement le schéma (`Bearer`, `Basic`) suivi de
+  `<credential>`. Ceux de l’essai sont tirés au hasard et ne valent nulle part.
+- Après un changement voulu, garder le nouveau compte rendu, puis relire son diff :
+
+```bash
+BONZAI_RUN_RECORD=test/fixtures/company/connector-road.record.md node --test --test-name-pattern="arrives by mail" test/maintenance-register.test.mjs
+```
+
+Avec `BONZAI_RUN_RECORD=<autre fichier>`, le compte rendu du passage est écrit là, et toujours
+comparé à celui du dépôt.
 
 Ce qui est le code du produit : la construction des adresses et des corps de requête, le contrôle
 de lecture seule du courrier, le tri, l’enregistrement du document, l’accord, les propositions, la
@@ -140,6 +159,19 @@ journal du dossier ne portent alors aucune mention d’essai.
 
 ## Non couvert
 
+- **Ce que des serveurs de remplacement ne prouvent pas** : les écrans de consentement OAuth de
+  Google et les droits réellement accordés, les quotas et limites de débit des fournisseurs, la
+  délivrabilité (un courrier accepté par SendGrid peut finir en indésirable, un SMS accepté par
+  Twilio peut ne pas être remis), la vérification d’un expéditeur ou d’un numéro, et la forme exacte
+  des refus réels. Le premier passage réel ci-dessus est fait pour cela.
+- Un refus du fournisseur sur un courrier ou un SMS n’est pas dans l’essai enregistré, qui ne
+  parcourt un refus que pour l’agenda (503, réponse perdue, 409). Pour les messages, un refus (401)
+  et une absence de réponse sont exercés dans `test/fixtures/company/gmao-operations.js`, sur un
+  transport simulé : le message reste dans la boîte d’envoi avec « Le fournisseur a refusé la
+  demande (HTTP 401). Vérifiez sa configuration. », rien n’est marqué envoyé ; sans réponse,
+  « Résultat à vérifier auprès du fournisseur avant tout nouvel envoi. ». Un 429 ou un 5xx sur un
+  message suit la même règle dans le code (`delivery.js` : 4xx refusé, le reste à vérifier) et n’a
+  pas de test propre.
 - Outlook pour le courrier suit le même chemin dans le produit ; l’essai ne le parcourt pas. Aucun
   agenda Microsoft.
 - L’envoi à la main depuis les messages à envoyer (avec pièce jointe) n’est pas dans l’essai ; il
@@ -156,6 +188,8 @@ journal du dossier ne portent alors aucune mention d’essai.
   dernier saut, le branchement de la passe.
 - `test/fixtures/company/connector-road.js` (dans `test/maintenance-register.test.mjs`) : la route
   entière, les déplacements, un refus, une réponse perdue, une annulation, la consigne reprise, le
-  compte retiré, la copie d’équipe.
+  compte retiré, la copie d’équipe ; un appel construit pour un hôte qui n’est pas celui du
+  connecteur est refusé avant tout envoi ; le compte rendu du passage est comparé à celui du dépôt
+  (identique sous cinq fuseaux de la machine).
 - `test/maintenance-calendar.browser.test.mjs` : la carte « Agenda » et les lignes du point du
   jour, en français et en anglais, sombre et clair.

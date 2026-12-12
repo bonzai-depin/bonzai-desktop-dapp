@@ -105,6 +105,8 @@ export async function startStandIns() {
       const seen = { at: Date.now(), kind: kind || null, method: req.method, host, path, query: url.search, auth: String(req.headers.authorization || "").split(" ")[0] || "none", idempotencyKey: req.headers["idempotency-key"] || null, body };
       const send = (status, data, headers = {}) => {
         seen.status = status;
+        // The answer as it went back: what the product was given to work with.
+        seen.answer = { ...(data === undefined ? {} : { data }), ...(Object.keys(headers).length ? { headers } : {}) };
         state.requests.push(seen);
         res.writeHead(status, { "Content-Type": "application/json", ...headers });
         res.end(data === undefined ? "" : JSON.stringify(data));
