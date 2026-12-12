@@ -110,6 +110,9 @@ l’équipement et son site, cite la fiche dont elle vient et ouvre le bloc sur 
   Elle porte l’équipement et son échéance, le jour du site ; sans entretien au dossier,
   l’échéance est à 60 jours. Rien n’est planifié ni envoyé : la proposition de semaine la
   place comme les autres. Un second clic ne crée rien et rend l’intervention déjà ouverte.
+  Pour un entretien déjà en retard, l’étape et la confirmation disent « en retard depuis le
+  12 novembre 2026 », non « à faire avant le » un jour passé ; l’échéance portée par
+  l’intervention reste ce jour.
 - **Une intervention préventive déjà ouverte** sur l’équipement retire la ligne « à refaire »
   et « sans entretien ». Un entretien en retard reste dit, avec cette intervention, jusqu’à
   la visite.

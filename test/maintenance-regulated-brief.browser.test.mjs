@@ -48,8 +48,9 @@ const SAID = {
       ["Entretien du 12 novembre 2024 (OT-2024-00031) · était à remettre avant le 27 novembre 2024"], ["À compléter : les chiffres de la plaque (fluide, charge, tonnage), la puissance (kW)", "À compléter : la puissance (kW)"]],
     leaks: ["Aucun contrôle d’étanchéité au dossier ; sa tranche en demande un tous les 12 mois", "Dernier contrôle le 7 novembre 2025 ; sa tranche en demande un tous les 6 mois"],
     plan: "Planifier l’entretien", attest: "Ouvrir les attestations", fluids: "Ouvrir les chiffres des fluides", order: "Ouvrir le dossier", planned: "OT-2026-00044 est ouvert pour cet entretien",
-    step: "Une intervention préventive est créée sur cet équipement, à faire avant le 12 novembre 2026. Rien n’est planifié ni envoyé : elle attend son créneau comme les autres.", create: "Créer l’intervention", nameFirst: "Indiquez votre nom",
-    title: "Entretien obligatoire · NRD-001 · Pompe à chaleur", description: "Entretien périodique d’un système de 4 à 70 kW, tous les deux ans. Dernier entretien le 12 novembre 2024 (OT-2024-00031).", done: "Intervention OT-2026-00051 créée, à faire avant le 12 novembre 2026.",
+    step: "Une intervention préventive est créée sur cet équipement, en retard depuis le 12 novembre 2026. Rien n’est planifié ni envoyé : elle attend son créneau comme les autres.",
+    stepSoon: "Une intervention préventive est créée sur cet équipement, à faire avant le 15 janvier 2027. Rien n’est planifié ni envoyé : elle attend son créneau comme les autres.", create: "Créer l’intervention", nameFirst: "Indiquez votre nom",
+    title: "Entretien obligatoire · NRD-001 · Pompe à chaleur", description: "Entretien périodique d’un système de 4 à 70 kW, tous les deux ans. Dernier entretien le 12 novembre 2024 (OT-2024-00031).", done: "Intervention OT-2026-00051 créée, en retard depuis le 12 novembre 2026.",
   },
   en: {
     heads: ["2 two-yearly maintenance visits overdue", "1 two-yearly maintenance visit due within 60 days", "1 system of 4 to 70 kW with no maintenance on record", "1 maintenance attestation to prepare and hand to the client",
@@ -60,8 +61,9 @@ const SAID = {
       ["Maintenance of November 12, 2024 (OT-2024-00031) · was to be handed over by November 27, 2024"], ["To complete: the plate’s figures (fluid, charge, tonnage), the power (kW)", "To complete: the power (kW)"]],
     leaks: ["No leak check on record; its band asks for one every 12 months", "Last check on November 7, 2025; its band asks for one every 6 months"],
     plan: "Plan the maintenance", attest: "Open the attestations", fluids: "Open the refrigerant figures", order: "Open work order", planned: "OT-2026-00044 is open for this maintenance",
-    step: "A preventive work order is created on this equipment, due by November 12, 2026. Nothing is scheduled or sent: it waits for its slot like any other.", create: "Create the work order", nameFirst: "Enter your name",
-    title: "Mandatory maintenance · NRD-001 · Pompe à chaleur", description: "Periodic maintenance of a system of 4 to 70 kW, every two years. Last maintenance on November 12, 2024 (OT-2024-00031).", done: "Work order OT-2026-00051 created, due by November 12, 2026.",
+    step: "A preventive work order is created on this equipment, overdue since November 12, 2026. Nothing is scheduled or sent: it waits for its slot like any other.",
+    stepSoon: "A preventive work order is created on this equipment, due by January 15, 2027. Nothing is scheduled or sent: it waits for its slot like any other.", create: "Create the work order", nameFirst: "Enter your name",
+    title: "Mandatory maintenance · NRD-001 · Pompe à chaleur", description: "Periodic maintenance of a system of 4 to 70 kW, every two years. Last maintenance on November 12, 2024 (OT-2024-00031).", done: "Work order OT-2026-00051 created, overdue since November 12, 2026.",
   },
 };
 async function mount(page, deps, locale) {
@@ -135,6 +137,12 @@ for (const [locale, t] of Object.entries(SAID))
       await late.nth(1).locator("[data-part=regulated-action] button").first().click();
       assert.deepEqual(await page.evaluate(() => window.__went), [["go", "fluids", "a6"], ["go", "attestations", "a1"], ["order", "wo-9"]]);
 
+      // A maintenance not yet late is planned to be done by its day. One already late keeps that day on its work
+      // order, but the owner is not told to do it "by" a day that has passed: the step says it is late since then.
+      const soon = await open(decide.nth(1));
+      await soon.nth(0).locator("[data-part=regulated-action] button").first().click();
+      assert.equal((await soon.nth(0).locator(".brief-plan small").innerText()).trim(), t.stepSoon);
+      await open(decide.nth(0));
       // Planning: nothing is created by the first click, nor without a name.
       await late.nth(0).locator("[data-part=regulated-action] button").first().click();
       const step = late.nth(0).locator(".brief-plan");

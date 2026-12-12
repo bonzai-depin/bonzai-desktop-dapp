@@ -513,11 +513,12 @@ const regulatedNote = (code, r) => {
   return "";
 };
 // A maintenance that is due becomes a preventive work order on the owner's click, under their name; the work
-// order's words are the owner's language. Nothing is scheduled or sent by it.
-const planMaintenance = (r) => run(() => gmao.planMaintenance(props.companyId, { assetId: r.assetId, plannedBy: owner.value.trim(),
+// order's words are the owner's language. Nothing is scheduled or sent by it. One already late keeps its due day,
+// and that day is said as what it is: the day it has been late since, not a day to do it by.
+const planMaintenance = (r, late = false) => run(() => gmao.planMaintenance(props.companyId, { assetId: r.assetId, plannedBy: owner.value.trim(),
   title: i18n.t("companyScreen.maintenanceOrderTitle", { equipment: r.equipment || r.label }),
   description: r.lastDate ? i18n.t("companyScreen.maintenanceOrderDescLast", { date: fullDay(r.lastDate), order: r.lastOrder }) : i18n.t("companyScreen.maintenanceOrderDescNone") }),
-  (x) => i18n.t(x?.existing ? "companyScreen.briefMaintenanceAlready" : "companyScreen.briefMaintenancePlanned", { number: x?.number || "", date: fullDay(x?.dueDate || r.dueDate) }));
+  (x) => i18n.t(x?.existing ? "companyScreen.briefMaintenanceAlready" : late ? "companyScreen.briefMaintenancePlannedLate" : "companyScreen.briefMaintenancePlanned", { number: x?.number || "", date: fullDay(x?.dueDate || r.dueDate) }));
 // What a report from the field came with, and what the receiving device found lacking against its contract.
 const reportNote = (r) => (r.technician && r.day ? [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: weekDay(r.day) }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") : "");
 const LACKS = { report: "briefReportLackReport", photo: "briefReportLackPhoto", acceptance: "briefReportLackAcceptance" };
@@ -845,10 +846,10 @@ async function decide(l, decision, reason) {
                   <button v-tip="i18n.t('companyScreen.briefRegulatedOpenTip')" class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('go', r.block, r.assetId)">{{ i18n.t(r.block === "fluids" ? "companyScreen.briefOpenFluids" : "companyScreen.briefOpenAttestations") }}<span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span></button>
                 </div>
                 <div v-if="armed === 'plan:' + r.assetId" class="brief-action brief-plan" role="group" :aria-label="i18n.t('companyScreen.briefPlanMaintenance')">
-                  <small>{{ i18n.t("companyScreen.briefPlanMaintenanceNote", { date: fullDay(r.dueDate) }) }}</small>
+                  <small>{{ i18n.t(l.code === "maintenance_overdue" ? "companyScreen.briefPlanMaintenanceLateNote" : "companyScreen.briefPlanMaintenanceNote", { date: fullDay(r.dueDate) }) }}</small>
                   <label class="brief-field">{{ i18n.t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
                   <div class="brief-actions">
-                    <button v-tip="owner.trim() ? i18n.t('companyScreen.briefPlanMaintenanceConfirmTip') : i18n.t('companyScreen.approvalNameFirst')" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" :aria-disabled="!owner.trim()" @click="owner.trim() && planMaintenance(r)">{{ i18n.t("companyScreen.briefPlanMaintenanceConfirm") }}</button>
+                    <button v-tip="owner.trim() ? i18n.t('companyScreen.briefPlanMaintenanceConfirmTip') : i18n.t('companyScreen.approvalNameFirst')" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" :aria-disabled="!owner.trim()" @click="owner.trim() && planMaintenance(r, l.code === 'maintenance_overdue')">{{ i18n.t("companyScreen.briefPlanMaintenanceConfirm") }}</button>
                     <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="armed = ''">{{ i18n.t("companyScreen.fluidPlateCancel") }}</button>
                   </div>
                 </div>
