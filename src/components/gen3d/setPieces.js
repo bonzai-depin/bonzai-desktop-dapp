@@ -19,6 +19,7 @@
 
 import * as THREE from 'three';
 import { assetBuilder, seededLevelMath, sourceForBuilder, splitSetPieces } from './levelEditing.js';
+import { waterUniforms } from './water.js';
 
 export { splitSetPieces };
 
@@ -35,6 +36,10 @@ const NOT_PIECES = new Set(['ground', 'terrain', 'floor', 'land', 'island', 'soi
   'light', 'lights', 'lighting', 'ambient', 'path', 'paths', 'road', 'roads', 'street', 'track', 'trail', 'tree', 'trees', 'forest', 'bush', 'bushes', 'foliage', 'rocks', 'stones', 'pebbles', 'camera',
   'trigger', 'collider', 'colliders', 'spawn', 'marker', 'particles', 'sparkles', 'effect', 'effects', 'glow', 'helper', 'world', 'level', 'scene', 'environment', 'root', 'group', 'mesh', 'object',
   'player', 'hero', 'coin', 'coins', 'pickup', 'pickups', 'collectible', 'collectibles', 'shell', 'gem', 'star', 'key']);
+
+// Land by name: never a piece, but what stands on it may be. An island's base or its ring of shore,
+// detailed as a thing, came back with a sea of its own and was shrunk to fit its sketch.
+const LAND = new Set(['ground', 'terrain', 'floor', 'land', 'island', 'islet', 'shore', 'shoreline', 'beach', 'coast', 'coastline', 'boundary', 'cliff', 'cliffs']);
 
 const words = text => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(Boolean);
 /** `market_stall_2` and `MarketStall` are both a "Market stall". */
@@ -152,6 +157,7 @@ export function findSetPieces(root, { minimum = .5, maximum = 45 } = {}) {
       // A group that holds most of the level is a folder of things, not a thing: look inside it.
       const holds = child.children.filter(inner => inner.isGroup || inner.isMesh).length > 1 && size.x >= all.x * .5 && size.z >= all.z * .5;
       if (holds && depth < 3 && !made) { visit(child, depth + 1); continue; }
+      if (names.some(word => LAND.has(word))) { if (depth < 3 && !made) visit(child, depth + 1); continue; }
       if (names.length && (names.every(word => NOT_PIECES.has(word)) || names.some(word => NOT_PIECES.has(word) && ['ground', 'terrain', 'floor', 'water', 'sea', 'sky', 'path', 'road', 'player', 'trigger', 'collider'].includes(word)))) continue;
       if (made || scattered || triangles > SET_PIECE_TRIANGLES || long < minimum || long > maximum) continue;
       // Flat and wide is something to stand on.
@@ -252,6 +258,7 @@ function undraw(node) {
 export function standIn(node, piece, { size: room = null } = {}) {
   const { box } = contentBounds(node);
   if (box.isEmpty()) throw new Error('The stand-in has no geometry to fit');
+  shedSurroundings(piece);
   const holder = hang(piece, box, axisLengths(node), room);
   holder.name = `${node.name || 'piece'}_detail`;
   undraw(node);
@@ -272,6 +279,7 @@ export function standInInstance(node, index, piece, { size: room = null } = {}) 
   const box = node.geometry.boundingBox.clone().applyMatrix4(placed);
   if (box.isEmpty() || box.getSize(new THREE.Vector3()).lengthSq() < 1e-12) throw new Error('The stand-in has no geometry to fit');
   node.updateWorldMatrix(true, false);
+  shedSurroundings(piece);
   const holder = hang(piece, box, axisLengths(node), room);
   holder.name = `${node.name || 'piece'}_${index}_detail`;
   undrawInstance(node, index);
@@ -282,6 +290,33 @@ function undrawInstance(node, index) {
   node.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
   node.instanceMatrix.needsUpdate = true;
   node.computeBoundingBox?.(); node.computeBoundingSphere?.();
+}
+
+/**
+ * A piece is asked for no ground or water, and a model sometimes builds the sea round
+ * it anyway. Water wider than everything else the piece holds is that sea, not part of
+ * the thing (a fountain's water lies inside its basin): the level has its own. Kept,
+ * it set the piece's size, so the thing was shrunk to fit its sketch, and it was laid
+ * as a second sea at the piece's floor, over the land around it. Returns how many went.
+ */
+export function shedSurroundings(piece) {
+  piece.updateMatrixWorld(true);
+  const sheets = [], rest = new THREE.Box3();
+  piece.traverse(node => {
+    if (!node.isMesh || !node.geometry) return;
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    const box = node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld);
+    if (waterUniforms(Array.isArray(node.material) ? null : node.material)) sheets.push({ node, box }); else rest.union(box);
+  });
+  if (rest.isEmpty()) return 0;
+  const room = rest.getSize(new THREE.Vector3()).multiplyScalar(.05), wider = rest.clone().expandByVector(new THREE.Vector3(room.x, 0, room.z));
+  let shed = 0;
+  for (const { node, box } of sheets) {
+    if (box.min.x >= wider.min.x && box.max.x <= wider.max.x && box.min.z >= wider.min.z && box.max.z <= wider.max.z) continue;
+    node.removeFromParent();
+    shed++;
+  }
+  return shed;
 }
 
 // The holder of `piece`, sized and placed to fill `box` (in the coordinates of the node it will hang beneath, whose

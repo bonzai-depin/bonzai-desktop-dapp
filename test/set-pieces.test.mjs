@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SET_PIECE_LIMIT, attachSetPieces, composeSetPieces, detailSetPieces, findSetPieces, levelPalette, piecesTitled, planSetPieces, rejoinSetPieces, setPieceBrief, splitSetPieces, stampAddresses, standIn } from '../src/components/gen3d/setPieces.js';
+import { SET_PIECE_LIMIT, shedSurroundings, attachSetPieces, composeSetPieces, detailSetPieces, findSetPieces, levelPalette, piecesTitled, planSetPieces, rejoinSetPieces, setPieceBrief, splitSetPieces, stampAddresses, standIn } from '../src/components/gen3d/setPieces.js';
 import { sceneSourceSeed } from '../src/components/gen3d/levelEditing.js';
 
 const matte = (color, name = '') => { const made = new THREE.MeshStandardMaterial({ color }); made.name = name; return made; };
@@ -152,4 +152,44 @@ test('a detail pass that is skipped part-way keeps what it has finished', async 
   const result = await detailSetPieces({ code: 'root.add(new THREE.Group());', pieces: [{ title: 'A', targets: ['a'] }, { title: 'B', targets: ['b'] }],
     generate: async piece => { asked++; return `/* ${piece.title} */`; }, render: async code => [...code.matchAll(/title:"(\w)"/g)].map(([, title]) => ({ title, ok: true })), cancelled: () => asked >= 1 });
   assert.deepEqual(result.done.map(piece => piece.title), ['A']);
+});
+
+// Water as the engine makes it: a material that carries waterUniforms (gen3d/water.js).
+const sea = (w, d, y, name = 'sea') => { const material = new THREE.MeshBasicMaterial(); material.waterUniforms = {}; const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), material); sheet.name = name; sheet.position.y = y; return sheet; };
+
+test('an island level details what stands on the island, never the island or its shore', () => {
+  // Island Shelter (2026-12-12) detailed "Island base" and "Boundary ring": each came back with a sea of its own.
+  const root = new THREE.Group();
+  root.userData.worldScale = true;
+  const island = new THREE.Group(); island.name = 'island_base';
+  island.add(box(26, 1.2, 22, matte(0xd8c8a0, 'scanned:sand_01'), '', [0, .6, 0]));
+  const shelter = new THREE.Group(); shelter.name = 'shelter_frame'; shelter.position.set(-4, 1.2, 3);
+  shelter.add(box(.2, 1.9, .2, matte(0x5a3a22), '', [-1.6, .95, -.9]), box(.2, 1.9, .2, matte(0x5a3a22), '', [1.6, .95, .9]), box(4.1, .12, 1.9, matte(0x7a5a3a), '', [0, 2, 0]));
+  island.add(shelter);
+  const ring = new THREE.Group(); ring.name = 'boundary_ring';
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; ring.add(box(3, 1.4, 1.2, matte(0x444444, 'scanned:dark_rock'), '', [Math.cos(a) * 13, .7, Math.sin(a) * 11])); }
+  root.add(sea(70, 70, -.15), island, ring);
+  stampAddresses(root);
+  const names = findSetPieces(root).map(item => item.name);
+  assert.ok(names.includes('shelter_frame'), 'what stands on the island is still detailed');
+  assert.ok(!names.includes('island_base') && !names.includes('boundary_ring'), 'the island and its shore are land');
+});
+
+test('a piece that brought its own sea stands in at its own size, without the sea', () => {
+  const root = new THREE.Group(), sketch = new THREE.Group(); sketch.name = 'watchtower';
+  sketch.add(box(3, 6, 3, matte(0x777777), '', [0, 3, 0])); root.add(sketch);
+  const made = new THREE.Group();
+  made.add(box(3, 6, 3, matte(0x8a6a4a), 'tower', [0, 3, 0]), sea(120, 120, -.35, 'open_water'));
+  const holder = standIn(sketch, made);
+  let water = 0; holder.traverse(node => { if (node.isMesh && node.material.waterUniforms) water++; });
+  assert.equal(water, 0, 'the level has its own sea');
+  const size = sizeOf(holder);
+  assert.ok(size.y > 5.5 && size.x < 3.5, `the tower fills its sketch (${size.x.toFixed(1)} by ${size.y.toFixed(1)}), not shrunk to fit a sea`);
+});
+
+test('water inside a thing is part of it', () => {
+  const fountain = new THREE.Group();
+  fountain.add(box(3, .6, 3, matte(0x999999), 'basin', [0, .3, 0]), sea(2.6, 2.6, .5, 'basin_water'));
+  assert.equal(shedSurroundings(fountain), 0);
+  assert.ok(fountain.getObjectByName('basin_water'));
 });
