@@ -27,9 +27,9 @@
     <slot />
     <footer class="approval-card__decide">
       <p v-for="line in missingText" :key="line" class="approval-card__missing" role="status">{{ line }}</p>
-      <p v-if="!missingText.length && card.once && (card.act || card.leaves || card.undo === 'no')" class="approval-card__note">{{ t("companyScreen.approvalOnceNote") }}</p>
+      <p v-if="!card.missing?.length && card.once && (card.act || card.leaves || card.undo === 'no')" class="approval-card__note">{{ t("companyScreen.approvalOnceNote") }}</p>
       <!-- A standing approval is allowed for its scope, and says where it is stopped: nothing about once. -->
-      <p v-if="!missingText.length && card.standing" class="approval-card__note">{{ t("companyScreen.approvalStandingNote") }}</p>
+      <p v-if="!card.missing?.length && card.standing" class="approval-card__note">{{ t("companyScreen.approvalStandingNote") }}</p>
       <p v-if="error" class="approval-card__error" role="alert">{{ error }}</p>
       <template v-if="denying">
         <!-- The reason is required: the line under it says why Confirm is off, and is read with the field and the button. -->
@@ -123,7 +123,9 @@ const MISSING = {
 const missingLine = (m) => m === "amounts"
   ? t(MISSING.amounts, { first: props.card.amounts?.[0] || "?", second: props.card.amounts?.slice(1).join(", ") || "?" })
   : t(MISSING[m] || MISSING.figures);
-const missingText = computed(() => (props.card.missing || []).map(missingLine));
+// What Allow waits for, said above the buttons. A card whose own sentence already says it (card.stated) does not say
+// it twice: the button stays off, and its tip still gives the reason.
+const missingText = computed(() => (props.card.missing || []).filter((m) => !props.card.stated?.includes(m)).map(missingLine));
 // Each disputed fact as the register names it: its subject, then the fact in the owner's language.
 const disputedText = computed(() => {
   const facts = (props.card.disputes || []).map((d) => `${d.subject} · ${Object.hasOwn(FACT_KEYS, d.fact) ? t(FACT_KEYS[d.fact]) : d.fact}`);

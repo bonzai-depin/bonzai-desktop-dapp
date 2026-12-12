@@ -107,6 +107,7 @@
           @open-report="(sourceId) => $emit('open-intake', sourceId)"
           @go="(target, wanted) => { if (target === 'duty') return dutyPanel?.show(); if (target === 'attestations') return attestPanel?.show(wanted); if (target === 'fluids') return fluidYearPanel?.show(wanted); view = target; filter = wanted || 'all'; }"
           @add-client="edit('client')"
+          @add-site="(forClient) => edit('site', { clientId: forClient })"
           @changed="store.refreshActive()"
         />
         <CompanyFieldCapture

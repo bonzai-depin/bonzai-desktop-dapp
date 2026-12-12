@@ -108,6 +108,9 @@
 .brief-request label, .brief-field { display: grid; gap: var(--bz-space-1); font-size: var(--bz-type-label); color: var(--bz-fg-mid); }
 .brief-request select, .brief-command select, .brief-request input, .brief-field input, .brief-field select, .brief-proposal__question select { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); padding: var(--bz-space-2) var(--bz-space-3); min-height: calc(var(--bz-space-6) + var(--bz-space-2)); max-width: 360px; width: 100%; }
 .brief-request small { color: var(--bz-fg-mid); }
+/* The next step a card offers (a site to add) is a button of its own width, at the start of the card: the card is
+   a grid, which would otherwise stretch it across the page. */
+.brief-request .brief-next { justify-self: start; max-width: 100%; white-space: normal; text-align: start; }
 .brief-action { display: grid; gap: var(--bz-space-2); padding: 0 var(--bz-space-3) var(--bz-space-3); min-width: 0; }
 .brief-action small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 /* A step taken under a name, opened below its button: it sits inside its action, with no padding of its own. */

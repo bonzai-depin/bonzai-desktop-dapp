@@ -58,11 +58,13 @@ async function mountMaintenance(page) {
 async function mountMaintenanceDecisions(page, given = {}) {
   await page.evaluate(async (given) => {
     const source = await fetch('/src/components/company/CompanyMaintenanceBrief.vue').then((r) => r.text());
-    const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+    const { createApp, h, ref } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: Brief } = await import('/src/components/company/CompanyMaintenanceBrief.vue');
     const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
     i18n.setLocale(given.locale || 'fr');
     const now = Date.now(), calls = (window.__calls = []);
+    // The team's sites, as the maintenance screen hands them: the test adds one as the screen does once it is saved.
+    const sites = (window.__sites = ref(given.noSite ? [] : [{ id: 's1', name: 'SITE NORD', clientId: 'c1' }, { id: 's2', name: 'SITE TOITURE', clientId: 'c1' }]));
     const slot = new Date(now + 86400000); slot.setHours(9, 0, 0, 0);
     const drift = { type: 'drift', id: 'wo-2', workOrderId: 'wo-2', label: 'OI_000100007 · Groupe froid à l’arrêt', deadline: now + 30 * 3600000, hoursLeft: 30, planned: null, slot: window.__driftSlot ?? slot.getTime() };
     const agreement = { type: 'quote_approval', id: 'qa1', workOrderId: 'wo-3', clientId: 'c1', label: 'DV_000100002 · Remplacement compresseur', signer: 'C. Petit', givenAt: now - 3600000, totalCents: 1250000, changed: false, untrusted: true };
@@ -86,7 +88,7 @@ async function mountMaintenanceDecisions(page, given = {}) {
     }, { get: (target, name) => target[name] ?? (async () => ({})) });
     const intake = { decideGroup: async (...args) => { calls.push(['group', args[1]]); return { applied: 6, left: 0, dismissed: 6 }; } };
     window.electronAPI = { db: { gmao: api, companyIntake: new Proxy(intake, { get: (target, name) => target[name] ?? (async () => ({})) }) } };
-    createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO', 'Dispatcher'], sites: given.noSite ? [] : [{ id: 's1', name: 'SITE NORD', clientId: 'c1' }, { id: 's2', name: 'SITE TOITURE', clientId: 'c1' }] }) })
+    createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO', 'Dispatcher'], sites: sites.value, onAddSite: (clientId) => calls.push(['add-site', clientId]) }) })
       .use(createI18nPlugin()).mount('#app');
   }, given);
   await page.locator('.brief-section--decide .brief-line__head').first().waitFor();
@@ -277,9 +279,26 @@ test('the slot, a client agreement, a client request and a group are decided on 
 
 // Review 63, D4. A request typed by a client that has no site yet cannot become a work order: the card read "Crée une
 // intervention corrective sur ? …" above two buttons that stayed off. It says what is missing, and for whom.
-for (const [locale, w] of [['fr', { line: 'demande client reçue par lien', said: 'Garage Lemoine n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.', allow: 'Autoriser une fois', name: 'Votre nom' }],
-  ['en', { line: 'client request received by link', said: 'Garage Lemoine has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.', allow: 'Allow once', name: 'Your name' }]])
-  test(`a client's request with no site to put it on says so, names the client, and cannot be allowed (${locale})`, { skip: !url, timeout: 120000 }, async () => {
+// A card in dark and light, wide and narrow: the pictures kept with a review.
+async function picture(page, card, name) {
+  mkdirSync(shots, { recursive: true });
+  for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await page.setViewportSize({ width, height: 1000 });
+    await waitForFonts(page);
+    await page.waitForTimeout(400);
+    await card.screenshot({ path: `${shots}/${name}-${theme}-${width}.png` });
+  }
+}
+
+// Review 74. The card said it twice (its sentence, then a line above the buttons) and stopped there. It says it once,
+// draws no empty list of sites, and offers the next step: a site for this client. Once the site exists the same
+// card can be allowed, on that site.
+for (const [locale, w] of [['fr', { line: 'demande client reçue par lien', said: 'Garage Lemoine n’a pas encore de site. Ajoutez d’abord un site à ce client : cette demande pourra alors devenir une intervention corrective. Rien n’est envoyé d’ici.', allow: 'Autoriser une fois', name: 'Votre nom',
+  add: 'Ajouter un site à Garage Lemoine', twice: /aucun site où créer/, field: 'Site', then: 'Crée une intervention corrective sur ATELIER à partir de la demande saisie par ce client sur sa page. Rien n’est envoyé d’ici.' }],
+  ['en', { line: 'client request received by link', said: 'Garage Lemoine has no site yet. Add a site for this client first: this request can then become a corrective work order. Nothing is sent from here.', allow: 'Allow once', name: 'Your name',
+    add: 'Add a site for Garage Lemoine', twice: /no site to create/, field: 'Site', then: 'Creates a corrective work order on ATELIER from the request this client typed on its page. Nothing is sent from here.' }]])
+  test(`a client's request with no site to put it on says so once, names the client, and offers to add the site (${locale})`, { skip: !url, timeout: 120000 }, async () => {
     const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
     try {
       const { page, errors } = await page0(browser);
@@ -287,23 +306,27 @@ for (const [locale, w] of [['fr', { line: 'demande client reçue par lien', said
       const card = await openAnyLine(page, w.line);
       await card.getByText(w.said, { exact: true }).waitFor();
       assert.doesNotMatch((await card.innerText()).replace(/\s+/g, ' '), / \?(\s|$)|sur \?|on \?/);
-      // No list of sites is offered when there is none to choose.
-      assert.equal(await card.locator('select').count(), 0);
+      // No list of sites is offered when there is none to choose: no field, and no label for one.
+      assert.deepEqual([await card.locator('select').count(), await card.getByText(w.field, { exact: true }).count()], [0, 0]);
+      // It is said once: the sentence stands alone, with no second line above the buttons.
+      assert.deepEqual([await card.locator('.approval-card__missing').count(), w.twice.test(await card.innerText())], [0, false]);
       // With the owner's name in, the card still cannot be allowed: there is no site to create the work order on.
       await card.getByLabel(w.name).fill('Camille');
       assert.equal(await card.getByRole('button', { name: w.allow, exact: true }).isDisabled(), true);
       assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c[0] === 'request')), []);
       assert.deepEqual(errors, []);
-      if (shots) {
-        mkdirSync(shots, { recursive: true });
-        for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
-          await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-          await page.setViewportSize({ width, height: 1000 });
-          await waitForFonts(page);
-          await page.waitForTimeout(400);
-          await card.screenshot({ path: `${shots}/request-no-site-${locale}-${theme}-${width}.png` });
-        }
-      }
+      if (shots) await picture(page, card, `request-no-site-${locale}`);
+      // The next step is on the card: a site for this client. The screen is asked to open it for that client.
+      await card.getByRole('button', { name: w.add, exact: true }).click();
+      assert.deepEqual(await page.evaluate(() => window.__calls), [['add-site', 'c1']]);
+      // The site saved, the card names it, offers no more to add one, and can be allowed on it.
+      await page.evaluate(() => { window.__sites.value = [{ id: 's9', name: 'ATELIER', clientId: 'c1' }]; });
+      await card.getByText(w.then, { exact: true }).waitFor();
+      assert.deepEqual([await card.getByRole('button', { name: w.add, exact: true }).count(), await card.locator('select').inputValue()], [0, 's9']);
+      await card.getByRole('button', { name: w.allow, exact: true }).click();
+      await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'request'));
+      assert.deepEqual(await page.evaluate(() => { const [kind, d] = window.__calls.at(-1); return [kind, d.id, d.decision, d.confirmed, d.decidedBy, d.siteId]; }), ['request', 'cr1', 'accept', true, 'Camille', 's9']);
+      assert.deepEqual(errors, []);
     } finally { await browser.close(); }
   });
 

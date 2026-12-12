@@ -93,8 +93,10 @@ test("a client's request with no site to put it on names the client and says a s
     const card = said(locale, r);
     assert.doesNotMatch(card.effect, /\?|？|\{\w+\}/, `${locale}: ${card.effect}`);
     assert.equal(card.effect.includes("Garage Lemoine"), r === request, `${locale}: ${card.effect}`);
-    // It still cannot be allowed: the site is what is missing.
-    assert.deepEqual(card.missing, ["site"]);
+    // It still cannot be allowed: the site is what is missing. The sentence has said so, and the card is told
+    // not to say it a second time above its buttons (review 74-D2).
+    assert.deepEqual([card.missing, card.stated], [["site"], ["site"]]);
+    assert.deepEqual([said(locale, r, "SITE NORD").missing, said(locale, r, "SITE NORD").stated], [[], []]);
     // Each language has its own sentence, not the English one.
     if (locale !== "en") assert.notEqual(card.effect, said("en", r).effect, locale);
   }
@@ -769,7 +771,7 @@ test("a finding to quote and a standing approval of reports say what allowing th
   assert.deepEqual([standing.leaves, standing.undo, standing.forTask, standing.once, standing.standing], [{ to: "ACME" }, null, false, false, true]);
   const vue = (await import("node:fs")).readFileSync(new URL("../src/components/company/ApprovalCard.vue", import.meta.url), "utf8");
   assert.match(vue, /card\.standing \? "companyScreen\.approvalAllowStanding" : "companyScreen\.approvalAllowOnce"/);
-  assert.match(vue, /v-if="!missingText\.length && card\.standing"[^>]*>\{\{ t\("companyScreen\.approvalStandingNote"\) \}\}/);
+  assert.match(vue, /v-if="!card\.missing\?\.length && card\.standing"[^>]*>\{\{ t\("companyScreen\.approvalStandingNote"\) \}\}/);
   const { companyScreenMessages } = await import("../src/i18n/screen-company.js");
   assert.deepEqual([companyScreenMessages.fr.companyScreen.approvalAllowStanding, companyScreenMessages.fr.companyScreen.approvalStandingNote], ["Autoriser pour ce client", "Vous pouvez l’arrêter à tout moment depuis le rapport de ce client."]);
   for (const locale of LOCALES) assert.doesNotMatch(`${standingReportCard({ client: "ACME" }, { locale }).effect}`, /stop it|l’arrêter|detenerlo|停止|중지|остановить/, `${locale}: the stop line is under the card, not in the effect`);

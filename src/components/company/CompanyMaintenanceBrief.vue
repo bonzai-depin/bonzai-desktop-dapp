@@ -59,7 +59,7 @@ const props = defineProps({
   teamPaused: { type: Boolean, default: false },
   createTask: { type: Function, default: null },
 });
-const emit = defineEmits(["open-order", "open-source", "go", "add-client", "changed", "open-review", "open-task", "prepare-quote", "open-report", "open-cited"]);
+const emit = defineEmits(["open-order", "open-source", "go", "add-client", "add-site", "changed", "open-review", "open-task", "prepare-quote", "open-report", "open-cited"]);
 // A source an answer cites opens where it lives: an intervention here, anything else in its own view.
 const openCited = (target) => (target?.record?.kind === "workOrder" ? emit("open-order", target.record.id) : emit("open-cited", target));
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
@@ -1016,6 +1016,9 @@ async function decide(l, decision, reason) {
                 <ApprovalCard :card="clientRequestCard(r, { locale: i18n.state.locale, site: requestSiteName(r) })" :busy="busy" :error="errorOf('request:' + r.id)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
                   @allow="decideRequest(r, 'accept')" @deny="decideRequest(r, 'reject', $event)">
                   <label v-if="sitesOf(r.clientId).length">{{ ui("Site") }}<select :value="requestSite[r.id] || sitesOf(r.clientId)[0]?.id" @change="requestSite[r.id] = $event.target.value"><option v-for="site in sitesOf(r.clientId)" :key="site.id" :value="site.id">{{ site.name }}</option></select></label>
+                  <!-- No site to choose: no empty list is drawn. The next step is offered instead, with this client
+                       chosen in the site's form; once the site is saved the request can be allowed (review 74-A). -->
+                  <button v-else v-tip="i18n.t('companyScreen.briefAddSiteTip')" type="button" class="bz-btn brief-next" data-part="add-site" @click="emit('add-site', r.clientId)">{{ r.clientName ? i18n.t("companyScreen.briefAddSiteFor", { name: r.clientName }) : i18n.t("companyScreen.briefAddSite") }}</button>
                   <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 </ApprovalCard>
               </div>

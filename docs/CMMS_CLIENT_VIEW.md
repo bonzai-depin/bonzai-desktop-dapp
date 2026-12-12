@@ -123,6 +123,7 @@ Fermé par défaut. Dans la liste des liens, « Autoriser les demandes » exige 
 
 - Sur un lien ouvert, la page affiche un formulaire (objet, précisions). Il est envoyé par `POST …/request` en `application/x-www-form-urlencoded`, 8 192 octets au plus ; la politique de contenu n’autorise `form-action 'self'` que sur ces liens.
 - Une demande **n’est pas une intervention**. Elle est rangée dans `gmao_client_requests` et attend dans le point du jour, marquée « texte saisi par le client, non vérifié ». Le responsable l’accepte (il choisit le site, parmi ceux de ce client, et l’intervention corrective est créée) ou la rejette ; il se nomme dans les deux cas.
+- Si le client n’a encore aucun site, la demande ne peut pas être acceptée. La carte le dit une fois, ne dessine aucune liste de sites vide et propose l’étape suivante : « Ajouter un site à {client} » ouvre la fiche d’un nouveau site, ce client déjà choisi. Rien n’est créé par ce bouton ; une fois le site enregistré, la même carte peut être autorisée sur ce site.
 - Aucun modèle ne lit la demande et rien n’est envoyé au client en retour : la page confirme seulement la réception.
 - Limites : 5 demandes par heure et 20 demandes en attente par lien ; au-delà, la demande est refusée sans rien révéler.
 - Le formulaire existe dans les sept langues de la page.
@@ -198,7 +199,7 @@ Tests : `test/fixtures/company/quote-approvals.js`.
 - `src/main/db/migrations/0031_gmao_client_links.sql`, `src/main/db/repos/gmaoClientLinks.js` : liens, empreintes, expiration, révocation, journal.
 - `src/main/gmao/clientPortalServer.js` : écoute locale, démarrée et arrêtée selon les liens utilisables.
 - `src/components/company/CompanyGmao.vue` : bouton et dialogue « Vue client ».
-- Demandes : `gmao_client_links.can_request`, `gmao_client_requests` (migration `0032_gmao_ai_native.sql`) ; `setLinkRequests`, `submitRequest`, `decideRequest` ; `test/fixtures/company/maintenance-notices.js` vérifie qu’une demande ne crée rien avant la décision et qu’un site d’un autre client est refusé.
+- Demandes : `gmao_client_links.can_request`, `gmao_client_requests` (migration `0032_gmao_ai_native.sql`) ; `setLinkRequests`, `submitRequest`, `decideRequest` ; `test/fixtures/company/maintenance-notices.js` vérifie qu’une demande ne crée rien avant la décision et qu’un site d’un autre client est refusé. La carte d’un client sans site : `test/brief-approval-cards.browser.test.mjs` (une seule phrase, pas de liste vide, le bouton, puis l’accord une fois le site ajouté) et `test/maintenance-request-site.browser.test.mjs` (l’écran ouvre la fiche du site pour ce client, l’enregistre, et la carte peut être autorisée).
 
 ```sh
 node --test --test-name-pattern="a client" test/maintenance-register.test.mjs

@@ -453,6 +453,8 @@ export function clientRequestCard(r = {}, { locale = "en", site = "" } = {}) {
     type: "maintenance.clientRequest", title: text(r.label),
     effect,
     args: [{ label: t("Request"), value: text(r.label) }, { label: t("Site"), value: text(site) }],
-    missing: site ? [] : ["site"],
+    // No site: Allow stays off, and the sentence above has said why, so the card does not say it a second time
+    // above its buttons (review 74-D2). The screen offers the next step: add a site for this client.
+    missing: site ? [] : ["site"], stated: site ? [] : ["site"],
   });
 }
