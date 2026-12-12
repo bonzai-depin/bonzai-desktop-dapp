@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { TASK_GRANTABLE } from "../src/shared/taskGrants.js";
 import { CLIENT_MESSAGES } from "../src/shared/clientMessages.js";
 import { OPERATIONAL_ACTIONS } from "../src/services/company/operationalActions.js";
-import { ACCEPTED, DEFS, QUEUEING_NAMES, QUEUES_CLIENT_MESSAGE, SINKS, caseReach, clientOutputs, closure, engineOf, queuesClientMessage } from "./helpers/grant-reach.mjs";
+import { readFileSync } from "node:fs";
+import { ACCEPTED, DEFS, OWNER_CALENDAR, OWNER_OUTPUTS, QUEUEING_NAMES, QUEUES_CLIENT_MESSAGE, SINKS, caseReach, clientOutputs, closure, engineOf, ownerOutputs, queuesClientMessage } from "./helpers/grant-reach.mjs";
+import { runFixture } from "./helpers/company-fixture.mjs";
 
 // "Allow for this task" lets a kind of work run again without asking, so it may only cover work that stays in the
 // team's records. A grantable action whose engine moves a work order can make the contract's standing approval email
@@ -146,4 +148,64 @@ test("every output that reaches a client is known, the flush after a work order 
   assert.deepEqual(reaching.sort(), Object.keys(CLIENT_MESSAGES).sort(), JSON.stringify(Object.fromEntries(reaching.map((t) => [t, clientOutputs(REACHES[t])]))));
   // An engine case that calls what this reading cannot resolve is reported, so the test fails rather than passing blind.
   assert.deepEqual(caseReach("const x = await mysteryRepoCall(companyId, params); throw new Error('x');").unresolved, ["mysteryRepoCall"]);
+});
+
+// Review 73, D1. After a change to the team's work, main writes the planned visits in the calendar account the owner
+// named (main/gmao/calendar.js). That is a call outside this device after work an agent can be granted: when it was
+// added, four more grantable actions reached the network and this file failed. The answer is not a longer list of
+// actions allowed to reach a client. The calendar is an output of its own kind, the owner's own account, and it is
+// one only while four conditions hold. This test says which granted work reaches it, why that is allowed, and proves
+// each condition.
+test("a planned visit written in the owner's calendar is a known output: the granted work that reaches it, and the four conditions that keep it the owner's own", async () => {
+  // The reading sees it. The pass calls the network, and without the stop the reading follows it to that call.
+  assert.equal(OWNER_OUTPUTS.get(OWNER_CALENDAR), "writes a planned visit in the owner's calendar");
+  assert.equal(SINKS.get(OWNER_CALENDAR), "calls the network");
+  assert.ok(closure(["src/main/ipc/db.js#gmaoMutation"]).has("src/main/gmao/calendar.js#ask"), "without the stop, the pass asks the calendar");
+  assert.ok(!closure(["src/main/ipc/db.js#gmaoMutation"], new Set([OWNER_CALENDAR])).has("src/main/gmao/calendar.js#ask"), "the stop is at the pass");
+
+  // Which granted work reaches it: the six actions that change a work order through its handler, and no other.
+  // - gmao.createWorkOrder, gmao.scheduleWorkOrder, field.prepareWorkOrder, gmao.transitionWorkOrder change what is
+  //   planned (a visit appears, moves, is given to someone, is cancelled): the calendar must follow the plan.
+  // - gmao.addEvidence and field.followUp change no slot. They reach the pass because every work order handler ends
+  //   with it; the pass then finds nothing owed (calendar.due compares each visit with what the calendar holds).
+  // Why that is allowed: none of them chooses whether, where or what is written. The pass reads the instruction and
+  // the plan from the records; the action only caused a change to the plan, which its own card already covers.
+  const reaching = Object.keys(REACHES).filter((type) => ownerOutputs(REACHES[type]).length);
+  assert.deepEqual(reaching.sort(), ["field.followUp", "field.prepareWorkOrder", "gmao.addEvidence", "gmao.createWorkOrder", "gmao.scheduleWorkOrder", "gmao.transitionWorkOrder"]);
+  for (const type of reaching) {
+    assert.deepEqual(ownerOutputs(REACHES[type]), [`writes a planned visit in the owner's calendar · ${OWNER_CALENDAR}`], type);
+    // Only through the wrapper: the action's own repository call never reaches a calendar.
+    assert.ok(REACHES[type].includes("src/main/ipc/db.js#gmaoMutation"), `${type} reaches it through the work order handlers' wrapper`);
+    assert.deepEqual(ownerOutputs(REACHES[type].filter((key) => key !== "src/main/ipc/db.js#gmaoMutation")), [], `${type}: its repository call writes in no calendar`);
+  }
+  // Nothing hides behind the stop: every output the pass reaches is the calendar's own code, and it queues no
+  // client message.
+  const behind = [...closure([OWNER_CALENDAR])];
+  assert.deepEqual([...new Set(behind.filter((key) => SINKS.has(key)).map((key) => key.split("#")[0]))], ["src/main/gmao/calendar.js"]);
+  assert.deepEqual(queuesClientMessage(behind), []);
+
+  // Condition 4, in the source: the instruction is given, changed and taken back by one handler, which no engine of
+  // a grantable action calls. (At run time the fixture below hands the granted work arguments that name a calendar.)
+  const ipc = readFileSync(new URL("../src/main/ipc/db.js", import.meta.url), "utf8");
+  const main = [...DEFS].filter(([key]) => !key.startsWith("src/main/db/repos/gmaoCalendar.js#"));
+  // In main, only the IPC file can write the instruction, and only in its "db:gmao:calendar" handler.
+  assert.deepEqual([...new Set(main.filter(([, body]) => /gmaoCalendar\s*\[|gmaoCalendar\.(?:save|remove)\s*\(|(?:INSERT INTO|UPDATE|DELETE FROM)\s+gmao_calendar_link\b/.test(body)).map(([key]) => key.split("#")[0]))], ["src/main/ipc/db.js"]);
+  assert.equal((ipc.match(/gmaoCalendar\s*\[/g) || []).length, 1);
+  const handler = ipc.slice(ipc.indexOf('ipcMain.handle("db:gmao:calendar"'), ipc.indexOf('ipcMain.handle("db:gmao:calendar"') + 500);
+  assert.match(handler, /try \{ return gmaoCalendar\[method\]\(companyId, input \|\| \{\}\); \}/);
+  // No grantable action's engine lands on that handler: the engines' entries are listed above, and none of them, nor
+  // anything they call, is a function of the instruction's repository that writes.
+  for (const [type, entries] of Object.entries(REACHES)) {
+    const reach = closure(entries.filter((key) => DEFS.has(key)));
+    for (const key of ["src/main/db/repos/gmaoCalendar.js#save", "src/main/db/repos/gmaoCalendar.js#remove"]) assert.ok(!reach.has(key), `${type} reaches ${key}`);
+  }
+  assert.deepEqual(Object.entries(OPERATIONAL_ACTIONS).filter(([, spec]) => spec.namespace === "gmao" && spec.method === "calendar").map(([type]) => type), []);
+  // The renderer's engine of maintenance actions never calls the instruction's facade, and no grantable type names it.
+  const engine = readFileSync(new URL("../src/services/company/gmao.js", import.meta.url), "utf8");
+  assert.equal((engine.match(/(?<![\w.$])calendar\s*\(/g) || []).length, 0, "nothing in the engine's file calls the facade: the owner's settings do");
+  assert.match(engine, /export const calendar = \(companyId, method, input\) => requireApi\(\)\.calendar\(companyId, method, input\);/);
+  assert.deepEqual([...TASK_GRANTABLE].filter((type) => /calendar/i.test(type)), []);
+
+  // Conditions 1 to 3, and 4 at run time, on the real pass with a transport that records and reaches nothing.
+  await runFixture("test/fixtures/company/calendar-reach.js", /Calendar reach passed/);
 });

@@ -162,6 +162,20 @@ export const SINKS = new Map([...DEFS].flatMap(([key, body]) => Object.entries(C
  *   owner's standing publication. Opening, changing or approving through a link is one, above.
  */
 export const ACCEPTED = new Set(["src/main/gmao/delivery.js#sendStatusMails"]);
+/**
+ * The owner's own calendar (review 73, D1). After a change to the team's work, main writes the planned visits in the
+ * calendar account the owner named (gmao/calendar.js holdVisits, started by the wrapper of every work order handler).
+ * It calls the network after work an agent can be granted, so the reading knows it as an output of its own kind. It
+ * is not a client-facing one, and the reading stops there, only while four conditions hold. Each is proved by
+ * test/grant-reach.test.mjs, on the real pass (test/fixtures/company/calendar-reach.js) and in the source:
+ *  1. nothing is asked of a calendar without the owner's standing instruction on record, for an account still connected;
+ *  2. a request goes only to the calendar connector that instruction names, of this team;
+ *  3. an event invites nobody and notifies nobody (no attendee, sendUpdates=none): no third party is reached;
+ *  4. no action an agent can be granted gives, changes or takes back the instruction.
+ */
+export const OWNER_CALENDAR = "src/main/gmao/calendar.js#holdVisits";
+export const OWNER_OUTPUTS = new Map([[OWNER_CALENDAR, "writes a planned visit in the owner's calendar"]]);
+const STOPS = new Set([...ACCEPTED, ...OWNER_OUTPUTS.keys()]);
 
 // ── The IPC handlers of src/main/ipc/db.js, and what each calls ──
 const DB = "src/main/ipc/db.js";
@@ -321,9 +335,10 @@ export function queuesClientMessage(entries) {
  * follow counts by the name of a repo function that reaches a sink.
  */
 export function clientOutputs(entries) {
-  const reach = closure(entries.filter((key) => DEFS.has(key)), ACCEPTED);
+  const reach = closure(entries.filter((key) => DEFS.has(key)), STOPS);
   const out = [];
-  for (const key of reach) if (SINKS.has(key)) out.push(`${SINKS.get(key)} · ${key}`);
+  // An output to the owner's own account is listed by ownerOutputs, under its conditions; it is not a client's.
+  for (const key of reach) if (SINKS.has(key) && !OWNER_OUTPUTS.has(key)) out.push(`${SINKS.get(key)} · ${key}`);
   for (const key of reach) {
     const scope = SCOPES.get(key.split("#")[0]) || { ns: {} };
     for (const m of (DEFS.get(key) || "").matchAll(/(?<![\w.$])(\w+)\.(\w+)\s*\(/g)) {
@@ -331,6 +346,11 @@ export function clientOutputs(entries) {
     }
   }
   return [...new Set(out)].sort();
+}
+/** Every output to the owner's own accounts these entries can reach (OWNER_OUTPUTS), as "what · through". */
+export function ownerOutputs(entries) {
+  const reach = closure(entries.filter((key) => DEFS.has(key)), STOPS);
+  return [...reach].filter((key) => OWNER_OUTPUTS.has(key)).map((key) => `${OWNER_OUTPUTS.get(key)} · ${key}`).sort();
 }
 /** The names of repo functions that reach a sink, through any number of calls, with what it does. */
 export const SINK_NAMES = (() => {
