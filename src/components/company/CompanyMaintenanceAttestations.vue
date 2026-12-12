@@ -4,6 +4,7 @@ import { i18n } from "../../i18n/index.js";
 import { operationError } from "../../i18n/operations.js";
 import * as gmaoApi from "../../services/company/gmao.js";
 import { ATTESTATION_WORDS } from "../../shared/maintenanceAttestation.js";
+import { pageTypeface } from "../../services/company/pageTypeface.js";
 
 /**
  * Two-year maintenance attestations. For each equipment the rule may cover: its last completed preventive work
@@ -83,7 +84,7 @@ async function prepare(row) {
   if (busy.value || nameFirst.value || !row.last) return;
   busy.value = row.assetId; error.value = ""; done.value = "";
   try {
-    const made = await gmaoApi.prepareAttestation(props.companyId, { assetId: row.assetId, operator: { ...operator.value }, preparedBy: owner.value.trim(), words: documentWords(), lang: i18n.state.locale });
+    const made = await gmaoApi.prepareAttestation(props.companyId, { assetId: row.assetId, operator: { ...operator.value }, preparedBy: owner.value.trim(), words: documentWords(), lang: i18n.state.locale, font: await pageTypeface() });
     const url = URL.createObjectURL(new Blob([made.bytes], { type: "application/pdf" })), a = document.createElement("a");
     a.href = url; a.download = made.filename; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);

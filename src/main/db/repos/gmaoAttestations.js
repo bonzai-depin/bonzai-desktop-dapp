@@ -54,7 +54,7 @@ export function reportAnnex(companyId, workOrderId) {
   return null;
 }
 
-export function page(companyId, { assetId, operator, preparedBy, words, lang, now } = {}) {
+export function page(companyId, { assetId, operator, preparedBy, words, lang, now, font } = {}) {
   team(companyId);
   const by = String(preparedBy || "").trim().slice(0, 120);
   if (!by) throw new Error("Name who prepares this.");
@@ -64,7 +64,7 @@ export function page(companyId, { assetId, operator, preparedBy, words, lang, no
   const tongue = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(String(lang || "")) ? lang : "fr";
   const said = Object.fromEntries(ATTESTATION_WORDS.map((key) => [key, String(words?.[key] ?? "").slice(0, 600)]));
   const annex = reportAnnex(companyId, row.last.workOrderId);
-  const html = attestationHtml({ row: annex ? { ...row, last: { ...row.last, annex } } : row, operator: normalizeOperator(operator || {}), words: said, lang: tongue,
+  const html = attestationHtml({ row: annex ? { ...row, last: { ...row.last, annex } } : row, operator: normalizeOperator(operator || {}), words: said, lang: tongue, font,
     day: (d) => new Intl.DateTimeFormat(tongue, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`)), number: (n) => new Intl.NumberFormat(tongue).format(n) });
   return { html, filename: `maintenance-attestation-${String(row.last.order).replace(/[^\w-]+/g, "_") || "order"}.pdf`, order: row.last.order, date: row.last.date, assetId, workOrderId: row.last.workOrderId, by };
 }

@@ -88,7 +88,7 @@ async function opened(browser, { locale = "fr", width = 1280, theme = "midnight"
       prepareAttestation: async (id, input) => {
         calls.push(["prepareAttestation", id, input]);
         const row = standing().rows.find((r) => r.assetId === input.assetId);
-        const html = attestationHtml({ row, operator: input.operator, words: input.words, lang: input.lang, day: (d) => new Intl.DateTimeFormat(input.lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`)), number: (n) => new Intl.NumberFormat(input.lang).format(n) });
+        const html = attestationHtml({ row, operator: input.operator, words: input.words, lang: input.lang, font: input.font, day: (d) => new Intl.DateTimeFormat(input.lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`)), number: (n) => new Intl.NumberFormat(input.lang).format(n) });
         prepared.push({ workOrderId: row.last.workOrderId, date: "2026-12-12", by: input.preparedBy });
         return { bytes: new TextEncoder().encode(html), filename: `maintenance-attestation-${row.last.order}.pdf`, order: row.last.order };
       },
@@ -162,10 +162,17 @@ for (const locale of ["fr", "en"]) {
       const printed = readFileSync(await download.path(), "utf8");
       for (const text of copy.document) assert.ok(printed.includes(text), text);
       assert.ok(!printed.includes("Filtres changés"), "the earlier maintenance's report is not this attestation's");
+      // The view hands main the product's typeface as the bundled file itself, so the document reads like the product.
+      assert.ok(Buffer.from(String(sent.font).replace(/^data:font\/ttf;base64,/, ""), "base64").equals(readFileSync(new URL("../src/assets/fonts/FiraSans-Regular.ttf", import.meta.url))), "the typeface sent is the bundled file");
       // Printed as main prints it (A4, the page's own margins), it is one sheet: the client is handed one per system.
-      const sheet = await browser.newPage();
+      // It is set in that typeface, which the page carries: printing it asks no address for anything.
+      const sheet = await browser.newPage(), asked = [];
+      sheet.on("request", (request) => asked.push(request.url().slice(0, 80)));
       await sheet.setContent(printed);
-      assert.equal((await PDFDocument.load(await sheet.pdf({ printBackground: true, format: "A4", preferCSSPageSize: true }))).getPageCount(), 1);
+      await sheet.evaluate(() => document.fonts.ready);
+      const pdf = await sheet.pdf({ printBackground: true, format: "A4", preferCSSPageSize: true });
+      assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1);
+      assert.deepEqual([await sheet.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/["']/g, ""))), /FiraSans/.test(Buffer.from(pdf).toString("latin1")), asked], [["Fira Sans"], true, []]);
       await sheet.close();
       // The list now says one was prepared here, when and by whom; the others still say none was.
       await page.locator('.att-list [data-part="handed"]').first().filter({ hasText: copy.made }).waitFor();

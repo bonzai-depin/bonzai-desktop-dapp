@@ -74,6 +74,10 @@ entretien, qui n’est pas demandée par l’annexe.
   avec l’équipement et l’intervention). Rien d’autre n’est écrit, rien n’est mis en file
   d’envoi. Le PDF est fabriqué sur l’ordinateur du responsable, sans ressource distante.
 - La page tient sur une feuille A4 dans les sept langues de l’application.
+- Elle est composée dans la police de l’application (Fira Sans), que la page porte en elle : l’écran
+  remet à l’impression le fichier embarqué (`src/services/company/pageTypeface.js`), et rien d’autre
+  n’est accepté à sa place (ni adresse, ni autre contenu). Aucune ressource n’est demandée au
+  réseau ; sans la police, la page s’imprime dans celle du système.
 
 ## Ce que dit le point du jour
 

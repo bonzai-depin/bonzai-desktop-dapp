@@ -80,6 +80,9 @@ assert.throws(() => attestations.prepare(id, { assetId: pac.id, operator, words:
 // The page alone writes nothing: the log entry waits for the print.
 const unprinted = attestations.page(id, { assetId: pac.id, operator, words, lang: "fr", preparedBy: "Camille Durand", now });
 assert.deepEqual([unprinted.order, unprinted.assetId, unprinted.workOrderId, unprinted.by, logged()], [row.last.order, pac.id, last.id, "Camille Durand", []]);
+// The typeface the view hands over is carried in the page main prints; an address is not taken for one.
+const face = `data:font/ttf;base64,${Buffer.from("a typeface file").toString("base64")}`, with_ = (font) => attestations.page(id, { assetId: pac.id, operator, words, lang: "fr", preparedBy: "Camille Durand", now, font }).html;
+assert.deepEqual([with_(face).includes(`src:url(${face}) format('truetype')`), with_("https://fonts.example/f.ttf") === unprinted.html, unprinted.html.includes("@font-face")], [true, true, false]);
 assert.equal(state(), before);
 const made = attestations.prepare(id, { assetId: pac.id, operator, words, lang: "fr", preparedBy: " Camille Durand ", now });
 assert.deepEqual([made.order, made.date, made.filename], [row.last.order, "2025-03-12", `maintenance-attestation-${row.last.order.replace(/[^\w-]+/g, "_")}.pdf`]);

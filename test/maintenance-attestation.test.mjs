@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { maintenanceStanding, attestationHtml, monthsLater, daysLater, powerScope, ATTESTATION_WORDS, BY_HAND, MAINTENANCE_MONTHS, ATTESTATION_DAYS } from "../src/shared/maintenanceAttestation.js";
+import { maintenanceStanding, attestationHtml, pageFont, monthsLater, daysLater, powerScope, ATTESTATION_WORDS, BY_HAND, MAINTENANCE_MONTHS, ATTESTATION_DAYS } from "../src/shared/maintenanceAttestation.js";
 import { companyScreenMessages } from "../src/i18n/screen-company.js";
 
 // After each two-year maintenance the owner hands the client an attestation. The team prepares it from the last
@@ -82,6 +82,28 @@ test("the attestation carries each official item: what the dossier holds, in the
   assert.throws(() => attestationHtml({ row: { ...row, last: null }, operator, words }), /No completed maintenance is on record/);
   assert.throws(() => attestationHtml({ row, operator, words: { ...words, next: " " } }), /lacks its words: next/);
   assert.throws(() => attestationHtml({ row, operator }), /lacks its words: title/);
+});
+
+// The document is handed to a client: it reads like the product, in the product's typeface. The page is still
+// self-contained: the typeface is the bundled file itself, carried in the page, and nothing else is taken for one.
+test("the printed page carries the product's typeface inside itself, and takes nothing else for one", () => {
+  const [row] = maintenanceStanding({ today: "2026-12-12", equipment: [unit("a", "NRD-001 · Pompe à chaleur", 12)], orders: [done("2", "a", "2025-03-12")] });
+  const words = DOC("fr"), make = (font) => attestationHtml({ row, operator: {}, words, day: long("fr"), font });
+  const face = `data:font/ttf;base64,${Buffer.from("a typeface file").toString("base64")}`, plain = make();
+  const page = make(face);
+  assert.ok(page.includes(`@font-face{font-family:'Fira Sans';font-weight:400;font-style:normal;src:url(${face}) format('truetype')}`));
+  assert.match(page, /:root\{--face:'Fira Sans',system-ui,/);
+  assert.match(page, /body\{font:9\.5pt\/1\.4 var\(--face\)/);
+  // The page may load a typeface it carries, and still nothing from anywhere.
+  assert.ok(page.includes(`content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"`) && !/https?:\/\//.test(page) && !/<script/.test(page));
+  // With none, it prints as before, in the system's typeface, and may load no typeface at all.
+  assert.ok(plain.includes(":root{--face:system-ui,") && !plain.includes("@font-face") && !plain.includes("font-src"));
+  // An address, another kind of content, anything that could close the rule it is written in, or a file too large
+  // to be a typeface: none is taken, and the page is the plain one.
+  const refused = ["https://fonts.example/FiraSans.ttf", "//fonts.example/f.ttf", "data:text/html;base64,PGI+", "data:font/woff2;base64,AAAA", "data:font/ttf;base64,AA\"A", "data:font/ttf;base64,AAAA) format('truetype')}body{display:none}",
+    "data:font/ttf;base64,AAAA\nAAAA", "data:font/ttf;base64,", `data:font/ttf;base64,${"A".repeat(1500000)}`, 12, null, { toString: () => face }];
+  for (const value of refused) assert.deepEqual([pageFont(value), make(value) === plain], ["", true], String(value).slice(0, 60));
+  assert.equal(pageFont(face), face);
 });
 
 test("the document has all its words in every language", () => {

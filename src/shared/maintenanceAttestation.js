@@ -75,7 +75,13 @@ const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&
 /** The words the document needs, each a key of `words`; a missing one fails loudly instead of printing a blank. */
 export const ATTESTATION_WORDS = Object.freeze(["title", "subtitle", "draft", "holder", "place", "room", "system", "brand", "model", "energy", "serial", "commissioned", "power", "previous", "noPrevious", "operator", "siret", "technician", "visit", "order",
   "report", "noReport", "checks", "instruments", "measures", "faults", "actions", "advice", "sign", "next", "footer"]);
-const STYLE = "@page{size:A4;margin:12mm 16mm}*{box-sizing:border-box}body{font:9.5pt/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;color:#111;margin:0}h1{font-size:17pt;line-height:1.2;margin:0}.sub{margin:1mm 0 4mm;color:#333}"
+// The typeface of the printed page: the product's own, handed over as the bundled file itself (a TrueType file as a
+// data URL). Nothing else is taken for one: no address to fetch, no other kind of content, nothing oversized. Without
+// it the page still prints, in the system's typeface.
+const FONT_MAX = 1500000;
+export const pageFont = (value) => (typeof value === "string" && value.length <= FONT_MAX && /^data:font\/ttf;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "");
+const SYSTEM = "system-ui,-apple-system,'Segoe UI',sans-serif";
+const STYLE = "@page{size:A4;margin:12mm 16mm}*{box-sizing:border-box}body{font:9.5pt/1.4 var(--face);color:#111;margin:0}h1{font-size:17pt;line-height:1.2;margin:0}.sub{margin:1mm 0 4mm;color:#333}"
   + ".draft{border:1px solid #111;padding:2mm 3mm;margin:0 0 4mm;font-size:9pt}h2{font-size:10pt;margin:3.5mm 0 1mm;padding-bottom:1mm;border-bottom:1px solid #111}table{border-collapse:collapse;width:100%;table-layout:fixed}"
   + "th{text-align:left;font-weight:600;width:76mm;vertical-align:top;padding:1mm 3mm 1mm 0}td{padding:1mm 0;vertical-align:top;overflow-wrap:anywhere}.pairs th{width:42mm}.pairs td{padding-right:4mm}"
   + ".blank{display:block;height:1.4em;border-bottom:1px dotted #555}p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.said{border-left:2px solid #111;padding-left:3mm;margin-top:2mm}.boxes{display:grid;grid-template-columns:1fr 1fr;gap:2mm;margin-top:3mm}.box{border:1px solid #777;min-height:20mm;padding:1.5mm 2.5mm;break-inside:avoid}"
@@ -86,14 +92,15 @@ const STYLE = "@page{size:A4;margin:12mm 16mm}*{box-sizing:border-box}body{font:
  * every value escaped). `words` are the reader's; `day` and `number` word a date and a figure in their language.
  * An item the dossier does not hold is a blank line or an empty box: it is completed by hand, never guessed.
  */
-export function attestationHtml({ row, operator = {}, words = {}, lang = "fr", day = (d) => d, number = (n) => String(n) } = {}) {
+export function attestationHtml({ row, operator = {}, words = {}, lang = "fr", day = (d) => d, number = (n) => String(n), font = "" } = {}) {
   if (!row?.last) throw new Error("No completed maintenance is on record for this equipment.");
   for (const key of ATTESTATION_WORDS) if (!String(words[key] ?? "").trim()) throw new Error(`The document lacks its words: ${key}.`);
   const join = (...parts) => parts.map((v) => String(v ?? "").trim()).filter(Boolean).join(", ");
   const cell = (label, value) => { const v = String(value ?? "").trim(); return `<th>${esc(label)}</th>${v ? `<td>${esc(v)}</td>` : '<td><span class="blank"></span></td>'}`; };
   const line = (label, value) => `<tr>${cell(label, value)}</tr>`;
-  const notes = String(row.last.notes || "").trim(), previous = row.earlier?.[0];
-  return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${esc(words.title)}</title><style>${STYLE}</style></head><body>`
+  const notes = String(row.last.notes || "").trim(), previous = row.earlier?.[0], face = pageFont(font);
+  const typeface = face ? `@font-face{font-family:'Fira Sans';font-weight:400;font-style:normal;src:url(${face}) format('truetype')}:root{--face:'Fira Sans',${SYSTEM}}` : `:root{--face:${SYSTEM}}`;
+  return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${face ? "; font-src data:" : ""}"><title>${esc(words.title)}</title><style>${typeface}${STYLE}</style></head><body>`
     + `<h1>${esc(words.title)}</h1><p class="sub">${esc(words.subtitle)}</p><p class="draft">${esc(words.draft)}</p>`
     + `<table>${line(words.holder, join(row.client, row.clientAddress))}${line(words.place, join(row.site, row.siteAddress))}${line(words.room, row.room)}</table>`
     + `<h2>${esc(words.system)}${row.equipment ? ` · ${esc(row.equipment)}` : ""}</h2><table class="pairs"><tr>${cell(words.brand, row.brand)}${cell(words.model, row.model)}</tr><tr>${cell(words.serial, row.serial)}${cell(words.power, row.powerKw == null ? "" : `${number(row.powerKw)} kW`)}</tr>`
