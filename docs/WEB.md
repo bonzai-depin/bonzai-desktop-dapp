@@ -54,17 +54,17 @@ npm run pack:web       # out/web/bonzai-web-<version>.tar.gz and its .sha256
 
 `build:web` writes `.vite/web`; do not run it while the desktop app is running from this folder. `pack:web` writes under `out/`.
 
-The texture step needs `sharp`. It is not yet a dependency of this repository: add it to `devDependencies`, or point `BONZAI_SHARP_FROM` at a folder whose `node_modules` holds it.
+The texture step resizes the material scans with `cwebp` (`brew install webp`, `apt install webp`), or with `sharp` when the project has it.
 
 ## On bonzai.sh
 
-The website repository (`bonzai-depin/web`) pins the archive in `web-app.json` (version, address, sha256). Its build runs `scripts/web-app.mjs`, which downloads and checks the archive, unpacks it into `public/app`, and after the site's own build makes the app's page the root page. The site's pages (`/wallet`, `/play`, `/privacy`) load `site.html`; `/desktop` leads to the install guide. `BONZAI_WEB_DIR=<folder with web.html>` uses a local build instead. The build stops when neither is available.
+Publishing a desktop release updates bonzai.sh. The `Release (Web, bonzai.sh)` workflow (`.github/workflows/web-release.yml`) runs `npm run pack:web` on the release's tag, attaches `bonzai-web.tar.gz` and its `.sha256` to the release, and, when the `VERCEL_DEPLOY_HOOK` secret is set, starts the website's build. The website (`bonzai-depin/web`, `scripts/web-app.mjs`) takes the latest release's archive whenever it builds, checks it against its `.sha256`, and makes the app its root page; `/wallet`, `/play` and `/privacy` load `site.html`, and `/desktop` leads to the install guide. A release candidate is not the latest release, so it never reaches bonzai.sh. When the latest release carries no app, the site builds without it and its root leads to `/wallet`.
 
-To publish a version: `npm run pack:web`, attach the archive to the release the pin names, write its sha256 in the website's `web-app.json`.
+To rebuild an older tag's app, run the workflow by hand with that tag. To try a local build in the website: `BONZAI_WEB_DIR=<desktop repo>/out/web/app npm run build`.
 
 ## Size
 
-Measured on 2026-12-12 for 4.2.0: 158 MB on the server (73 MB of scripts, styles, fonts and pictures; 81 MB of textures fetched one by one when a 3D scene asks), a 124 MB archive. Before the first screen a visitor downloads about 2.4 MB of compressed script, 0.2 MB of styles and the 3.7 MB icon font. The model runtime (7 MB of WebAssembly) is fetched when chat on this device is first used, and SQLite (0.7 MB) with the team code when a team view first opens. A model for this device is 0.7 to 2.5 GB, downloaded once from Hugging Face into the browser. The two largest first-load scripts are the interface texts of all seven languages and the wallet libraries; loading one language and deferring the wallet would bring the first load down further, as would a subset of the icon font.
+Measured on 2026-12-12 for 4.2.0: 158 MB on the server (73 MB of scripts, styles, fonts and pictures; 81 MB of textures fetched one by one when a 3D scene asks), a 125 MB archive. Before the first screen a visitor downloads about 2.4 MB of compressed script, 0.2 MB of styles and the 3.7 MB icon font. The model runtime (7 MB of WebAssembly) is fetched when chat on this device is first used, and SQLite (0.7 MB) with the team code when a team view first opens. A model for this device is 0.7 to 2.5 GB, downloaded once from Hugging Face into the browser. The two largest first-load scripts are the interface texts of all seven languages and the wallet libraries; loading one language and deferring the wallet would bring the first load down further, as would a subset of the icon font.
 
 ## Verified, and not
 

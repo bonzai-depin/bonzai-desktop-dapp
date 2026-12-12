@@ -1,0 +1,59 @@
+name: "Release (Web, bonzai.sh)"
+# A published release attaches BonzAI on the web (bonzai-web.tar.gz and its .sha256). The website takes
+# the latest release's archive whenever it builds; when the VERCEL_DEPLOY_HOOK secret is set, this job
+# also starts that build, so publishing a release is all it takes to update bonzai.sh.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (e.g. v4.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-web-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+
+      # The web build compiles nothing native: install scripts (electron-rebuild) are skipped.
+      - name: Install Node dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the image converter
+        run: sudo apt-get update && sudo apt-get install -y webp
+
+      - name: Pack BonzAI on the web
+        run: npm run pack:web
+
+      - name: Attach to the release
+        run: gh release upload "$RELEASE_TAG" out/web/bonzai-web.tar.gz out/web/bonzai-web.tar.gz.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Update bonzai.sh
+        env:
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$VERCEL_DEPLOY_HOOK" ]; then
+            echo "::notice::No VERCEL_DEPLOY_HOOK secret: bonzai.sh takes this release at its next deployment."
+          else
+            curl --fail --silent --show-error -X POST "$VERCEL_DEPLOY_HOOK" > /dev/null
+            echo "bonzai.sh is rebuilding with $RELEASE_TAG."
+          fi
