@@ -2936,7 +2936,7 @@ async function submitEditor() {
     },
     (r) =>
       e.type === "messageReview"
-        ? statusLabel(r?.status)
+        ? messageStatus(r || {})
         : ui("Enregistré dans le dossier."),
   );
   if (error.value) return;

@@ -628,6 +628,10 @@ db.prepare("UPDATE gmao_outbox SET status='submitting' WHERE id=?").run(
 );
 assert.equal(ops.recoverOutbox(), 1);
 assert.deepEqual([stayed(paused.id).status, stayed(paused.id).receipt.failure, stayed(paused.id).error], ["unknown", { cause: "stopped" }, onScreen(stayed(paused.id))]);
+// A receipt that is not JSON (an import, a hand edit) does not stop the app's start, which runs this before its handlers.
+db.prepare("UPDATE gmao_outbox SET status='submitting', receipt='not json' WHERE id=?").run(paused.id);
+assert.equal(ops.recoverOutbox(), 1);
+assert.deepEqual([stayed(paused.id).status, stayed(paused.id).receipt.failure], ["unknown", { cause: "stopped" }]);
 // Occurrences match equipment, keep scheduled dates, and never collapse overdue visits.
 const due = Date.UTC(2026, 8, 30, 9),
   plan = gmao.savePlan(company, {

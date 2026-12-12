@@ -48,3 +48,11 @@ test('one state of one job is one line to prepare, however many times it was que
   assert.equal(inboxItems(state).filter(item=>item.kind==='notification').length,3);
   assert.equal(reviewCount(state),3);
 });
+
+// A message the owner said left reads as their statement in the inbox history too, never as the provider's acceptance.
+test('a message stated as sent reads as the owner\'s statement in the inbox history', () => {
+  const said = { id: 'm1', channel: 'email', status: 'submitted', recipient: 'client@acme.example', subject: 'OT-1', receipt: { manuallyReconciled: true, statedBy: 'Camille' } };
+  const taken = { ...said, id: 'm2', receipt: { providerId: 'p-1' } };
+  const status = (locale, record) => inboxItems({ gmao: { outbox: [record] } }, locale, true).find((i) => i.kind === 'message').status;
+  assert.deepEqual([status('fr', said), status('en', said), status('en', taken) === status('en', said)], ['Déclaré parti par Camille', 'Stated as sent by Camille', false]);
+});

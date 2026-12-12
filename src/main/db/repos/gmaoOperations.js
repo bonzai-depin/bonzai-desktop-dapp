@@ -352,7 +352,8 @@ export function recoverOutbox() {
   return get()
     .db.prepare(
       // The cause is kept beside the sentence, so that the screen can say it in the owner's language (review 75-A).
-      "UPDATE gmao_outbox SET status='unknown', error='Envoi interrompu : vérifiez le fournisseur avant toute nouvelle tentative.', receipt=json_set(COALESCE(receipt,'{}'),'$.failure',json('{\"cause\":\"stopped\"}')), updated_at=? WHERE status='submitting'",
+      // A receipt that is not JSON is replaced, never left to stop the app's start (this runs before the handlers).
+      "UPDATE gmao_outbox SET status='unknown', error='Envoi interrompu : vérifiez le fournisseur avant toute nouvelle tentative.', receipt=json_set(CASE WHEN json_valid(receipt) THEN receipt ELSE '{}' END,'$.failure',json('{\"cause\":\"stopped\"}')), updated_at=? WHERE status='submitting'",
     )
     .run(Date.now()).changes;
 }

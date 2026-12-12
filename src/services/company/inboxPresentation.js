@@ -3,8 +3,17 @@ import { approvalSummary } from "./approvalPresentation.js";
 import { approvalCard } from "./approvalCard.js";
 import { needsMessageReview } from "./workspaceNavigation.js";
 import { statusLabel } from "./gmaoPresentation.js";
+import { statedSent } from "./sendFailure.js";
+import { companyScreenRows } from "../../i18n/screen-company.js";
 import { operationText } from "../../i18n/operations.js";
 import { visibleText } from "../../shared/visibleText.js";
+
+const SCREEN_LOCALES = ["en", "zh", "ko", "ja", "es", "fr", "ru"];
+/** A message the owner said left reads as their statement, as on the outbox, never as the provider's acceptance. */
+const statedBy = (name, locale) => {
+  const row = companyScreenRows.sendStatedSent, at = SCREEN_LOCALES.indexOf(String(locale).slice(0, 2));
+  return String(row[at < 0 ? 0 : at] || row[0]).replace("{name}", name);
+};
 
 export function inboxItems(state = {}, locale = "en", includeHistory = false) {
   const ui = (source) => operationText(source, locale),
@@ -51,7 +60,7 @@ export function inboxItems(state = {}, locale = "en", includeHistory = false) {
         title:
           record.subject || ui(record.channel === "sms" ? "SMS" : "Message"),
         subtitle: record.recipient || "",
-        status: ui(statusLabel(record.status)),
+        status: statedSent(record) ? statedBy(record.receipt.statedBy, locale) : ui(statusLabel(record.status)),
         pending: needsMessageReview(record),
       });
     }
