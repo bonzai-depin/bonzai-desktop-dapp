@@ -14,6 +14,8 @@ import { normalizeFieldReport, fieldReportDocument, fieldReportCheck } from "./f
 import { validZone } from "./proposalDay.js";
 
 export const CAPTURE_KINDS = Object.freeze(["nameplate", "note", "field_report"]);
+/** Why a report from the field arrived late: what the office did to its work order before the report came in. */
+export const LATE_REASONS = Object.freeze(["closed", "reassigned"]);
 const clean = (v, n = 200) => String(v ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, n);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -40,8 +42,12 @@ export function captureMetadata(input) {
     const at = (v) => (checked && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
     const receivedAt = at(input.receivedAt), openedAt = at(input.openedAt), zone = checked ? validZone(input.zone) : "";
     const missing = checked ? fieldReportCheck({ report, photos, requirements: photoRequired ? ["photo"] : [], receivedAt, openedAt, zone }).missing : [];
+    // It arrived after the office closed its work order, or gave it to someone else ("to", nobody when empty), and
+    // the technician held that order when the visit took place: the receiving device's own finding, like the
+    // instants above. Such a report is kept for the owner's reading and is never filed by code.
+    const late = checked && LATE_REASONS.includes(input.late?.reason) ? { reason: input.late.reason, to: input.late.reason === "reassigned" ? clean(input.late.to, 120) : "" } : null;
     return { kind: "field_report", site, siteId, workOrderId, workOrder: clean(input.workOrder), technician, timezone: clean(input.timezone, 60), linkId: clean(input.linkId, 100), report, photos, checked, photoRequired,
-      ...(receivedAt ? { receivedAt } : {}), ...(openedAt ? { openedAt } : {}), ...(zone ? { zone } : {}), missing };
+      ...(receivedAt ? { receivedAt } : {}), ...(openedAt ? { openedAt } : {}), ...(zone ? { zone } : {}), ...(late ? { late } : {}), missing };
   }
   if (!workOrderId || !DAY.test(day)) return null;
   return { kind: "note", site, siteId, workOrderId, workOrder: clean(input.workOrder), day, technician: clean(input.technician, 120), timezone: clean(input.timezone, 60) };

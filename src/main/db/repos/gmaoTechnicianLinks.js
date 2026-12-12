@@ -10,7 +10,7 @@ import { linkUrl as clientLinkUrl, portalSettings, MAX_DAYS } from "./gmaoClient
 import { normalizeFieldReport, fieldReportText, FIELD_LIMITS } from "../../../shared/fieldReport.js";
 import { captureMetadata } from "../../../shared/fieldCapture.js";
 import { powerScope } from "../../../shared/maintenanceAttestation.js";
-import { validZone } from "../../../shared/proposalDay.js";
+import { validZone, instantAt } from "../../../shared/proposalDay.js";
 import { sitesZone } from "./companyZone.js";
 
 /**
@@ -22,6 +22,9 @@ import { sitesZone } from "./companyZone.js";
  *    the ordinary review; nothing a technician sends files itself, reaches a client or touches money;
  *  - each entry carries a key chosen by the phone, so one queued without signal and sent twice is
  *    kept once;
+ *  - a report is not lost because the office moved before the network did: one for a work order
+ *    closed or given to someone else since, which its technician held when the visit took place,
+ *    is kept for the owner's reading and never filed by code;
  *  - the phone is told what its own report lacks against its work order (keys only), so that the
  *    technician can complete it; a report sent again for the same work order before the owner
  *    decided the first takes its place in the review;
@@ -224,6 +227,30 @@ function image(value, role) {
   return { bytes, ext, role };
 }
 
+/**
+ * Whether a technician held a work order at some moment between two instants, as the order's journal says. Each
+ * entry that names who holds it (its creation, a slot, a state change) opens a period that the next such entry
+ * closes; closing an order does not take it from its technician. An entry that changes the technician also says
+ * who held the order until then, which covers an order opened before its journal named anyone. An order whose
+ * journal never named anyone has been its present technician's since it was opened. Outside those periods nobody
+ * is proven to have held it, and a report is refused.
+ */
+function heldDuring(order, technician, from, to) {
+  const named = db().prepare("SELECT happened_at AS at, json_extract(evidence,'$.assigneeHuman') AS who, json_extract(evidence,'$.previousAssigneeHuman') AS was FROM gmao_work_order_events WHERE company_id=? AND work_order_id=? AND json_valid(evidence) AND json_type(evidence,'$.assigneeHuman') IS NOT NULL ORDER BY happened_at, rowid").all(order.company_id, order.id);
+  const opened = Math.min(...[order.reported_at, order.created_at].map(Number).filter((v) => v > 0), Infinity);
+  const periods = named.length ? [{ who: named[0].was, from: opened, to: named[0].at }, ...named.map((e, i) => ({ who: e.who, from: e.at, to: named[i + 1]?.at ?? Infinity }))]
+    : [{ who: order.assignee_human, from: opened, to: Infinity }];
+  return periods.some((p) => p.who && same(p.who, technician) && p.from <= to && p.to >= from);
+}
+/** When the visit a report tells took place, on the clock its times were typed on; null for a report that cannot be read. */
+function visitOf(input, companyId) {
+  try {
+    const report = normalizeFieldReport(input.report), zone = validZone(input.timezone) || sitesZone(companyId);
+    const from = instantAt(`${report.day}T${report.start}`, zone), to = instantAt(`${report.day}T${report.end}`, zone);
+    return Number.isFinite(from) && Number.isFinite(to) ? { from, to } : null;
+  } catch { return null; }
+}
+
 /** What this device found a report to lack against its work order, worked out again from the report it kept. */
 const gapsOf = (companyId, sourceId) => {
   const row = db().prepare("SELECT data FROM company_intake_sources WHERE company_id=? AND id=?").get(companyId, sourceId);
@@ -261,11 +288,23 @@ export function submit(link, input = {}, now = Date.now()) {
   if (!replaced.length && pendingCount(link.id) >= MAX_PENDING_PER_LINK) { noteRefusal(link, "pending", now); throw bad("held", "Too many entries are waiting to be reviewed."); }
   // Scope: the work order must be open and assigned to this link's technician at the moment of receipt. The phone
   // is told only that; the owner is told which work order and why, since the report is still on that phone.
-  const order = assigned(link).find((o) => o.id === String(input.job || ""));
+  let order = assigned(link).find((o) => o.id === String(input.job || "")), late = null;
   if (!order) {
-    const named = db().prepare("SELECT id, status FROM gmao_work_orders WHERE id=? AND company_id=?").get(String(input.job || ""), link.companyId);
-    refusal(link, key, !named ? "unknown_order" : ["completed", "cancelled"].includes(named.status) ? "closed" : "reassigned", named?.id, now);
-    throw bad("not_assigned", "This work order is not assigned to you any more.");
+    const named = db().prepare("SELECT o.*, s.name AS site_name, s.address AS site_address, s.commune AS site_commune FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.id=? AND o.company_id=?").get(String(input.job || ""), link.companyId);
+    const reason = !named ? "unknown_order" : ["completed", "cancelled"].includes(named.status) ? "closed" : "reassigned";
+    // The office moved before the network did: the order was closed, or given to someone else, while the report
+    // waited on a phone with no signal. If the order's journal says this technician held it when the visit took
+    // place, the report is taken and kept for the owner's reading, with the reason. It is never filed by code and
+    // changes nothing on the order. A technician who never held it, or a visit dated outside the time they did, is
+    // refused as before; so is a nameplate, which is not the account of a visit.
+    const visit = named && input.kind !== "nameplate" ? visitOf(input, link.companyId) : null;
+    if (!visit || !heldDuring(named, link.technician, visit.from, visit.to)) {
+      refusal(link, key, reason, named?.id, now);
+      throw bad("not_assigned", "This work order is not assigned to you any more.");
+    }
+    order = named;
+    // Who it went to is kept only for an order given to someone else (shared/fieldCapture.js captureMetadata).
+    late = { reason, to: String(named.assignee_human || "") };
   }
   const recordedAt = Number.isFinite(Number(input.recordedAt)) ? Math.min(Number(input.recordedAt), now) : null;
   const keep = (kind, source, missing = null) => {
@@ -302,14 +341,14 @@ export function submit(link, input = {}, now = Date.now()) {
     // site's signature, and times in order against this device's own instants (received now, the work order
     // opened then). What the phone says about any of that is not read: the records are this device's.
     const source = intake.ingestFieldReport(link.companyId, { name: `Compte rendu de terrain · ${link.technician} · ${report.day}`.slice(0, 240), blobId: original.id, ext: "txt", chunks: [text], capture },
-      { photoRequired: planAsks(order).includes("photo"), receivedAt: now, openedAt: Math.min(...[order.reported_at, order.created_at].map(Number).filter((v) => v > 0), now), zone });
+      { photoRequired: planAsks(order).includes("photo"), receivedAt: now, openedAt: Math.min(...[order.reported_at, order.created_at].map(Number).filter((v) => v > 0), now), zone, late });
     const filed = source.actions.length > 0 && source.actions.every((a) => a.status === "applied"), lacks = source.metadata?.capture?.missing || [];
     // Sent again to complete it: the report that waited, undecided, leaves the review and this one stands in its
     // place. Both receipts stay in the journal, and the earlier report in the history.
     const gone = replaced.filter((old) => old.sourceId !== source.id && intake.replaceReport(link.companyId, old.sourceId, source.id)).map((old) => old.sourceId);
     trail(link.companyId, filed ? "gmao.fieldEntry.filed" : "gmao.fieldEntry.received", `${filed ? `Compte rendu de terrain reçu de ${link.technician} ; complet, classé sans lecture.`
-      : `Compte rendu de terrain reçu de ${link.technician} ; en attente de votre lecture${lacks.length ? ` (manque : ${lacks.join(", ")})` : ""}.`}${gone.length ? " Il remplace son envoi précédent pour cette intervention, que vous n’aviez pas encore décidé." : ""}`,
-    { workOrderId: order.id, sourceId: source.id, ...(lacks.length ? { missing: lacks } : {}), ...(gone.length ? { replaces: gone } : {}) });
+      : `Compte rendu de terrain reçu de ${link.technician} ; ${late ? `arrivé après ${late.reason === "closed" ? "la clôture de son intervention" : late.to ? `la réattribution de son intervention à ${late.to}` : "le retrait de son intervention"}, ` : ""}en attente de votre lecture${lacks.length ? ` (manque : ${lacks.join(", ")})` : ""}.`}${gone.length ? " Il remplace son envoi précédent pour cette intervention, que vous n’aviez pas encore décidé." : ""}`,
+    { workOrderId: order.id, sourceId: source.id, ...(lacks.length ? { missing: lacks } : {}), ...(gone.length ? { replaces: gone } : {}), ...(late ? { late: late.reason } : {}) });
     return keep("field_report", source, lacks);
   })();
 }

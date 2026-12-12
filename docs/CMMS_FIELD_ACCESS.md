@@ -30,7 +30,9 @@ interchangeables.
   révoqué répond de la même façon.
 - **Le périmètre est vérifié à chaque requête**, sur les enregistrements : réattribuer ou clôturer
   une intervention la ferme aussitôt au lien. Une intervention ne porte ni prix, ni contrat, ni
-  travail d’un autre technicien.
+  travail d’un autre technicien. Seule exception, et dans un seul sens : le compte rendu d’une
+  visite faite quand l’intervention était encore la sienne est reçu, pour la lecture du
+  propriétaire (« Arrivé après que le bureau a bougé »).
 - **Le lieu d’un envoi vient du lien et des enregistrements**, jamais de ce que dit le téléphone :
   technicien, intervention et site sont fixés par l’appareil.
 - **Tout envoi est une entrée non fiable** : JSON seulement, 12 Mo au plus, chaque champ borné et
@@ -207,14 +209,15 @@ jamais de « (s) ».
 ## L’intervention nommée, et ce qui est refusé
 
 Un envoi nomme une intervention. Elle doit être de cette équipe, ouverte, et attribuée au
-technicien du lien **au moment de la réception**. Sinon l’envoi n’est pas pris, et le téléphone
-apprend seulement que l’intervention n’est plus la sienne. Le propriétaire, lui, apprend laquelle
-et pourquoi : le compte rendu est alors sur un téléphone et nulle part ailleurs.
+technicien du lien **au moment de la réception**. Sinon, et sauf le cas de la section suivante,
+l’envoi n’est pas pris, et le téléphone apprend seulement que l’intervention n’est plus la sienne.
+Le propriétaire, lui, apprend laquelle et pourquoi : le compte rendu est alors sur un téléphone et
+nulle part ailleurs.
 
 | Motif | Quand | Ce que dit le point du jour |
 | --- | --- | --- |
-| `reassigned` | l’intervention est attribuée à quelqu’un d’autre, ou à personne | à qui elle est attribuée, et comment la rendre |
-| `closed` | l’intervention est terminée ou annulée | qu’elle l’est |
+| `reassigned` | l’intervention est attribuée à quelqu’un d’autre, ou à personne, et son journal ne dit pas que ce technicien la tenait pendant la visite | à qui elle est attribuée, et comment la rendre |
+| `closed` | l’intervention est terminée ou annulée, et ce technicien ne la tenait pas pendant la visite | qu’elle l’est |
 | `unknown_order` | elle n’est pas de cette équipe | rien de plus : aucune intervention d’une autre équipe n’est nommée ni gardée |
 | `invalid` | jour, heures ou travaux absents ou dans le désordre | que le compte rendu n’a pas pu être lu |
 | `photo` | une photo n’est ni JPEG ni PNG, ou dépasse 2,5 Mo | cela |
@@ -231,6 +234,38 @@ et pourquoi : le compte rendu est alors sur un téléphone et nulle part ailleur
 - Un envoi que l’appareil ne peut pas prendre *pour l’instant* (disque plein, trop d’envois en
   attente) n’est pas un refus : le téléphone le garde et le renvoie seul (« Un lien ne peut pas
   remplir le disque »).
+
+## Arrivé après que le bureau a bougé
+
+Un compte rendu ne doit pas être perdu parce que le bureau a bougé avant le réseau. Le technicien
+fait sa visite sans signal ; pendant ce temps le bureau clôt l’intervention, ou la donne à un
+collègue. Le refuser laisserait le seul récit d’une visite qui a eu lieu sur un téléphone.
+
+- **La règle.** L’intervention est de cette équipe, et son journal dit que ce technicien la tenait
+  quand la visite a eu lieu (le jour et les heures du compte rendu, sur l’horloge où ils ont été
+  tapés). Alors le compte rendu est reçu comme un autre (`received`, avec ce qui lui manque) et le
+  téléphone n’apprend rien de plus sur l’intervention.
+- **Qui la tenait, et quand.** Chaque entrée du journal qui touche au créneau ou à l’attribution
+  (`gmao_work_order_events`, `scheduled` et les changements d’état qui nomment un intervenant) dit
+  qui la tient ensuite (`assigneeHuman`, personne quand elle est retirée) et qui la tenait jusque-là
+  (`previousAssigneeHuman`). Clore une intervention ne la retire pas à son technicien. Une
+  intervention dont le journal ne nomme personne est à son technicien actuel depuis son ouverture.
+  En dehors de ces périodes, personne n’est prouvé : refus, comme avant.
+- **Jamais classé par le code, et rien ne change sur l’intervention.** Complet ou non, il attend
+  sous « À décider », sur sa propre ligne (`field_reports_late`), avec le motif : « Arrivé après la
+  clôture », « Arrivé après la réattribution à B. Durand », « Arrivé après le retrait de
+  l’intervention à son technicien ». Ce qui lui manque est dit à côté. La relecture le redit là où
+  le propriétaire décide : le classer joint le récit, les photos et la signature au dossier de
+  cette intervention, qui reste dans l’état où le bureau l’a mise ; l’écarter ne garde rien au
+  dossier.
+- **Le motif est le constat de l’appareil** (`capture.late`, `closed` ou `reassigned`, avec le nom
+  seulement pour le second) : rien de ce que dit le téléphone, ni une note saisie dans une fenêtre,
+  ne peut le poser. Le journal dit `gmao.fieldEntry.received` avec « arrivé après… ».
+- **Toujours refusé** : l’intervention d’une autre équipe, un technicien qui ne l’a jamais tenue,
+  une visite datée d’après le moment où elle lui a été retirée, un compte rendu illisible, une
+  mauvaise photo, une plaque signalétique. « Renvoyer » reste pour ces cas.
+- **Limite.** Une réattribution faite avant cette version n’a pas écrit qui tenait l’intervention
+  jusque-là : un compte rendu qui arrive après elle est refusé comme avant, et dit au propriétaire.
 
 ## Les six points de l’attestation d’entretien
 
@@ -334,6 +369,9 @@ bureau, la version de la page), le jeu `field-report-checks.js` (intervention no
 motif, heures, six points jusqu’à l’attestation, sur une vraie base), le jeu
 `field-report-resend.js` (ce que la gamme demande, la réponse de l’appareil, le remplacement d’un
 compte rendu en attente, jamais d’un compte rendu décidé ni de celui d’un collègue), le jeu
+`field-report-late.js` (clos pendant que le technicien était hors réseau, réattribué, retiré,
+jamais attribué, autre équipe, visite datée d’après le retrait, illisible, mauvaise photo, plaque ;
+rien de classé, rien de changé sur l’intervention, puis classé par le propriétaire), le jeu
 `technician-page.js` de `test/maintenance-register.test.mjs` (périmètre, doublons, refus, limites,
 révocation, compte rendu complet classé une fois, incomplet remonté avec ce qui manque, aucun effet
 côté client), `test/technician-page.browser.test.mjs` (navigateur réel : sans réseau, rechargement,
@@ -342,6 +380,10 @@ formulaire, complété avant d’être parti, coquille d’une version plus anci
 `test/field-report-arrival.browser.test.mjs` (la vraie page dans un navigateur contre le code de
 l’appareil et sa base : sans réseau, puis réseau, reçu et classé une fois malgré une réponse perdue ;
 ce qui manque dit sans réseau, envoyé tel quel, remonté au point du jour, complété depuis le
-téléphone, remplacé et classé) et
+téléphone, remplacé et classé ; puis une intervention annulée par le bureau pendant la visite,
+dont le compte rendu est reçu et gardé pour le propriétaire),
+`test/maintenance-field-reports.browser.test.mjs` et `test/company-intake.browser.test.mjs` (les
+mots du point du jour et de la relecture pour un compte rendu arrivé après, dans les sept langues
+pour le premier) et
 `test/maintenance-field-reports.browser.test.mjs` (les lignes du point du jour, en sept langues). Le jeu `schema-upgrade.js` vérifie qu’une base
 d’avant la refonte reçoit toutes les migrations suivantes sans rien perdre.

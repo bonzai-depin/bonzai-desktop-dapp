@@ -176,7 +176,7 @@ function fieldCapture(id, input, check = null) {
   const order = ["note", "field_report"].includes(input?.kind) ? db().prepare("SELECT id,title FROM gmao_work_orders WHERE company_id=? AND id=? AND site_id=?").get(id, String(input.workOrderId || ""), site.id) : null;
   // Names are read from the records, never from the form.
   const capture = captureMetadata({ ...input, site: site.name, siteId: site.id, workOrder: order?.title || "", checked: !!check, photoRequired: check?.photoRequired === true,
-    receivedAt: check?.receivedAt, openedAt: check?.openedAt, zone: check?.zone });
+    receivedAt: check?.receivedAt, openedAt: check?.openedAt, zone: check?.zone, late: check?.late });
   if (!capture || (capture.kind !== "nameplate" && !order)) throw new Error(input?.kind !== "nameplate" ? "Choose the work order and the day of this note." : "Say what kind of machine this nameplate belongs to.");
   return capture;
 }
@@ -187,7 +187,7 @@ export const ingest = transaction((id, input = {}) => ingestSource(id, input, nu
  * asks: the one way a report is checked against its contract. Main only: it is not among the operations a window
  * may call (shared/companyOperations.js), so no window can have a report filed unread.
  */
-export const ingestFieldReport = transaction((id, input = {}, check = {}) => ingestSource(id, input, { photoRequired: check?.photoRequired === true, receivedAt: check?.receivedAt, openedAt: check?.openedAt, zone: check?.zone }));
+export const ingestFieldReport = transaction((id, input = {}, check = {}) => ingestSource(id, input, { photoRequired: check?.photoRequired === true, receivedAt: check?.receivedAt, openedAt: check?.openedAt, zone: check?.zone, late: check?.late }));
 function ingestSource(id, input, check) {
   company(id);
   if (input.parentId) read(id, input.parentId); // Only the owning team's saved email can supply context.
@@ -478,7 +478,9 @@ function finishChunk(id, s, input) {
   // A capture is rebuilt here from the stored text: what a model added stands only if the text carries it.
   const capture = captureMetadata(s.data.metadata?.capture);
   // A report this device checked against its contract and found complete needs nobody's reading.
-  const complete = capture?.kind === "field_report" && capture.checked && capture.missing.length === 0;
+  // One that arrived after its work order was closed or given to someone else is kept for the owner's reading,
+  // complete or not: the office already decided something about that order, and code does not decide over it.
+  const complete = capture?.kind === "field_report" && capture.checked && capture.missing.length === 0 && !capture.late;
   const mapped = capture ? captureActions(capture, s.data.chunks[s.cursor], input.capture) : tableIntakeActions(s.data.chunks[s.cursor]);
   const order = [
     "client",
@@ -836,7 +838,7 @@ export function fieldReportsWaiting(id) {
       const c = captureMetadata(JSON.parse(r.data).metadata?.capture);
       return c ? [{ actionId: r.id, sourceId: r.source_id, receivedAt: r.created_at, workOrderId: c.workOrderId, workOrder: c.workOrder, siteId: c.siteId, site: c.site, technician: c.technician, day: c.report.day, photos: c.photos.filter((p) => p.role === "photo").length, signed: !!c.report.signature?.signed,
         // What the receiving device found lacking against the contract; a report it found complete waits only if it could not be filed.
-        checked: c.checked, missing: c.missing, end: c.report.end, openedOn: c.openedAt && c.zone ? dateIn(c.openedAt, c.zone) : "" }] : [];
+        checked: c.checked, missing: c.missing, end: c.report.end, openedOn: c.openedAt && c.zone ? dateIn(c.openedAt, c.zone) : "", late: c.late || null }] : [];
     });
 }
 /** Reports from the field filed at receipt because code found them complete against their contract. */

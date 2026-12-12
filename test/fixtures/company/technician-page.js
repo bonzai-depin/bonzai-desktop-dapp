@@ -27,8 +27,11 @@ const mine = gmao.createWorkOrder(id, { siteId: north.id, title: "Fuite groupe f
 const theirs = gmao.createWorkOrder(id, { siteId: north.id, title: "Contrôle annuel" });
 const nobody = gmao.createWorkOrder(id, { siteId: north.id, title: "Sans technicien" });
 const closed = gmao.createWorkOrder(id, { siteId: north.id, title: "Terminée" });
-assign(mine, "A. Martin"); assign(theirs, "B. Durand"); assign(closed, "A. Martin");
-db.prepare("UPDATE gmao_work_orders SET status='completed' WHERE id=?").run(closed.id);
+// Closed, and never this technician's: a report naming it is refused. (One that was theirs when the visit took
+// place is kept for the owner instead, review 73-A: field-report-late.js.)
+const shut = gmao.createWorkOrder(id, { siteId: north.id, title: "Terminée par un collègue" });
+assign(mine, "A. Martin"); assign(theirs, "B. Durand"); assign(closed, "A. Martin"); assign(shut, "B. Durand");
+db.prepare("UPDATE gmao_work_orders SET status='completed' WHERE id IN (?,?)").run(closed.id, shut.id);
 // These work orders were opened at the start of the month: the visits reported below, dated from the 12th to the
 // 18th, come after. (A visit dated before its work order was opened is not filed unread: field-report-checks.js.)
 const opened = Date.parse("2026-11-02T08:00:00Z"), backdate = () => db.prepare("UPDATE gmao_work_orders SET reported_at=?, created_at=? WHERE company_id=? AND created_at>?").run(opened, opened, id, opened);
@@ -164,7 +167,7 @@ const refused = async (extra, code, status = 422) => {
   assert.equal(JSON.parse(r.body).code, code);
 };
 await refused({ job: theirs.id }, "not_assigned");
-await refused({ job: closed.id }, "not_assigned");
+await refused({ job: shut.id }, "not_assigned");
 await refused({ job: nobody.id }, "not_assigned");
 await refused({ report: { ...report, workPerformed: "" } }, "invalid");
 await refused({ report: { ...report, end: "08:00" } }, "invalid");

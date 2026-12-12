@@ -173,6 +173,12 @@ async function perform(fn) {
 watch(() => props.openSourceId, (id) => { if (id && source.value?.id !== id) select({ id }); });
 // The photos a technician sent with a report, shown beside the report they belong to.
 const fieldPhotos = ref({ sourceId: "", photos: [], large: -1 });
+// What the office did to a report's work order before the report arrived, as the receiving device noted it.
+const lateReport = computed(() => {
+  const late = source.value?.metadata?.capture?.kind === "field_report" ? source.value.metadata.capture.late : null;
+  return !late ? "" : late.reason === "closed" ? i18n.t("companyScreen.reportLateClosed")
+    : late.to ? i18n.t("companyScreen.reportLateReassigned", { name: late.to }) : i18n.t("companyScreen.reportLateUnassigned");
+});
 watch(
   () => [source.value?.id || "", source.value?.metadata?.capture?.kind === "field_report" ? source.value.metadata.capture.photos?.length || 0 : 0],
   async ([id, count]) => {
@@ -805,6 +811,9 @@ onUnmounted(() => {
           <p v-if="a.status === 'dismissed' && a.decision === 'owner_dismissed'" class="intake-note">{{ a.reason ? operationText("Ignoré par le propriétaire : {reason}", i18n.state.locale, { reason: a.reason }) : operationText("Ignoré par le propriétaire", i18n.state.locale) }}</p>
           <!-- A technician's report sent again before it was decided: the later one stands in its place in the review. -->
           <p v-if="a.status === 'dismissed' && a.decision === 'replaced_report'" class="intake-note">{{ operationText("Remplacé par un envoi plus récent du technicien", i18n.state.locale) }}</p>
+          <!-- A report from the field that arrived after the office closed its work order or gave it to someone else
+               (review 73-A): said where the owner decides it, with what filing it does and does not do. -->
+          <p v-if="a.data.type === 'maintenance_document' && a.status === 'review' && lateReport" class="intake-note" data-part="report-late">{{ lateReport }} · {{ i18n.t("companyScreen.reportLateNote") }}</p>
           <p v-if="a.error" class="intake-error">
             {{ operationError(a.error, i18n.state.locale) }}
           </p>

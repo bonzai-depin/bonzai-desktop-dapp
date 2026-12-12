@@ -34,6 +34,8 @@ const order = (site, asset, title, type = "preventive", who = "A. Martin") => {
 };
 const maint = order(north, pac, "Entretien PAC"), repair = order(north, pac, "Dépannage PAC", "corrective"), bigMaint = order(north, big, "Entretien centrale");
 const blindMaint = order(south, blind, "Entretien climatiseur"), moved = order(south, null, "Fuite local technique", "corrective"), unsigned = order(north, null, "Bruit ventilation", "corrective");
+// Closed since, and a colleague's from the start: never this technician's.
+const shut = order(north, null, "Purge du circuit", "corrective", "B. Durand");
 const foreign = gmao.createWorkOrder("other", { siteId: gmao.saveSite("other", { name: "AILLEURS", trigram: "AIL" }).id, title: "Chez un autre" });
 const num = (o) => db.prepare("SELECT work_order_number n FROM gmao_work_orders WHERE id=?").get(o.id).n;
 const count = (table, team = id) => db.prepare(`SELECT count(*) n FROM ${table} WHERE company_id=?`).get(team).n;
@@ -84,15 +86,20 @@ assert.deepEqual([lines(b, "done").field_reports_filed.count, "field_entries_ref
 // ── The work order named must be this team's, open, and this technician's. The phone is told only that it is not
 //    theirs; the owner is told which and why. ────────────────────────────────────────────────────────────────────
 db.prepare("UPDATE gmao_work_orders SET assignee_human='B. Durand' WHERE id=?").run(moved.id);
-db.prepare("UPDATE gmao_work_orders SET status='completed', completed_at=? WHERE id=?").run(now, maint.id);
+db.prepare("UPDATE gmao_work_orders SET status='completed', completed_at=? WHERE id IN (?,?)").run(now, maint.id, shut.id);
 const late = entry(moved);
-assert.deepEqual([send(late), send(late), send(entry(maint)), send(entry("no-such-order")), send(entry(foreign))], ["not_assigned", "not_assigned", "not_assigned", "not_assigned", "not_assigned"]);
+// The order closed since was this technician's when the visit took place: its report is not lost, it is kept for
+// the owner's reading with that reason and never filed by code (review 73-A, field-report-late.js). The one a
+// colleague held from the start is refused, like the one given to a colleague with no trace of who held it before.
+assert.deepEqual([send(late), send(late), send(entry(maint)), send(entry(shut)), send(entry("no-such-order")), send(entry(foreign))], ["not_assigned", "not_assigned", "received", "not_assigned", "not_assigned", "not_assigned"]);
+assert.deepEqual(lines(brief(id, { now, since: 0 }), "decide").field_reports_late.refs.map((r) => [r.workOrderId, r.late]), [[maint.id, { reason: "closed", to: "" }]]);
+assert.deepEqual(filed(), [maint.id, blindMaint.id]);
 // A report that cannot be read, and a photo that is no photo, on a work order that is theirs.
 assert.deepEqual([send(entry(repair, { end: "08:00" })), send(entry(repair, {}, { photos: [{ data: "data:image/svg+xml;base64,PHN2Zz4=" }] }))], ["invalid", "photo"]);
 const said = () => technicians.refusals(id, 0).map((r) => [r.reason, r.technician, r.workOrderId, r.workOrder, r.assignee]);
 assert.deepEqual(said(), [
   ["reassigned", "A. Martin", moved.id, `${num(moved)} · Fuite local technique`, "B. Durand"],
-  ["closed", "A. Martin", maint.id, `${num(maint)} · Entretien PAC`, "A. Martin"],
+  ["closed", "A. Martin", shut.id, `${num(shut)} · Purge du circuit`, "B. Durand"],
   // Neither names a work order of this team: nothing of another team's is kept or shown.
   ["unknown_order", "A. Martin", null, "", ""], ["unknown_order", "A. Martin", null, "", ""],
   ["invalid", "A. Martin", repair.id, `${num(repair)} · Dépannage PAC`, "A. Martin"],
@@ -105,7 +112,7 @@ assert.deepEqual([technicians.refusals("other", 0), count("gmao_field_refusals",
 b = brief(id, { now, since: 0 });
 assert.deepEqual(lines(b, "arrived").field_entries_refused.refs.map((r) => [r.type, r.reason, r.workOrderId, r.label, r.technician, r.assignee]), [
   ["field_refusal", "reassigned", moved.id, `${num(moved)} · Fuite local technique`, "A. Martin", "B. Durand"],
-  ["field_refusal", "closed", maint.id, `${num(maint)} · Entretien PAC`, "A. Martin", "A. Martin"],
+  ["field_refusal", "closed", shut.id, `${num(shut)} · Purge du circuit`, "A. Martin", "B. Durand"],
   ["field_refusal", "unknown_order", null, "A. Martin", "A. Martin", ""], ["field_refusal", "unknown_order", null, "A. Martin", "A. Martin", ""],
   ["field_refusal", "invalid", repair.id, `${num(repair)} · Dépannage PAC`, "A. Martin", "A. Martin"],
   ["field_refusal", "photo", repair.id, `${num(repair)} · Dépannage PAC`, "A. Martin", "A. Martin"],

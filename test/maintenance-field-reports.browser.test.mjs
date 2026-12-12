@@ -253,3 +253,68 @@ test("the field-report lines keep to the page at every width, in both themes", {
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Review 73-A. A report must not be lost because the office moved before the network did: one that arrives after
+// its work order was closed, or given to someone else, is kept for the owner when its technician held the order
+// during the visit. The owner must then read it knowing what the office did meanwhile, and that nothing was filed
+// and nothing changed on the order: said on its own line, in every language of the app.
+const LATE = {
+  decide: [{ code: "field_reports_late", count: 3, params: {}, refs: [
+    report("l1", { label: "OI_000100050 · Fuite groupe froid", late: { reason: "closed", to: "" } }),
+    report("l2", { label: "OI_000100051 · Vanne bloquée", signed: false, missing: ["acceptance"], late: { reason: "reassigned", to: "B. Durand" } }),
+    report("l3", { label: "OI_000100052 · Ventilateur en défaut", photos: 1, late: { reason: "reassigned", to: "" } }),
+  ] }, { code: "field_reports_to_read", count: 1, params: {}, refs: [report("l4", { label: "OI_000100009 · Contrôle des pressions" })] }],
+};
+const LATE_SAID = {
+  fr: ["3 comptes rendus de terrain arrivés après un changement sur leur intervention", "Arrivé après la clôture", "Arrivé après la réattribution à B. Durand", "Arrivé après le retrait de l’intervention à son technicien",
+    "Rien n’est classé et rien n’a changé sur l’intervention : lisez-le, puis classez-le au dossier ou écartez-le.", "Lire ce compte rendu"],
+  en: ["3 field reports arrived after their work order moved", "Arrived after the work order was closed", "Arrived after the work order was given to B. Durand", "Arrived after the work order was taken from its technician",
+    "Nothing is filed and nothing changed on the work order: read it, then file it in the dossier or set it aside.", "Read this report"],
+  es: ["3 informes de campo llegaron después de un cambio en su intervención", "Llegó después del cierre de la intervención", "Llegó después de la reasignación a B. Durand", "Llegó después de retirar la intervención a su técnico",
+    "No se ha archivado nada ni ha cambiado nada en la intervención: léalo y archívelo en el expediente o descártelo.", null],
+  zh: ["3 份现场报告在工单变更后才送达", "在工单关闭后送达", "在工单改派给 B. Durand 后送达", "在工单取消指派后送达", "尚未归档，工单也未作任何更改：请阅读后归入档案或搁置。", null],
+  ja: ["作業指示の変更後に届いた現場報告 3 件", "作業指示の完了後に到着", "作業指示が B. Durand さんに再割り当てされた後に到着", "作業指示の割り当て解除後に到着", "まだ整理されておらず、作業指示にも変更はありません。お読みのうえ、記録に整理するか、除外してください。", null],
+  ko: ["작업 지시가 변경된 뒤 도착한 현장 보고서 3건", "작업 지시가 종료된 뒤 도착", "작업 지시가 B. Durand 님에게 재배정된 뒤 도착", "작업 지시의 배정이 해제된 뒤 도착", "분류된 것도, 작업 지시에 바뀐 것도 없습니다. 읽은 뒤 문서철에 분류하거나 제외하세요.", null],
+  ru: ["Отчётов с объекта, пришедших после изменения заявки: 3", "Пришёл после закрытия заявки", "Пришёл после передачи заявки другому технику: B. Durand", "Пришёл после снятия заявки с техника",
+    "Ничего не подшито, и в заявке ничего не изменилось: прочтите его и подшейте в досье либо отложите.", null],
+};
+test("a report that arrived after its work order was closed or given to someone else waits on its own line, with what the office did meanwhile, in every language", { skip: !url, timeout: 240000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+  try {
+    const { page, errors, deps } = await page_(browser, 1440);
+    const why = async (li) => (await li.locator("[data-part=report-late]").count()) ? (await li.locator("[data-part=report-late]").innerText()).trim() : null;
+    for (const [locale, [head, closed, moved, taken, note, read]] of Object.entries(LATE_SAID)) {
+      await mount(page, deps, locale, LATE);
+      const late = line(page, "decide", 0);
+      assert.equal(await said(late), head, locale);
+      const items = await open(late);
+      assert.deepEqual([await why(items.nth(0)), await why(items.nth(1)), await why(items.nth(2))], [closed, moved, taken], locale);
+      // What it lacks is still said beside the reason; and the next step is the same for the three: read it.
+      assert.deepEqual([(await item(items.nth(0))).lacks, (await item(items.nth(1))).lacks === null, (await item(items.nth(0))).action, (await item(items.nth(1))).action, (await item(items.nth(2))).action], [null, false, note, note, note], locale);
+      assert.equal(await items.nth(0).locator("[data-part=report-late]").getAttribute("data-tone"), "warning");
+      if (read) assert.deepEqual((await item(items.nth(1))).buttons, [read], locale);
+      // An ordinary report on the line below carries no such reason.
+      assert.equal(await why((await open(line(page, "decide", 1))).nth(0)), null, locale);
+      assert.doesNotMatch(await page.locator("#app").innerText(), /\{\w+\}|companyScreen\.|reassigned|field_reports_late/, locale);
+      if (locale !== "fr" && locale !== "en") continue;
+      await (await open(late)).nth(1).locator(".brief-action button").click();
+      assert.deepEqual(await page.evaluate(() => window.__opened), [["report", "source-l2"]], locale);
+      for (const theme of ["dark", "light"]) for (const width of [1440, 720, 420]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await page.evaluate((x) => document.documentElement.setAttribute("data-theme", x), theme);
+        await open(late);
+        await waitForFonts(page);
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+        const wide = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth, ...[...document.querySelectorAll(".brief-item, .brief-ref small, .brief-action")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)]);
+        assert.deepEqual([wide[0] <= wide[1], wide.slice(2)], [true, []], `${locale} ${theme} ${width}: ${wide.join(" ")}`);
+        if (shots && width !== 420) {
+          mkdirSync(shots, { recursive: true });
+          await page.waitForTimeout(400); // a theme's colours fade in
+          await page.screenshot({ path: `${shots}/field-reports-late-${locale}-${theme}-${width}.png`, fullPage: true });
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
+    assert.deepEqual([errors, await page.evaluate(() => window.__thrown)], [[], []]);
+  } finally { await browser.close(); }
+});

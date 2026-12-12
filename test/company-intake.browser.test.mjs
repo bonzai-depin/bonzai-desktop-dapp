@@ -544,3 +544,69 @@ test(
     }
   },
 );
+
+// Reviews 72-A and 73-A. Where the owner decides a technician's report, two things about it are said beside the
+// row, because each changes what the decision means: it arrived after the office closed its work order or gave it to
+// someone else (so nothing was filed and nothing changed on the order), or the technician sent it again and the
+// later send stands in its place (so there is nothing left to decide on this one).
+const LATE_WORDS = {
+  fr: ["Arrivé après la réattribution à B. Durand · Rien n’est classé et rien n’a changé sur l’intervention : lisez-le, puis classez-le au dossier ou écartez-le.", "Arrivé après la clôture · Rien n’est classé et rien n’a changé sur l’intervention : lisez-le, puis classez-le au dossier ou écartez-le.", "Remplacé par un envoi plus récent du technicien"],
+  en: ["Arrived after the work order was given to B. Durand · Nothing is filed and nothing changed on the work order: read it, then file it in the dossier or set it aside.", "Arrived after the work order was closed · Nothing is filed and nothing changed on the work order: read it, then file it in the dossier or set it aside.", "Replaced by a later report from the technician"],
+};
+for (const [locale, words] of Object.entries(LATE_WORDS)) test(
+  `the review says that a field report arrived after its work order moved, and that one was replaced by a later send (${locale})`,
+  { skip: !url, timeout: 120000 },
+  async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+    const shots = process.env.BONZAI_SHOTS_DIR;
+    try {
+      for (const theme of ["dark", "light"]) for (const width of [1440, 720, 420]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } }), errors = [];
+        page.setDefaultTimeout(8000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.goto(url + "/src/assets/tokens.css");
+        await page.setContent(
+          `<html data-theme="${theme}"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-4);background:var(--bz-bg);color:var(--bz-text);font-family:var(--bz-font-sans)}</style><div id="fixture"></div></html>`,
+        );
+        await page.evaluate(async ([servedDeps, locale]) => {
+          const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+          const { default: Intake } = await import("/src/components/company/CompanyIntake.vue");
+          const componentSource = await (await fetch("/src/components/company/CompanyIntake.vue")).text();
+          const { i18n } = await import(componentSource.match(/from\s*["']([^"']*\/i18n\/index\.js[^"']*)["']/)[1]);
+          i18n.setLocale(locale);
+          const text = "Compte rendu de terrain\nIntervention : OI-0007 · Vanne bloquée\nTravaux réalisés : Remplacement du joint, essai en charge.";
+          const report = (id, name, late, extra = {}) => ({ id, name, status: "review", cursor: 1, chunkCount: 1, text,
+            metadata: { capture: { kind: "field_report", site: "SITE NORD", workOrderId: "wo", technician: "A. Martin", photos: [], checked: true, missing: [], ...(late ? { late } : {}) } },
+            actions: [{ id: `${id}-a`, revision: 1, status: "review", decision: null, reason: null, error: "A capture from the field waits for your reading.",
+              data: { type: "maintenance_document", data: { title: "Vanne bloquée", site: "SITE NORD", occurredOn: "2026-11-18" }, confidence: 1, evidence: "Remplacement du joint, essai en charge." }, ...extra }] });
+          const sources = [report("s1", "Compte rendu · A. Martin · réattribuée", { reason: "reassigned", to: "B. Durand" }), report("s2", "Compte rendu · A. Martin · close", { reason: "closed", to: "" }),
+            report("s3", "Compte rendu · A. Martin · remplacé", null, { status: "dismissed", decision: "replaced_report", error: null }), report("s4", "Compte rendu · A. Martin · ordinaire", null)];
+          window.electronAPI = { db: { companyIntake: {
+            snapshot: async () => ({ sources, mailboxes: [], counts: [{ status: "review", count: 4 }] }),
+            readSource: async (_company, { id }) => sources.find((s) => s.id === id),
+            onChanged: () => () => {},
+          }, gmao: { fieldPhotos: async () => [] } } };
+          createApp({ render: () => h(Intake, { companyId: "team" }) }).mount("#fixture");
+        }, [await servedDepsVersion(url), locale]);
+        const note = async (name) => {
+          await page.getByRole("button", { name }).click();
+          await page.locator(".intake-action").first().waitFor();
+          await page.waitForFunction((n) => document.querySelector("#fixture")?.innerText.includes(n), name === "réattribuée" ? "B. Durand" : "Vanne bloquée");
+          return (await page.locator(".intake-note").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
+        };
+        assert.deepEqual(await note(/réattribuée/), [words[0]], `${theme} ${width}`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${theme} ${width} overflows`);
+        if (shots && width !== 420) await page.locator(".intake-action").first().locator("xpath=..").screenshot({ path: `${shots}/intake-report-late-${locale}-${theme}-${width}.png`, animations: "disabled" });
+        assert.deepEqual(await note(/close/), [words[1]], `${theme} ${width}`);
+        assert.deepEqual(await note(/remplacé/), [words[2]], `${theme} ${width}`);
+        // An ordinary report carries neither.
+        assert.deepEqual(await note(/ordinaire/), [], `${theme} ${width}`);
+        assert.doesNotMatch(await page.locator("#fixture").innerText(), /companyScreen\.|\{name\}|replaced_report|reassigned/);
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  },
+);

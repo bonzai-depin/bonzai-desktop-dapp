@@ -149,6 +149,8 @@ function worded(l) {
       field_reports_incomplete: counted(i18n.t("companyScreen.briefReportsIncomplete", p), l.count),
       field_reports_filed: counted(i18n.t("companyScreen.briefReportsFiled", p), l.count),
       field_reports_times: counted(i18n.t("companyScreen.briefReportsTimes", p), l.count),
+      // Review 73-A: a report that reached the office after its work order was closed or given to someone else.
+      field_reports_late: counted(i18n.t("companyScreen.briefReportsLate", p), l.count),
       field_entries_refused: counted(i18n.t("companyScreen.briefEntriesRefused", p), l.count),
       calendar_visits_held: counted(i18n.t("companyScreen.briefCalendarHeld", p), l.count),
       calendar_writes_failed: counted(i18n.t("companyScreen.briefCalendarFailed", p), l.count),
@@ -528,6 +530,9 @@ const TIMES = { visit_ahead: "briefReportTimesAhead", visit_early: "briefReportT
 const hourOf = (clock) => (/^\d{2}:\d{2}$/.test(clock || "") ? new Intl.DateTimeFormat(i18n.state.locale, { ...shortTime(i18n.state.locale), timeZone: "UTC" }).format(new Date(`2024-01-01T${clock}:00Z`)) : "");
 const reportTimes = (r) => (Array.isArray(r.missing) ? r.missing : []).filter((m) => TIMES[m])
   .map((m) => i18n.t(`companyScreen.${TIMES[m]}`, { date: fullDay(r.day), end: hourOf(r.end), opened: fullDay(r.openedOn) })).join(" ");
+// A report that arrived after the office moved its work order: what the office did meanwhile, in the owner's words.
+const reportLate = (r) => (!r.late ? "" : r.late.reason === "closed" ? i18n.t("companyScreen.reportLateClosed")
+  : r.late.to ? i18n.t("companyScreen.reportLateReassigned", { name: r.late.to }) : i18n.t("companyScreen.reportLateUnassigned"));
 // An entry the receiving device refused: why, and where the report is now.
 const refusalNote = (r) => i18n.t(`companyScreen.${{ closed: "briefRefusedClosed", reassigned: r.assignee ? "briefRefusedReassigned" : "briefRefusedUnassigned", unknown_order: "briefRefusedUnknown", photo: "briefRefusedPhoto" }[r.reason] || "briefRefusedInvalid"}`, { name: r.technician, assignee: r.assignee });
 const refusalNext = (r) => [i18n.t("companyScreen.briefRefusedKept", { name: r.technician }), r.reason === "reassigned" ? i18n.t("companyScreen.briefRefusedResend") : ""].filter(Boolean).join(" ");
@@ -819,6 +824,7 @@ async function decide(l, decision, reason) {
                 <small v-else-if="historyNote(r)">{{ historyNote(r) }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
                 <small v-if="r.type === 'calendar_hold' && r.standIn" class="brief-deadline" data-tone="warning" data-part="stand-in">{{ i18n.t("companyScreen.standInRun") }}</small>
+                <small v-if="r.type === 'field_report' && reportLate(r)" class="brief-deadline" data-tone="warning" data-part="report-late">{{ reportLate(r) }}</small>
                 <small v-if="reportLacks(r)" class="brief-deadline" data-tone="warning" data-part="report-lacks">{{ reportLacks(r) }}</small>
                 <small v-if="r.type === 'field_report' && reportTimes(r)" class="brief-deadline" data-tone="warning" data-part="report-times">{{ reportTimes(r) }}</small>
               </button>
@@ -827,7 +833,7 @@ async function decide(l, decision, reason) {
                 <div v-if="r.workOrderId" class="brief-actions"><button class="bz-btn bz-btn--sm" @click="emit('open-order', r.workOrderId)">{{ i18n.t("companyScreen.briefOpenOrder") }}</button></div>
               </div>
               <div v-if="r.type === 'field_report'" class="brief-action">
-                <small>{{ reportLacks(r) ? i18n.t("companyScreen.briefReportIncompleteNote") : reportTimes(r) ? i18n.t("companyScreen.briefReportTimesNote") : ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
+                <small>{{ r.late ? i18n.t("companyScreen.reportLateNote") : reportLacks(r) ? i18n.t("companyScreen.briefReportIncompleteNote") : reportTimes(r) ? i18n.t("companyScreen.briefReportTimesNote") : ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
                 <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" @click="emit('open-report', r.sourceId)">{{ ui("Lire ce compte rendu") }}</button></div>
               </div>
               <!-- Regulated outputs: the block that shows the record, and for a maintenance that is due, its work order on the owner's click. -->

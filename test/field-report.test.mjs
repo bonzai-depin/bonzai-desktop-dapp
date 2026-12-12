@@ -147,6 +147,12 @@ test("a kept report says it was checked only when the receiving device said so, 
   assert.deepEqual(said({ checked: true, photoRequired: true, missing: [], photos: [drawn] }), { checked: true, photoRequired: true, missing: ["photo"] });
   assert.deepEqual(said({ checked: true, missing: [], report: { ...report, signature: { name: "", signed: false } }, photos: [photo] }).missing, ["acceptance"]);
   assert.deepEqual(said({ checked: true, missing: ["photo"], photos: [drawn] }).missing, []);
+  // Review 73-A. That it arrived after its work order was closed or given to someone else is the receiving device's
+  // finding as well: read only from a report it checked, one of the two reasons, and a name only for the second.
+  const lateOf = (input) => captureMetadata({ ...base, ...input }).late;
+  assert.deepEqual([lateOf({ late: { reason: "closed" } }), lateOf({ checked: true }), lateOf({ checked: true, late: { reason: "lost" } }), lateOf({ checked: true, late: "closed" })], [undefined, undefined, undefined, undefined]);
+  assert.deepEqual([lateOf({ checked: true, late: { reason: "closed", to: "B. Durand" } }), lateOf({ checked: true, late: { reason: "reassigned", to: " B.  Durand " } }), lateOf({ checked: true, late: { reason: "reassigned" } })],
+    [{ reason: "closed", to: "" }, { reason: "reassigned", to: "B. Durand" }, { reason: "reassigned", to: "" }]);
   // The instants its times are judged against are the device's too: read only from a report it checked.
   const late = { receivedAt: Date.UTC(2026, 10, 18, 9), openedAt: Date.UTC(2026, 10, 1), zone: "UTC", photos: [photo, drawn] };
   assert.deepEqual(said({ ...late, checked: true }).missing, ["visit_ahead"]);

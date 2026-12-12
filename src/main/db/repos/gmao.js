@@ -982,7 +982,11 @@ export function updateWorkOrder(companyId, id, input = {}) {
         previous: current.scheduledAt,
         scheduledAt: input.scheduledAt ?? current.scheduledAt,
         durationMinutes: input.durationMinutes ?? current.durationMinutes,
-        assigneeHuman: input.assigneeHuman ?? current.assigneeHuman,
+        // Who holds it once this is saved (nobody, when it is taken from its technician), and who held it until
+        // then: a report from the field that arrives after the order moved is judged on these entries
+        // (gmaoTechnicianLinks.heldDuring).
+        assigneeHuman: input.assigneeHuman !== undefined ? input.assigneeHuman : current.assigneeHuman,
+        previousAssigneeHuman: current.assigneeHuman ?? null,
       },
     });
   if (input.note || input.evidence)
@@ -1124,7 +1128,7 @@ export function transitionWorkOrder(companyId, id, toStatus, input = {}) {
     actorRole: input.actorRole,
     actorName: input.actorName,
     note: input.notes || input.note,
-    evidence: input,
+    evidence: input.assigneeHuman !== undefined ? { ...input, previousAssigneeHuman: current.assigneeHuman ?? null } : input,
     happenedAt: now,
   });
   const updated = getWorkOrder(companyId, id);

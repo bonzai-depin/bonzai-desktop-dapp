@@ -22,7 +22,9 @@ import { technicianCopy } from "../../../src/shared/technicianPage.js";
  * reading it. Lacking the photo its maintenance plan asks for, the phone says so before the technician leaves the
  * site, with no signal; sent as it is, it is not filed: it is raised to the owner with what it lacks, and the phone
  * shows the device's finding. Completed from the phone, with nothing retyped, it takes the place of the one that
- * waited and is filed. Every record is synthetic, and nothing leaves this machine.
+ * waited and is filed. And a report typed in the plant room for a work order the office cancelled meanwhile is not
+ * lost: the device takes it and keeps it for the owner's reading, with what happened. Every record is synthetic, and
+ * nothing leaves this machine.
  */
 const { db } = get();
 const id = "arrival", now = Date.now(), t = technicianCopy("fr");
@@ -186,6 +188,36 @@ try {
     [["gmao.fieldEntry.filed", false], ["gmao.fieldEntry.received", false], ["gmao.fieldEntry.filed", true]]);
   // Receiving and filing a report sends nothing, plans nothing and closes nothing.
   assert.deepEqual([{ outbox: count("gmao_outbox"), actions: count("gmao_actions") }, states()], [quiet, before]);
+
+  // ── Closed by the office while the technician was in the plant room (review 73-A). ────────────────────────────
+  // A third job, given to the technician two days ago; the phone learns of it while it still has a signal.
+  const noise = gmao.createWorkOrder(id, { siteId: north.id, title: "Bruit ventilation", assigneeHuman: "A. Martin" });
+  db.prepare("UPDATE gmao_work_orders SET reported_at=?, created_at=? WHERE id=?").run(now - 2 * 86400000, now - 2 * 86400000, noise.id);
+  db.prepare("UPDATE gmao_work_order_events SET happened_at=? WHERE work_order_id=?").run(now - 2 * 86400000, noise.id);
+  await page.reload();
+  await page.getByRole("button", { name: /Bruit ventilation/ }).waitFor();
+  await signal(false);
+  await fill(/Bruit ventilation/, "Roulement du ventilateur remplacé, essai concluant.");
+  await page.getByRole("button", { name: t.send, exact: true }).click();
+  await page.getByText(t.s_waiting, { exact: true }).waitFor();
+  // Meanwhile the client calls and the office cancels the work order. The phone knows nothing of it.
+  gmao.transitionWorkOrder(id, noise.id, "cancelled", { notes: "Annulée par le client au téléphone", actorName: "Owner", notifyCustomer: false });
+  const asLeft = () => JSON.stringify([db.prepare("SELECT * FROM gmao_work_orders WHERE id=?").get(noise.id), db.prepare("SELECT count(*) n FROM gmao_work_order_events WHERE work_order_id=?").get(noise.id).n]);
+  const left = asLeft(), calm = { outbox: count("gmao_outbox"), actions: count("gmao_actions") };
+  await signal(true);
+  await until(() => count("gmao_field_entries") === 4, "the device to take the report of the cancelled work order");
+  // The phone is answered as for any report, and shows it; the job has left its list.
+  assert.equal(wire.answers.at(-1), '{"status":"received","missing":[]}');
+  await page.getByRole("button", { name: /Bruit ventilation/ }).waitFor({ state: "detached" });
+  assert.deepEqual(await page.locator("li.card").evaluateAll((list) => list.map((li) => li.querySelector("span").textContent)), [t.gotComplete, t.gotComplete, t.gotComplete]);
+  await shot("technician-phone-late-fr-375");
+  // The office: the only account of that visit is in, kept for the owner's reading with what happened meanwhile.
+  // Complete as it is, it is not filed by code, nothing was refused, and the order is as the office left it.
+  const kept73 = sources().find((s) => s.capture.workOrderId === noise.id);
+  assert.deepEqual([kept73.status, kept73.capture.missing, kept73.capture.late, decisions(kept73), archives(noise).length, technicians.refusals(id, 0)], ["review", [], { reason: "closed", to: "" }, [["review", null]], 0, []]);
+  assert.deepEqual(lines("decide").map((l) => [l.code, l.count, l.refs[0].workOrderId, l.refs[0].sourceId, l.refs[0].late]), [["field_reports_late", 1, noise.id, kept73.id, { reason: "closed", to: "" }]]);
+  assert.match(audit.all(id).find((a) => a.action === "gmao.fieldEntry.received").note, /arrivé après la clôture de son intervention, en attente de votre lecture\.$/);
+  assert.deepEqual([asLeft(), { outbox: count("gmao_outbox"), actions: count("gmao_actions") }], [left, calm]);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

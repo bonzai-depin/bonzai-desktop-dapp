@@ -323,6 +323,10 @@ test("a technician's report names a work order that is theirs, has its times in 
 // must never lose a report it already decided.
 test("the phone is told what each plan asks and what its own report lacks; a report sent again to complete it takes the place of the one still waiting, and one decided or filed is never replaced", () =>
   runFixture("test/fixtures/company/field-report-resend.js", /Field report resend passed/));
+// Review 73-A. The only account of a visit that took place must not stay on a phone because the office closed the
+// work order, or gave it to a colleague, before the phone found a signal.
+test("a report that arrives after its work order was closed or given to someone else is kept for the owner when its technician held the order during the visit, never filed by code and changing nothing on the order; one who never held it is refused", () =>
+  runFixture("test/fixtures/company/field-report-late.js", /Field report late passed/));
 // The recorded connector road: the product's own code from a client's mail to the visit in the calendar, against
 // stand-in providers on this machine. The business reason is trust before the owner's real accounts are connected:
 // each leg sends what it says, to whom the owner approved, once, and a rehearsal is never read as a delivery.
