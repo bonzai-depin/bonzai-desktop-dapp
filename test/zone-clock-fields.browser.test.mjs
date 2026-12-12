@@ -16,6 +16,7 @@ import { guardLocalServers } from './helpers/local-servers.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { standInRecordFlow } from './helpers/record-flow.mjs';
 import { clockAt, instantAt, noonOf, dateIn, clockWords } from '../src/shared/proposalDay.js';
 import { placesOf, literal, cutWords, watchZoneIds, zoneIdsSaid, nextSkipped } from './helpers/zone-place.mjs';
 import { waitForFonts } from './helpers/fonts-loaded.mjs';
@@ -39,6 +40,7 @@ async function blank(browser, timezoneId, { theme = 'dark', width = 1440, at = n
   const page = await context.newPage(), errors = [];
   // No screen of this file says a zone the way a program does: each test's `errors` would hold it (review 65).
   await watchZoneIds(page, errors);
+  await standInRecordFlow(page); // an open work order's dossier reads its follow-up from the bridge
   // A test that reads "today" sets the instant it is read at: timers still run.
   if (at != null) await page.clock.setFixedTime(at);
   page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);

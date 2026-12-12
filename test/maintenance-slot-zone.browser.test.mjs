@@ -103,6 +103,10 @@ test("the brief names the contract's zone in the app's language, as a place's ti
     // The brief's own sentence, above the card, writes the hour the same way.
     assert.match((await page.locator('.brief-action small').first().textContent()).replace(/\s+/g, ' '), new RegExp(`(?<!\\d)9:00 AM ${literal(`(${place})`)}`), 'and in the line that proposes the slot');
     const shown = await page.locator('#app').innerText();
+    // Review 63, D5: one way of writing a slot's hour everywhere on the card and its line. An English card that says
+    // "9:00 AM" in one sentence and "09:00 AM" in the next reads as two different hours.
+    assert.deepEqual(shown.match(/(?<!\d)0\d:\d{2}\s?[AP]M/g) || [], []);
+    assert.equal((shown.match(/(?<!\d)9:00\sAM/g) || []).length >= 2, true, 'the line and the card both say the hour');
     assert.equal(shown.includes(french), false, 'not in the browser\'s language');
     assert.deepEqual(await zoneIdsSaid(page), [], 'and never the identifier');
     assert.deepEqual(errors, []);

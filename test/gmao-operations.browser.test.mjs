@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { standInRecordFlow } from "./helpers/record-flow.mjs";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 import { keepLocal } from './helpers/local-host.mjs';
 import { guardLocalServers } from './helpers/local-servers.mjs';
@@ -22,6 +23,7 @@ test(
       page.setDefaultTimeout(12000);
       page.on("pageerror", (e) => { errors.push(e.message); console.error("UI error:",e.message); });
       await keepLocal(page);
+      await standInRecordFlow(page); // an open work order's dossier reads its follow-up from the bridge
       await page.goto(`${url}/src/assets/tokens.css`);
       await page.setContent(
         '<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:28px;background:var(--bz-canvas);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}@media(max-width:700px){body{padding:16px}}</style></head><body><main id="app"></main></body></html>',

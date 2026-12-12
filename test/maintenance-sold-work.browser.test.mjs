@@ -15,6 +15,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { standInRecordFlow } from './helpers/record-flow.mjs';
 import { waitForFonts } from './helpers/fonts-loaded.mjs';
 
 const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
@@ -48,6 +49,7 @@ const WORDS = {
 async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 1440, sold = SOLD, contractRate = null, view = 'cockpit' } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 1000 }, timezoneId: 'America/Martinique', locale: 'fr-FR' });
   const page = await context.newPage(), errors = [];
+  await standInRecordFlow(page); // an open work order's dossier reads its follow-up from the bridge
   page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
@@ -105,6 +107,10 @@ for (const locale of ['fr', 'en'])
       const w = WORDS[locale], { page, errors, context } = await maintenance(browser, { locale });
       // ── Priced there: the amount the case holds so far, said with what it is, and why no quote is made here.
       await page.evaluate(() => window.__open('wo1'));
+      // The work order's dossier draws from the bridge's follow-up of the record: it shows no failure of its own in
+      // this page (a page with no such bridge drew "Redémarrez BonzAI pour activer le suivi des dossiers." in red).
+      await dossier(page).locator('.record-flow').first().waitFor({ state: 'attached' });
+      assert.equal(await dossier(page).locator('.record-error').count(), 0);
       const line = dossier(page).locator('[data-sold=pricing]');
       await line.waitFor();
       assert.deepEqual(await texts(line.locator('strong, small')), [w.pricing, w.why]);
