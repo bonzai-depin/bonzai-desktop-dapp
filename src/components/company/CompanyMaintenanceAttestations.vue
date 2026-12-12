@@ -77,6 +77,10 @@ const nameFirst = computed(() => (owner.value.trim() ? "" : t("approvalNameFirst
 const refusal = (e) => (/No completed maintenance is on record/.test(String(e?.message || e)) ? t("attestNoLast") : /Name who prepares/.test(String(e?.message || e)) ? t("approvalNameFirst") : operationError(e, i18n.state.locale));
 // Whether an attestation was prepared here for that maintenance, and otherwise the day it is to be handed over by.
 const handed = (row) => (!row.last ? "" : row.prepared ? t("attestMade", { date: day(row.prepared.date), name: row.prepared.by }) : t("attestOwed", { date: day(row.attestBy) }));
+// How much of the page the technician's filed report already fills: the six items, counted, so the owner knows
+// before printing what is left to write by hand. A visit reported in free text only says that it holds none.
+const counted = (forms, count) => { const v = String(forms).split(" | "); return v[Number(count) === 1 ? 0 : Math.min(1, v.length - 1)]; };
+const items = (row) => { const held = Number(row.last?.itemsHeld) || 0; return held ? counted(t("attestItemsHeld", { count: held }), held) : t("attestItemsNone"); };
 // The printed document's words, in the reader's language: main writes them into the page, escaped.
 const documentWords = () => Object.fromEntries(ATTESTATION_WORDS.map((key) => [key, t(`attestDoc${key[0].toUpperCase()}${key.slice(1)}`)]));
 
@@ -135,6 +139,7 @@ async function prepare(row) {
                   <span :class="{ 'att-flag': !row.last }">{{ last(row) }}</span>
                   <span v-if="row.last" :class="{ 'att-flag': row.late }">{{ due(row) }}</span>
                   <span v-if="row.last" data-part="handed">{{ handed(row) }}</span>
+                  <span v-if="row.last" data-part="items">{{ items(row) }}</span>
                 </div>
                 <div v-if="row.last || row.scope === 'unknown'" class="att-actions">
                   <button v-if="row.scope === 'unknown'" v-tip="t('attestPowerTip')" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="powering === row.assetId" @click="askPower(row)">{{ t("attestPowerEnter") }}</button>

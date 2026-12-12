@@ -136,6 +136,12 @@ const words = Object.fromEntries(ATTESTATION_WORDS.map((key) => [key, `[${key}]`
 const page = attestations.page(id, { assetId: pac.id, operator: { name: "Atelier Froid", address: "1 rue des Essais", siret: "12345678901234" }, words, lang: "fr", preparedBy: "Owner", now: now + DAY_ });
 const boxes = [...page.html.matchAll(/<div class="box"><b>\[(\w+)\]<\/b>(?:<p>([^<]*)<\/p>)?<\/div>/g)].map((m) => [m[1], m[2] ?? null]);
 assert.deepEqual(boxes, [["checks", annex.checks], ["instruments", annex.instruments], ["measures", annex.measures], ["faults", null], ["actions", "Nettoyage de l’évaporateur"], ["advice", null]]);
+// Before printing, the list says how much of that the technician wrote: four of the six here. The owner then knows
+// two are left to write by hand. A maintenance whose report holds none says none, and another team's reads nothing.
+const listedRows = attestations.listed(id, { now: now + DAY_ }).rows;
+assert.deepEqual(listedRows.filter((r) => r.last).map((r) => [r.assetId, r.last.workOrderId, r.last.itemsHeld]), [[pac.id, maint.id, 4]]);
+assert.deepEqual(attestations.standing(id, { now: now + DAY_ }).rows.map((r) => r.last?.itemsHeld), listedRows.map(() => undefined), "the brief's reading carries none of it");
+assert.throws(() => attestations.listed("missing"), /Team not found/);
 
 // Nothing was sent, scheduled or prepared for anyone by any of this.
 assert.deepEqual({ outbox: count("gmao_outbox"), actions: count("gmao_actions") }, quiet);

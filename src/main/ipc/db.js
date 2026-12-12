@@ -736,7 +736,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:noteFluidYear", (_e, companyId, input) => { try { return gmaoFluidForms.noteYear(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:noteFluidSheet", (_e, companyId, input) => { try { return gmaoFluidForms.notePrepared(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   // Two-year maintenance attestations: read from the completed preventive work orders, printed here. Nothing is sent.
-  ipcMain.handle("db:gmao:attestations", (_e, companyId) => gmaoAttestations.standing(companyId));
+  ipcMain.handle("db:gmao:attestations", (_e, companyId) => gmaoAttestations.listed(companyId));
   ipcMain.handle("db:gmao:prepareAttestation", async (_e, companyId, input) => {
     // Logged once the page is printed: a print that fails leaves no "prepared" in the log.
     const made = gmaoAttestations.page(companyId, input || {});

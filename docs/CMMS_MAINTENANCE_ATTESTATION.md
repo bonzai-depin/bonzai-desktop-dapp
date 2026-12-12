@@ -78,6 +78,15 @@ entretien, qui n’est pas demandée par l’annexe.
   remet à l’impression le fichier embarqué (`src/services/company/pageTypeface.js`), et rien d’autre
   n’est accepté à sa place (ni adresse, ni autre contenu). Aucune ressource n’est demandée au
   réseau ; sans la police, la page s’imprime dans celle du système.
+- **Avant d’imprimer**, chaque ligne dit ce que le compte rendu classé du technicien remplit déjà :
+  « 4 rubriques sur 6 renseignées par le technicien », ou « Le compte rendu de la visite ne
+  renseigne aucune des 6 rubriques : elles sont à écrire à la main ». Le propriétaire sait ainsi ce
+  qu’il lui reste à écrire. Seul un compte rendu classé compte ; celui qui attend sa lecture ne
+  remplit rien. Le point du jour ne lit pas ce décompte (`listed` le calcule pour le bloc seul).
+- **Rubriques écrites en entier** (600 caractères chacune) : la page passe sur une deuxième
+  feuille. Aucune rubrique n’est coupée par le saut de page et le cadre de signature reste d’un
+  seul tenant ; quand il atteint le bas d’une feuille, il passe entier sur la suivante. Un compte
+  rendu libre long en plus peut demander une troisième feuille.
 
 ## Ce que dit le point du jour
 
@@ -137,7 +146,9 @@ l’équipement et son site, cite la fiche dont elle vient et ouvre le bloc sur 
 - `src/main/db/repos/gmaoAttestations.js` : lecture des dossiers de l’équipe, journal.
 - `src/components/company/CompanyMaintenanceAttestations.vue` : la liste et la préparation.
 - `test/maintenance-attestation.test.mjs`, `test/fixtures/company/maintenance-attestations.js`,
-  `test/maintenance-attestations.browser.test.mjs`.
+  `test/maintenance-attestations.browser.test.mjs` (dont l’impression de la page aux six rubriques
+  pleines, lue feuille par feuille, qui ne demande pas de serveur).
+- Le décompte des rubriques : `test/fixtures/company/field-report-checks.js`.
 - Point du jour : `src/shared/regulatedDue.js` (les règles), `src/main/db/repos/gmaoRegulated.js`
   (lecture, « Planifier l’entretien »), `test/regulated-due.test.mjs`,
   `test/fixtures/company/regulated-brief.js`, `test/maintenance-regulated-brief.browser.test.mjs`.

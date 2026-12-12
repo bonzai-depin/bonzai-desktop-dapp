@@ -5,6 +5,7 @@ import { dateIn } from "../../../shared/proposalDay.js";
 import { normalizeOperator } from "../../../shared/cerfa15497.js";
 import { maintenanceStanding, attestationHtml, ATTESTATION_WORDS } from "../../../shared/maintenanceAttestation.js";
 import { captureMetadata } from "../../../shared/fieldCapture.js";
+import { ANNEX_ITEMS } from "../../../shared/fieldReport.js";
 
 /**
  * The two-year maintenance of the team's equipment, read from its completed preventive work orders, and the
@@ -46,12 +47,27 @@ export function standing(companyId, { now = Date.now() } = {}) {
  * What the technician wrote under the six annex items in the report filed for a work order: the latest filed report
  * that carries any. Null when the visit was reported in free text only, and the page then leaves its boxes blank.
  */
-export function reportAnnex(companyId, workOrderId) {
-  const rows = db().prepare(`SELECT s.data FROM company_intake_actions a JOIN company_intake_sources s ON s.id=a.source_id
-    WHERE a.company_id=? AND a.status='applied' AND json_extract(s.data,'$.metadata.capture.kind')='field_report' AND json_extract(s.data,'$.metadata.capture.workOrderId')=?
-    ORDER BY a.decided_at DESC, a.rowid DESC LIMIT 20`).all(companyId, String(workOrderId || ""));
-  for (const r of rows) { const annex = captureMetadata(parse(r.data).metadata?.capture)?.report?.annex; if (annex) return annex; }
-  return null;
+export function reportAnnex(companyId, workOrderId) { return filedAnnexes(companyId, [workOrderId]).get(String(workOrderId || "")) || null; }
+// One reading for the page and for the list: of each of these work orders, the items of its latest filed report
+// that carries any. A report that waits for the owner, or was set aside, fills nothing.
+function filedAnnexes(companyId, workOrderIds) {
+  const wanted = [...new Set(workOrderIds.map((v) => String(v || "")).filter(Boolean))], found = new Map();
+  if (!wanted.length) return found;
+  const rows = db().prepare(`SELECT json_extract(s.data,'$.metadata.capture.workOrderId') AS wo, s.data FROM company_intake_actions a JOIN company_intake_sources s ON s.id=a.source_id
+    WHERE a.company_id=? AND a.status='applied' AND json_extract(s.data,'$.metadata.capture.kind')='field_report' AND json_extract(s.data,'$.metadata.capture.workOrderId') IN (SELECT value FROM json_each(?))
+    ORDER BY a.decided_at DESC, a.rowid DESC`).all(companyId, JSON.stringify(wanted));
+  for (const r of rows) { if (found.has(r.wo)) continue; const annex = captureMetadata(parse(r.data).metadata?.capture)?.report?.annex; if (annex) found.set(r.wo, annex); }
+  return found;
+}
+
+/**
+ * The list the attestation block shows. Each line with a completed maintenance also says how many of the six
+ * items the technician's filed report holds (`last.itemsHeld`), so the owner knows before printing what is left
+ * to write by hand. Kept out of `standing`, which the brief reads at each load and which needs none of it.
+ */
+export function listed(companyId, { now = Date.now() } = {}) {
+  const s = standing(companyId, { now }), annexes = filedAnnexes(companyId, s.rows.map((r) => r.last?.workOrderId));
+  return { ...s, rows: s.rows.map((r) => (r.last ? { ...r, last: { ...r.last, itemsHeld: ANNEX_ITEMS.filter((key) => annexes.get(r.last.workOrderId)?.[key]).length } } : r)) };
 }
 
 export function page(companyId, { assetId, operator, preparedBy, words, lang, now, font } = {}) {

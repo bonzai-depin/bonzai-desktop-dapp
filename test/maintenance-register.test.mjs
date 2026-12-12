@@ -319,6 +319,12 @@ test("a technician's report is checked against its work order on arrival: comple
 // neither may pass in silence. And the attestation of a maintenance states six things only the technician knows.
 test("a technician's report names a work order that is theirs, has its times in order and carries the six items of its attestation; what is refused is said with the reason", () =>
   runFixture("test/fixtures/company/field-report-checks.js", /Field report checks passed/));
+// Review 71-B. The owner reads, before printing, how many of the six items the technician's report holds: the window
+// must be handed the list that counts them, not the brief's reading, which carries none.
+test("the attestation list the window is handed says how many of the six items each maintenance's report holds", () => {
+  const ipc = fs.readFileSync(new URL("../src/main/ipc/db.js", import.meta.url), "utf8");
+  assert.match(ipc, /ipcMain\.handle\("db:gmao:attestations", \(_e, companyId\) => gmaoAttestations\.listed\(companyId\)\);/);
+});
 // Review 72-A. The technician completes a report on site, so the office must not read the same visit twice, and
 // must never lose a report it already decided.
 test("the phone is told what each plan asks and what its own report lacks; a report sent again to complete it takes the place of the one still waiting, and one decided or filed is never replaced", () =>
