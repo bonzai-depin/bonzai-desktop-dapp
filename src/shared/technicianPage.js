@@ -642,11 +642,15 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     kids.forEach(function (k) { if (k) root.appendChild(k); });
   }
 
-  window.addEventListener("online", function () { bar(); flush(); load(); });
+  // The page's worker keeps it on the phone, to open it again with no signal. A first attempt can fail on a weak
+  // signal: it is tried again when the signal returns and at each sending pass, until it holds.
+  var held = false;
+  function holdPage() { if (!held && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(function () { held = true; }, function () {}); }
+  window.addEventListener("online", function () { bar(); flush(); load(); holdPage(); });
   window.addEventListener("offline", bar);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) flush(); });
-  setInterval(flush, 30000);
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+  setInterval(function () { flush(); holdPage(); }, 30000);
+  holdPage();
   bar(); render(); refresh().then(load).then(flush);
 })();
 `;

@@ -287,3 +287,16 @@ test("the phone page's shell, words and script are one version, and the worker k
   assert.match(TECHNICIAN_WORKER_JS, new RegExp(`NAME = "bz-field:${v}:" \\+ SCOPE`));
   assert.match(TECHNICIAN_WORKER_JS, /caches\.keys\(\)[\s\S]*k !== NAME && k\.indexOf\("bz-field:"\) === 0 && k\.slice\(-SCOPE\.length\) === SCOPE[\s\S]*caches\.delete\(k\)/);
 });
+
+// The page's worker is what lets the technician open the page again in a plant room with no signal. One attempt to
+// register it, made at the first opening, could fail on a weak signal and was never made again during that visit.
+test("the phone page registers its worker again until it holds, when the signal returns and at each sending pass", () => {
+  const hold = /function holdPage\(\) \{ if \(!held && "serviceWorker" in navigator\) navigator\.serviceWorker\.register\("sw\.js"\)\.then\(function \(\) \{ held = true; \}, function \(\) \{\}\); \}/;
+  assert.match(TECHNICIAN_APP_JS, hold);
+  assert.match(TECHNICIAN_APP_JS, /window\.addEventListener\("online", function \(\) \{[^}]*holdPage\(\); \}\);/);
+  assert.match(TECHNICIAN_APP_JS, /setInterval\(function \(\) \{ flush\(\); holdPage\(\); \}, 30000\);\n  holdPage\(\);/);
+  assert.equal(TECHNICIAN_APP_JS.match(/serviceWorker\.register\(/g).length, 1, "one place registers it");
+  // Each function of the page has one name: a second "keep" once replaced the one that saves a report on the phone.
+  const names = [...TECHNICIAN_APP_JS.matchAll(/\n\s*function (\w+)\(/g)].map((m) => m[1]);
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+});
