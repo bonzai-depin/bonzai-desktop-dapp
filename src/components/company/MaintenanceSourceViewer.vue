@@ -19,6 +19,16 @@ let pdf,
   objectUrl,
   disposed = false,
   renderTask;
+// A preview that fails says so to the owner, who can still open the original; why it failed is written to the
+// console, so that a file the viewer cannot draw is not a dead end for whoever looks into it. The cause only: no
+// file name and no content.
+const failed = (cause) => {
+  console.warn("[maintenance] source preview failed:", cause?.message || String(cause));
+  error.value = t(
+    "Aperçu indisponible. Ouvrez le fichier original.",
+    "Preview unavailable. Open the original file."
+  );
+};
 const area = computed(() =>
   box.value
     ? {
@@ -46,11 +56,7 @@ async function render() {
     p.cleanup();
     box.value = null;
   } catch (e) {
-    if (!disposed)
-      error.value = t(
-        "Aperçu indisponible. Ouvrez le fichier original.",
-        "Preview unavailable. Open the original file."
-      );
+    if (!disposed) failed(e);
   } finally {
     busy.value = false;
   }
@@ -111,11 +117,8 @@ onMounted(async () => {
       objectUrl = URL.createObjectURL(new Blob([bytes]));
       image.value = objectUrl;
     }
-  } catch {
-    error.value = t(
-      "Aperçu indisponible. Ouvrez le fichier original.",
-      "Preview unavailable. Open the original file."
-    );
+  } catch (e) {
+    if (!disposed) failed(e);
   }
 });
 watch(
