@@ -9,6 +9,7 @@ import * as gmao from "../../services/company/gmao.js";
 import { policySentence } from "../../services/company/maintenanceCopy.js";
 import { POLICY_RULES, readInstruction } from "../../shared/maintenancePolicies.js";
 import { ROUTE_DOCUMENT_TYPES } from "../../shared/mailRouting.js";
+import { slotWords } from "../../shared/proposalDay.js";
 
 /**
  * What the team may do without asking, as the owner stated it: which records it files alone, which
@@ -18,6 +19,8 @@ import { ROUTE_DOCUMENT_TYPES } from "../../shared/mailRouting.js";
 const props = defineProps({
   companyId: { type: String, required: true },
   clients: { type: Array, default: () => [] },
+  // The team's clock, as the maintenance view reads it. None: the device's.
+  timeZone: { type: String, default: "" },
 });
 const emit = defineEmits(["changed"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
@@ -74,7 +77,9 @@ async function run(fn, done) {
     await load();
   }
 }
-const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long", year: "numeric" });
+// The day something was decided, where the team is: read on the device's clock, an instruction turned on at 22:00 on
+// the 14th in Fort-de-France was "turned on the 15th" on a computer in Paris.
+const day = (ms) => slotWords(ms, i18n.state.locale, props.timeZone, { day: "numeric", month: "long", year: "numeric" }, false) ?? "";
 const accountName = (a) => a?.account || a?.label || t("calendarAccountUnnamed");
 const calendarAccount = computed(() => { const s = calendar.value, list = s?.accounts || []; return list.find((a) => a.id === (s?.link?.connectorId || cal.connectorId)) || (!s?.link && list.length === 1 ? list[0] : null); });
 // What is still missing before the instruction can be given; the button says it and carries nothing out until then.

@@ -15,8 +15,8 @@ const url = process.env.BONZAI_UI_URL, shots = process.env.BONZAI_SHOTS_DIR;
 
 const HTML = '<html data-theme="dark"><head><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>';
 const NOW = Date.UTC(2026, 11, 12, 12, 0), SLOT = Date.UTC(2026, 11, 15, 13, 0);
-async function page_(browser, width = 1440) {
-  const page = await browser.newPage({ viewport: { width, height: 1000 } }), errors = [];
+async function page_(browser, width = 1440, timezoneId) {
+  const page = await browser.newPage({ viewport: { width, height: 1000 }, ...(timezoneId ? { timezoneId } : {}) }), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(15000);
   await keepLocal(page);
@@ -33,8 +33,8 @@ async function shot(page, name) {
 }
 
 // The automation settings as main serves them, with nothing else on record: only the calendar card is under test.
-async function settings(page, deps, locale, calendar) {
-  await page.evaluate(async ([deps, locale, initial, at]) => {
+async function settings(page, deps, locale, calendar, timeZone = "") {
+  await page.evaluate(async ([deps, locale, initial, at, timeZone]) => {
     window.__app?.unmount();
     const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${deps}`);
     const { default: View } = await import("/src/components/company/CompanyMaintenanceAutomation.vue");
@@ -54,11 +54,11 @@ async function settings(page, deps, locale, calendar) {
       },
     }, { get: (target, key) => target[key] ?? undefined });
     window.electronAPI = { db: { gmao, companyIntake: { autonomy: async () => [] } } };
-    window.__app = createApp({ render: () => h(View, { companyId: "maintenance", clients: [] }) });
+    window.__app = createApp({ render: () => h(View, { companyId: "maintenance", clients: [], ...(timeZone ? { timeZone } : {}) }) });
     window.__app.config.errorHandler = (e) => window.__thrown.push(String(e?.message || e));
     window.__app.use(createI18nPlugin()).directive("tip", vTip);
     window.__app.mount("#app");
-  }, [deps, locale, calendar, NOW]);
+  }, [deps, locale, calendar, NOW, timeZone]);
   await page.locator("[data-part=calendar]").waitFor();
   return page.locator("[data-part=calendar]");
 }
@@ -164,6 +164,21 @@ for (const [locale, t] of Object.entries(CARD))
       assert.deepEqual([errors, await page.evaluate(() => window.__thrown)], [[], []]);
     } finally { await browser.close(); }
   });
+
+// Review 69. The day the owner authorised the calendar is a day of the team's. The owner in Fort-de-France said yes at
+// 22:00 on the 14th: on a computer in Auckland the card read "since 15 December". The settings' days are read on the
+// team's clock, as the maintenance view gives it; with none given they stay on the device's.
+test("the day the calendar was authorised is the team's day, wherever the computer is", { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+  try {
+    const { page, errors, deps } = await page_(browser, 1440, "Pacific/Auckland");
+    const linked = { ...ONE, link: { connectorId: "g1", calendarId: "primary", approvedBy: "R. Martin", approvedAt: Date.UTC(2026, 11, 15, 2, 0) }, connected: true, held: 0, failed: 0 };
+    const since = async (locale, zone) => (await (await settings(page, deps, locale, linked, zone)).locator(".auto-row__main small").first().innerText()).trim();
+    assert.deepEqual([await since("fr", "America/Martinique"), await since("en", "America/Martinique")], ["Depuis le 14 décembre 2026, par R. Martin", "Since December 14, 2026, by R. Martin"]);
+    assert.equal(await since("fr", ""), "Depuis le 15 décembre 2026, par R. Martin");
+    assert.deepEqual([errors, await page.evaluate(() => window.__thrown)], [[], []]);
+  } finally { await browser.close(); }
+});
 
 // The brief as main builds it (gmaoBrief.js): two visits the calendar took, one of them in a rehearsal, and one it did not.
 const hold = (id, extra) => ({ type: "calendar_hold", id, workOrderId: id, status: "held", startsAt: SLOT, endsAt: SLOT + 3600000, error: null, standIn: false, zone: "America/Martinique", ...extra });

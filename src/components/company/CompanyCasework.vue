@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from "vue";
 import { i18n } from "../../i18n/index.js";
+import { slotWords, zoneNote } from "../../shared/proposalDay.js";
 import MaintenanceFactFields from "./MaintenanceFactFields.vue";
 import MaintenanceArchiveReview from "./MaintenanceArchiveReview.vue";
 const props = defineProps({
@@ -10,7 +11,12 @@ const props = defineProps({
   assets: { type: Array, default: () => [] },
   readonly: Boolean,
   documents: { type: Array, default: () => [] },
+  // The clock a record's history is read on, as the maintenance view gives it. None: the device's.
+  timeZone: { type: String, default: "" },
 });
+// When a version was made, where the team is, in the reader's language; the zone is named once, beside the count.
+const versionAt = (at) => slotWords(new Date(at).getTime(), i18n.state.locale, props.timeZone, { dateStyle: "medium", timeStyle: "short" }, false) ?? "";
+const historyZone = computed(() => zoneNote(props.timeZone, i18n.state.locale));
 const t = (fr, en) => (i18n.state.locale.startsWith("fr") ? fr : en);
 const api = () => window.electronAPI?.db?.gmaoCasework;
 const movements = ref([]);
@@ -426,11 +432,11 @@ watch(
       <details>
         <summary>
           {{ t("Journal des versions", "Revision history") }} ·
-          {{ history.length }}
+          {{ history.length }}<template v-if="historyZone"> · <span data-hours-zone="history">{{ i18n.t("companyScreen.hoursOn", { zone: historyZone }) }}</span></template>
         </summary>
         <ol>
           <li v-for="h in history" :key="h.id">
-            {{ new Date(h.created_at).toLocaleString() }} ·
+            {{ versionAt(h.created_at) }} ·
             {{
               h.data.action === "created"
                 ? t("Création", "Created")

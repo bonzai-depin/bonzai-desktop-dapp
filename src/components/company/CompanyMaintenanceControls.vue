@@ -27,6 +27,7 @@
         >{{ t("Actualiser", "Refresh") }}
       </button>
     </header>
+    <p v-if="hoursOn" class="control-hours-zone" data-hours-zone="controls">{{ hoursOn }}</p>
     <p v-if="error" role="alert" class="control-error">{{ error }}</p>
     <p v-if="notice" role="status" class="control-notice">{{ notice }}</p>
     <div v-if="loading" class="control-empty" role="status">
@@ -401,7 +402,7 @@
                   {{ t("Exporter la fiche", "Export sheet") }}
                 </button>
               </footer>
-              <CompanyCasework v-if="kind==='monograph' && assetId" class="control-wide" :company-id="companyId" :asset-id="assetId" :assets="data.assets || []" readonly />
+              <CompanyCasework v-if="kind==='monograph' && assetId" class="control-wide" :company-id="companyId" :asset-id="assetId" :assets="data.assets || []" :time-zone="timeZone" readonly />
             </form>
           </div>
         </div>
@@ -420,11 +421,20 @@ import {
   CONTRACT_AMBIGUITIES,
   regulatoryDates,
 } from "../../services/company/maintenanceRules.js";
+import { clockAt, instantAt, slotWords, slotZone, zoneNote } from "../../shared/proposalDay.js";
 const props = defineProps({
   companyId: { type: String, required: true },
   workOrderId: String,
   gmao: Object,
+  // The clock these records are read on, as the maintenance view gives it: the work order's, else the team's. None:
+  // the device's.
+  timeZone: { type: String, default: "" },
 });
+// Every date and hour of this view is the sites': a permit valid from 09:00 is valid from 09:00 there, wherever the
+// owner's computer is. Read and typed on the device's clock, the hour moved with the computer, and saving a record
+// opened elsewhere shifted it. The zone is named once, under the heading, when the device reads another clock.
+const instantOn = (clock) => { const at = clock ? instantAt(clock, slotZone(props.timeZone)) : NaN; return Number.isFinite(at) ? at : null; };
+const hoursOn = computed(() => { const zone = zoneNote(props.timeZone, i18n.state.locale); return zone ? i18n.t("companyScreen.hoursOn", { zone }) : ""; });
 const emit = defineEmits(["changed", "open-work-order", "open-task"]);
 const t = (fr, en) => (i18n.state.locale?.startsWith("fr") ? fr : en);
 const data = ref({
@@ -511,7 +521,7 @@ const regulatoryPreview = computed(() => {
   const dates = regulatoryDates(
     Object.fromEntries(
       ["lastInspectionAt", "lastRequalificationAt", "lastGasServiceAt"].map(
-        (key) => [key, form[key] ? new Date(form[key]).getTime() : null],
+        (key) => [key, instantOn(form[key])],
       ),
     ),
   );
@@ -563,11 +573,7 @@ const actionable = computed(() =>
       (!r.dueAt || r.dueAt < Date.now() + 30 * 86400000),
   ),
 );
-const formatDate = (at) =>
-  new Intl.DateTimeFormat(i18n.state.locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(at);
+const formatDate = (at) => slotWords(at, i18n.state.locale, props.timeZone, { dateStyle: "medium", timeStyle: "short" }, false) ?? "";
 const checkLabel = (check) =>
   i18n.state.locale?.startsWith("fr")
     ? check.label
@@ -1232,15 +1238,11 @@ function recordName(r) {
     r.data.sourceReference ||
     r.data.equipmentFamily ||
     r.data.approvedBy ||
-    new Date(r.updatedAt).toLocaleDateString()
+    slotWords(r.updatedAt, i18n.state.locale, props.timeZone, { dateStyle: "medium" }, false)
   );
 }
 function dateInput(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
+  return value ? clockAt(new Date(value).getTime(), slotZone(props.timeZone)) : "";
 }
 function reset() {
   selectedId.value = "";
@@ -1341,9 +1343,7 @@ async function save() {
     const payload = JSON.parse(JSON.stringify(form));
     for (const field of fields.value)
       if (field.type === "datetime-local")
-        payload[field.key] = payload[field.key]
-          ? new Date(payload[field.key]).getTime()
-          : null;
+        payload[field.key] = instantOn(payload[field.key]);
       else if (field.type === "number")
         payload[field.key] =
           payload[field.key] === "" ? null : Number(payload[field.key]);
@@ -1712,6 +1712,12 @@ footer {
   line-height: 1.6;
   margin: 0 0 24px;
   max-width: 75ch;
+}
+/* The zone every date and hour of the view is said on, once, under its heading. */
+.control-hours-zone {
+  margin: 0;
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-meta);
 }
 .control-error,
 .control-notice {

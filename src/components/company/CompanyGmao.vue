@@ -781,7 +781,7 @@
       </template>
       <CompanySiteAliases v-if="view === 'clients'" data-tour="clients-site-names" :company-id="store.state.activeId" :sites="data.sites" />
       <CompanyPricingVersions v-if="view === 'clients'" data-tour="clients-pricing" :company-id="store.state.activeId" :contracts="data.serviceContracts" @changed="store.refreshActive()" />
-      <CompanyCasework v-if="view === 'documents' && !reviewQueue" :company-id="store.state.activeId" />
+      <CompanyCasework v-if="view === 'documents' && !reviewQueue" :company-id="store.state.activeId" :time-zone="data.timeZone" />
       <template v-if="view === 'documents' || reviewQueue">
         <div class="ops-section-head">
           <div>
@@ -819,9 +819,9 @@
         <p v-if="!intake.length" class="ops-empty-text">{{ ui("Aucun document en attente.") }}</p>
       </template>
       <template v-else-if="view === 'settings'">
-      <CompanyMaintenanceAutomation data-tour="operations-settings-automation" :company-id="store.state.activeId" :clients="(data.clients || []).map((c) => ({ id: c.id, name: c.name }))" @changed="store.refreshActive()" />
+      <CompanyMaintenanceAutomation data-tour="operations-settings-automation" :company-id="store.state.activeId" :time-zone="data.timeZone" :clients="(data.clients || []).map((c) => ({ id: c.id, name: c.name }))" @changed="store.refreshActive()" />
       <CompanyTeamRouting data-tour="operations-settings-routing" :store="store" />
-      <CompanyMaintenanceControls data-tour="operations-settings-controls" :company-id="store.state.activeId" @changed="store.refreshActive()" @open-work-order="id => open(data.workOrders.find(work => work.id === id))" @open-task="$emit('open-task', $event)" />
+      <CompanyMaintenanceControls data-tour="operations-settings-controls" :company-id="store.state.activeId" :time-zone="data.timeZone" @changed="store.refreshActive()" @open-work-order="id => open(data.workOrders.find(work => work.id === id))" @open-task="$emit('open-task', $event)" />
       <CompanyGmaoSettings
         data-tour="operations-settings-reference"
         :gmao="data"
@@ -862,8 +862,8 @@
           <p><strong>{{ ui("État repris du registre : {state}", {state: processFor(selected).declared.state || ui(processFor(selected).declared.label)}) }}</strong>{{ ui(processFor(selected).declared.confirmable ? "Cet état est déclaré, pas prouvé. Reprenez-le avec sa pièce pour poursuivre le dossier à cette étape." : "Cet état est déclaré, pas prouvé. Le compte-rendu du technicien le confirmera.") }}</p>
           <button v-if="processFor(selected).declared.confirmable" class="bz-btn bz-btn--ghost" :disabled="busy" @click="edit('registerStage', {workOrderId:selected.id})">{{ ui("Reprendre cet état") }}</button>
         </div>
-        <CompanyCasework :company-id="store.state.activeId" :work-order-id="selected.id" :documents="documentsFor(selected.id)" :assets="data.assets" :readonly="['completed','cancelled'].includes(selected.status)" />
-        <CompanyMaintenanceControls :company-id="store.state.activeId" :work-order-id="selected.id" embedded @changed="store.refreshActive()" @open-task="$emit('open-task', $event)" />
+        <CompanyCasework :company-id="store.state.activeId" :work-order-id="selected.id" :time-zone="clockOf(selected)" :documents="documentsFor(selected.id)" :assets="data.assets" :readonly="['completed','cancelled'].includes(selected.status)" />
+        <CompanyMaintenanceControls :company-id="store.state.activeId" :work-order-id="selected.id" :time-zone="clockOf(selected)" embedded @changed="store.refreshActive()" @open-task="$emit('open-task', $event)" />
         <CompanyRecordFlow :company-id="store.state.activeId" kind="workOrder" :record-id="selected.id" :revision="selected.updatedAt" @prepare-invoice="$emit('prepare-invoice',$event)" @open-invoice="$emit('open-invoice',$event)" @open-task="$emit('open-task',$event)" />
         <div class="ops-dossier-next">
           <div>
