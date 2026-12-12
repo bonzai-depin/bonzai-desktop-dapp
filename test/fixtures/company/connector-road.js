@@ -111,7 +111,11 @@ try {
   const held = () => [...standIns.state.events.values()].filter((e) => e.status === "confirmed");
 
   // Before the owner says so, a planned visit is the team's own: the calendar is not asked.
-  const earlier = gmao.createWorkOrder(id, { siteId: site.id, title: "Contrôle annuel", scheduledAt: Date.now() + 3 * DAY, assigneeHuman: "A. Martin" });
+  // Three days on, in the afternoon: the team proposes its slots at 9:00, and this technician's visit must not
+  // overlap the request's when it is moved a day later, whatever the hour the run starts. Its seconds keep it from
+  // reading as a planned slot in the record.
+  const afternoon = new Date(Date.now() + 3 * DAY); afternoon.setHours(14, 0, 30, 0);
+  const earlier = gmao.createWorkOrder(id, { siteId: site.id, title: "Contrôle annuel", scheduledAt: afternoon.getTime(), assigneeHuman: "A. Martin" });
   assert.deepEqual([await agenda.holdVisits(id), standIns.of("google_calendar").length], [{ held: 0, released: 0, failed: 0 }, 0]);
   // The instruction is a named, confirmed act, for an account that is connected.
   assert.throws(() => calendar.save(id, { connectorId: "agenda", confirmed: true }), /Name who approves/);

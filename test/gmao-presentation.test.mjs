@@ -182,3 +182,41 @@ test("every reason main keeps on a message that stayed has its sentence in the s
   // Only the owner's statement reads as theirs: a provider's acceptance, or a reconciliation with no name, does not.
   assert.deepEqual([{ status: "submitted", receipt: { manuallyReconciled: true, statedBy: "Camille" } }, { status: "submitted", receipt: {} }, { status: "submitted", receipt: { manuallyReconciled: true } }, { status: "failed", receipt: { manuallyReconciled: true, statedBy: "Camille" } }].map(statedSent), [true, false, false, false]);
 });
+
+// Review 75-B. A client read "OT-2026-00004 : état validé" and "L’état de votre intervention a été validé :
+// annulée." That is the team's vocabulary for its own step. The notice now says what happened to the client's
+// intervention, per state, and only from what the record holds: its reference, its object and its site.
+test("a client's notice says what happened to their intervention, from the record's own values", async () => {
+  const { stateNotice } = await import("../src/services/company/notificationPresentation.js");
+  const order = { workOrderNumber: "OT-2026-00004", title: "Fuite groupe froid" }, it = "OT-2026-00004 (Fuite groupe froid, ENTREPÔT NORD)";
+  const said = (state) => stateNotice(order, state, "ENTREPÔT NORD");
+  assert.deepEqual(Object.fromEntries(["triaged", "assigned", "acknowledged", "en_route", "on_site", "waiting_parts", "restored", "completed", "cancelled"].map((s) => [s, said(s)])), {
+    triaged: { subject: "OT-2026-00004 : demande prise en compte", message: `Votre demande d’intervention ${it} a été prise en compte.` },
+    assigned: { subject: "OT-2026-00004 : intervention planifiée", message: `Votre intervention ${it} a été planifiée.` },
+    acknowledged: { subject: "OT-2026-00004 : intervention confirmée", message: `Votre intervention ${it} a été confirmée.` },
+    en_route: { subject: "OT-2026-00004 : technicien en route", message: `Le technicien est en route pour votre intervention ${it}.` },
+    on_site: { subject: "OT-2026-00004 : technicien sur site", message: `Le technicien est sur site pour votre intervention ${it}.` },
+    waiting_parts: { subject: "OT-2026-00004 : travaux en attente", message: `Les travaux de votre intervention ${it} sont en attente.` },
+    restored: { subject: "OT-2026-00004 : travaux terminés", message: `Le technicien a terminé les travaux de votre intervention ${it}.` },
+    completed: { subject: "OT-2026-00004 : intervention clôturée", message: `Votre intervention ${it} a été clôturée après votre accord.` },
+    cancelled: { subject: "OT-2026-00004 : intervention annulée", message: `Votre intervention ${it} a été annulée.` },
+  });
+  // Nothing of the team's vocabulary, no state code, and nothing the record does not hold: every word of a notice
+  // is either its sentence or one of the record's three values. No date, no apology, no promise.
+  for (const state of ["triaged", "assigned", "acknowledged", "en_route", "on_site", "waiting_parts", "restored", "completed", "cancelled", "reopened"]) {
+    const n = said(state), text = `${n.subject} ${n.message}`;
+    assert.doesNotMatch(text, /validé|waiting_parts|en_route|on_site|reopened|undefined|null/, state);
+    assert.doesNotMatch(text.replaceAll("OT-2026-00004", ""), /\d|désol|excus|regrett|prochainement|sous \d|dès que|bientôt|nous vous/i, state);
+    assert.ok(n.message.includes(it) && n.subject.startsWith("OT-2026-00004 : "), state);
+  }
+  // A state this list does not know is told as a change, never as its code.
+  assert.deepEqual(said("reopened"), { subject: "OT-2026-00004 : état mis à jour", message: `L’état de votre intervention ${it} a été mis à jour.` });
+  // The client's own reference names the intervention when they gave one; a record with no object or no site says
+  // what it has, and one with neither opens no bracket.
+  assert.equal(stateNotice({ clientOiNumber: "4512", workOrderNumber: "OT-2026-00009", title: "Porte sectionnelle" }, "cancelled").message, "Votre intervention OI 4512 (Porte sectionnelle) a été annulée.");
+  assert.equal(stateNotice({ workOrderNumber: "OT-2026-00009" }, "assigned", "QUAI 3").message, "Votre intervention OT-2026-00009 (QUAI 3) a été planifiée.");
+  assert.equal(stateNotice({ workOrderNumber: "OT-2026-00009" }, "assigned").message, "Votre intervention OT-2026-00009 a été planifiée.");
+  // It also leaves as a text message: a long object is one line, cut at a word.
+  const long = stateNotice({ workOrderNumber: "OT-2026-00009", title: "Remplacement du compresseur de la chambre froide négative numéro deux,\ncôté quai de chargement, avec reprise du calorifuge" }, "cancelled").message;
+  assert.equal(long, "Votre intervention OT-2026-00009 (Remplacement du compresseur de la chambre froide négative numéro deux, côté…) a été annulée.");
+});

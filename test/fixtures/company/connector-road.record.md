@@ -539,11 +539,11 @@ Atelier Froid
   "from": {
     "email": "sav@froid.example"
   },
-  "subject": "OT-<year>-00004 : état validé",
+  "subject": "OT-<year>-00004 : intervention annulée",
   "content": [
     {
       "type": "text/plain",
-      "value": "L’état de votre intervention a été validé : annulée."
+      "value": "Votre intervention OT-<year>-00004 (Bruit ventilation, Siège) a été annulée."
     }
   ],
   "custom_args": {
@@ -573,7 +573,7 @@ Atelier Froid
 ```text
 To: +596696000001
 From: +596596000000
-Body: L’état de votre intervention a été validé : annulée.
+Body: Votre intervention OT-<year>-00004 (Bruit ventilation, Siège) a été annulée.
 ```
 
 - Answer: 429
@@ -608,11 +608,11 @@ Body: L’état de votre intervention a été validé : annulée.
   "from": {
     "email": "sav@froid.example"
   },
-  "subject": "OT-<year>-00001 : état validé",
+  "subject": "OT-<year>-00001 : intervention annulée",
   "content": [
     {
       "type": "text/plain",
-      "value": "L’état de votre intervention a été validé : annulée."
+      "value": "Votre intervention OT-<year>-00001 (Contrôle annuel, Siège) a été annulée."
     }
   ],
   "custom_args": {
@@ -642,7 +642,7 @@ Body: L’état de votre intervention a été validé : annulée.
 ```text
 To: +596696000001
 From: +596596000000
-Body: L’état de votre intervention a été validé : annulée.
+Body: Votre intervention OT-<year>-00001 (Contrôle annuel, Siège) a été annulée.
 ```
 
 - Answer: 201

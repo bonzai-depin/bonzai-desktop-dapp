@@ -3,7 +3,7 @@
 
 import * as findingCases from "./findingCases.js";
 import * as soldWork from "./soldWork.js";
-import { orderName } from "../../../services/company/notificationPresentation.js";
+import { orderName, stateNotice } from "../../../services/company/notificationPresentation.js";
 import * as casework from './gmaoCasework.js';
 import { normalizeLocation, parseCoordinates } from '../../../shared/siteTravel.js';
 import { normalizeVisit } from '../../../shared/maintenanceEvidence.js';
@@ -1136,8 +1136,8 @@ export function transitionWorkOrder(companyId, id, toStatus, input = {}) {
   // confirmed while reviewing an import waits in the outbox for them (review 32): no standing approval sends it.
   if (input.notifyCustomer !== false) queueCustomerNotification(companyId, updated, `${toStatus}-${uuid()}`, {
     ...(input.notifyCustomer === "held" ? { metadata: { held: "import" } } : {}),
-    subject: `${orderName(updated.clientOiNumber || updated.workOrderNumber)} : état validé`,
-    message: `L’état de votre intervention a été validé : ${{triaged:'prise en compte',assigned:'planifiée',acknowledged:'confirmée',en_route:'technicien en route',on_site:'technicien sur site',waiting_parts:'travaux en attente',restored:'travaux terminés par le technicien',completed:'clôturée après votre accord',cancelled:'annulée'}[toStatus] || toStatus}.`,
+    // What happened to their intervention, from the record's own values (review 75-B).
+    ...stateNotice(updated, toStatus, updated.siteId ? db.prepare("SELECT name FROM gmao_sites WHERE id=? AND company_id=?").get(updated.siteId, companyId)?.name : ""),
   });
   if (
     toStatus === "completed" &&
@@ -1676,14 +1676,21 @@ function queueCustomerNotification(
       ...(overrides.metadata || {}),
     },
   };
+  const formerly = `${orderName(workOrder.clientOiNumber || workOrder.workOrderNumber)} : état validé`;
   // One state of one job is told to a client once. A job that comes back to a state while the
   // first notice of it still waits (planned, moved back, planned again) does not queue a second:
   // under a standing approval each queued row would leave as its own mail.
   const waiting = get().db
     .prepare("SELECT * FROM gmao_customer_notifications WHERE company_id=? AND work_order_id=? AND delivery_status='ready'")
     .all(companyId, workOrder.id)
-    .find((row) => row.subject === entry.subject && (row.channel || "email") === (entry.channel || "email") && parseJson(row.metadata, {})?.status === entry.metadata.status);
+    .find((row) => [entry.subject, formerly].includes(row.subject) && (row.channel || "email") === (entry.channel || "email") && parseJson(row.metadata, {})?.status === entry.metadata.status);
   if (waiting) {
+    // Still waiting in the words used before a state notice said what happened (review 75-B): it is the same
+    // thing to tell, so it is not queued twice, and it takes the words it would be given today.
+    if (waiting.subject === formerly && entry.subject !== formerly) {
+      get().db.prepare("UPDATE gmao_customer_notifications SET subject=?, message=?, updated_at=? WHERE id=?").run(entry.subject, entry.message, Date.now(), waiting.id);
+      Object.assign(waiting, { subject: entry.subject, message: entry.message });
+    }
     // The same state confirmed again outside an import (review 32) lifts the import's hold: it is now told as any other.
     const meta = parseJson(waiting.metadata, {});
     if (meta.held && !entry.metadata.held) {

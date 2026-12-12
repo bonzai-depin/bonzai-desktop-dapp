@@ -797,8 +797,19 @@ assert.equal(
   gmao.transitionWorkOrder(company, job.id, "assigned", slot());
   assert.equal(waitingFor("assigned").length, 1, "planned, set back and planned again is still one thing to tell");
   assert.equal(waitingFor("acknowledged").length, 1, "another state is another notice");
-  // The reference says what it is once: not "OI OI-001".
-  assert.equal(waitingFor("assigned")[0].subject, "OI-001 : état validé");
+  // The reference says what it is once: not "OI OI-001". And the notice says what happened to the client's
+  // intervention, from the record's own values (its reference, its object, its site), not the team's "état
+  // validé : planifiée" (review 75-B): no date, nothing the record does not hold.
+  const place = db.prepare("SELECT name FROM gmao_sites WHERE id=?").get(contractual.siteId).name;
+  assert.deepEqual([waitingFor("assigned")[0].subject, waitingFor("assigned")[0].message], ["OI-001 : intervention planifiée", `Votre intervention OI-001 (Fuite reprise, ${place}) a été planifiée.`]);
+  assert.deepEqual([waitingFor("acknowledged")[0].subject, waitingFor("acknowledged")[0].message], ["OI-001 : intervention confirmée", `Votre intervention OI-001 (Fuite reprise, ${place}) a été confirmée.`]);
+  // A notice still waiting in the former words is the same thing to tell: the state confirmed again queues no
+  // second one, and the one that waits takes today's words.
+  db.prepare("UPDATE gmao_customer_notifications SET subject='OI-001 : état validé', message='L’état de votre intervention a été validé : planifiée.' WHERE id=?").run(waitingFor("assigned")[0].id);
+  gmao.transitionWorkOrder(company, job.id, "acknowledged");
+  gmao.transitionWorkOrder(company, job.id, "waiting_parts");
+  gmao.transitionWorkOrder(company, job.id, "assigned", slot());
+  assert.deepEqual(waitingFor("assigned").map((n) => [n.subject, n.message]), [["OI-001 : intervention planifiée", `Votre intervention OI-001 (Fuite reprise, ${place}) a été planifiée.`]]);
 
   // Rows queued twice before this rule (an existing team has seven) are kept: preparing the
   // notice settles its twins with it, so none is left to be prepared or sent again.
