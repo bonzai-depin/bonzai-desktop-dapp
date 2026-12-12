@@ -22,6 +22,12 @@ export const INKLING2_RUNTIME = Object.freeze({
   sampling: Object.freeze({ temperature: 1, topP: 1, topK: 0, minP: 0 }),
   reasoningFormat: 'auto',
   reasoningEffort: true,
+  // Its cache, read from llama-server: 8 of its 48 cache slots attend over the whole
+  // context (8 KV heads of 128 values, K and V), 32 KB a token at 16 bits; the other 40
+  // keep a 1,024-token window, 240 MB whatever the context. The estimate for an MoE of
+  // its size assumed 100 KB a token and gave Q4 16K on a 32 GB Mac, where 32K fits.
+  kvBytesPerToken16: 32768,
+  fixedCacheBytes: 240 * 1024 ** 2,
 });
 // Metal has no flash-attention kernel for the relative-position bias Inkling 2 adds to
 // every attention call (llama.cpp turns it down in ggml-metal-device.m), so with flash
@@ -206,12 +212,15 @@ export function generalContextPlan(model, system, { platform = process.platform 
     : ((totalParams || activeParams) * (isMoE ? 0.38 : 0.55)) / 1e9;
   // Compute graphs and intermediate tensors; MoE routing needs a little more.
   const computeReserveGB = unified ? (isMoE ? 2.5 : 2.0) : 1.5;
-  const availableForKvGB = Math.max(0, memBudgetGB - modelWeightGB - computeReserveGB);
+  // A model that names its own cache (a windowed part of fixed size and a part that
+  // grows with the context) is sized from it.
+  const fixedCacheGB = (Number(model.fixedCacheBytes) || 0) * kvCacheShare(model) / 1e9;
+  const availableForKvGB = Math.max(0, memBudgetGB - modelWeightGB - computeReserveGB - fixedCacheGB);
 
   // Bytes of cache per token at 16 bits, by active parameter count (calibrated:
   // 1.5B dense ~50KB, 3.8B ~96KB, 8B ~130KB, 14B ~200KB, 32B ~400KB). MoE
   // attention layers are shared, so their cache is about half a dense model's.
-  const f16BytesPerToken = (activeParams <= 2e9 ? 80_000 : activeParams <= 5e9 ? 120_000 : activeParams <= 10e9 ? 200_000 : activeParams <= 20e9 ? 320_000 : 500_000) * (isMoE ? 0.5 : 1);
+  const f16BytesPerToken = Number(model.kvBytesPerToken16) > 0 ? Number(model.kvBytesPerToken16) : (activeParams <= 2e9 ? 80_000 : activeParams <= 5e9 ? 120_000 : activeParams <= 10e9 ? 200_000 : activeParams <= 20e9 ? 320_000 : 500_000) * (isMoE ? 0.5 : 1);
   const cacheShare = kvCacheShare(model);
   const kvBytesPerToken = Math.round(f16BytesPerToken * cacheShare);
 

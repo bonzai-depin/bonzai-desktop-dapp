@@ -5,7 +5,7 @@ import { LLM_HUB_REVISIONS } from '../src/shared/hubRevisions.js';
 import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, DEFAULT_LLM_FILENAME, DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER, DEFAULT_3D_LLM_TIERS, DEFAULT_3D_LLM_FILENAME, preferredModelFilename, selectPreferredModel } from '../src/config/modelDefaults.js';
 import { pick3dLlmTier, recommendFirstRunModel } from '../src/services/modelRecommendation.js';
 import { buildArgs, thinkingKwargs, thinkingRequest, createReasoningJoiner, THINKING_OFF_BUDGET } from '../src/services/llamaServer.manager.js';
-import { isInkling2, INKLING2_RUNTIME, inkling2Runtime, VISION_REVIEW_CONTEXT } from '../src/main/modelContext.js';
+import { isInkling2, INKLING2_RUNTIME, inkling2Runtime, VISION_REVIEW_CONTEXT, generalContextPlan } from '../src/main/modelContext.js';
 import { readFileSync } from 'node:fs';
 import { visualReviewPrompt } from '../src/components/gen3d/visualQuality.js';
 
@@ -150,4 +150,17 @@ test('the 3D visual review fits the vision model\'s context with a long brief', 
   assert.ok(textTokens + imageTokens + answer <= VISION_REVIEW_CONTEXT, `${textTokens + imageTokens + answer} tokens`);
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(main, /ctxSize: VISION_REVIEW_CONTEXT,/);
+});
+
+test('Inkling Q4 keeps the 32K 3D asks for on a 32 GB Mac with the 16-bit cache Metal needs', () => {
+  // Sized as a generic MoE of its size (100 KB a token at 16 bits), Q4 got 16K once its cache was
+  // 16-bit, and a level's prompt had to be cut. llama-server reports 32 KB a token for the 8 slots that
+  // span the context, and 240 MB for the 40 that keep a 1,024-token window.
+  assert.equal(INKLING2_RUNTIME.kvBytesPerToken16, 8 * 8 * 128 * 2 * 2);
+  const system = { ram: 32 * 1024 ** 3, ramAvailable: 32 * 1024 ** 3 * .4, vram: 0 };
+  const q4 = { ...resolveLLM('inkling_2_mini', 'q4'), context: 32768, kvCacheTypeK: 'q8_0', kvCacheTypeV: 'q8_0', ...inkling2Runtime('darwin') };
+  assert.equal(generalContextPlan(q4, system, { platform: 'darwin' }).context, 32768);
+  // Q8 does not fit beside its own weights there; 3D offers it only where it fits.
+  const q8 = { ...resolveLLM('inkling_2_mini', 'q8'), context: 32768, ...inkling2Runtime('darwin') };
+  assert.ok(generalContextPlan(q8, system, { platform: 'darwin' }).context < 4096);
 });
