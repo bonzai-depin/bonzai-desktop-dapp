@@ -239,6 +239,11 @@
                       {{ option.label }}
                     </option>
                   </select>
+                  <ZoneChooser
+                    v-else-if="field.type === 'zone'"
+                    v-model="form[field.key]"
+                    :required="field.required"
+                  />
                   <textarea
                     v-else-if="field.type === 'textarea'"
                     v-model="form[field.key]"
@@ -415,6 +420,7 @@ import CompanyCasework from './CompanyCasework.vue';
 import "./company-design.css";
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { i18n } from "../../i18n/index.js";
+import ZoneChooser from "./ZoneChooser.vue";
 import { saveDocumentFile } from "../../services/company/gmao.js";
 import { monographicHtml } from "../../services/company/maintenanceDocuments.js";
 import {
@@ -774,7 +780,8 @@ const fields = computed(
           "text",
           { required: true },
         ),
-        f("timezone", "Fuseau horaire", "Time zone"),
+        // Chosen as a place, never typed as an identifier (review 74-B); the contract's checks need one.
+        f("timezone", "Fuseau horaire", "Time zone", "zone", { required: true }),
         f("validatedBy", "Responsable de validation", "Approved by"),
         f(
           "enabled",

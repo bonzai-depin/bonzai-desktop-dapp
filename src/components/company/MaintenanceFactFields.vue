@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from "vue";
 import { i18n } from "../../i18n/index.js";
+import ZoneChooser from "./ZoneChooser.vue";
 const props = defineProps({
   modelValue: { type: Object, default: () => ({}) },
   kind: String,
@@ -421,14 +422,9 @@ function addSegment() {
             @input="segment(index, 'qualifications', $event.target.value)"
         /></label>
         <label
-          >{{
-            t(
-              "Fuseau connu (ex. Europe/Paris)",
-              "Known timezone (e.g. Europe/Paris)"
-            )
-          }}<input
-            :value="s.timezone"
-            @input="segment(index, 'timezone', $event.target.value)"
+          >{{ i18n.t("companyScreen.zoneKnown") }}<ZoneChooser
+            :model-value="s.timezone"
+            @update:model-value="segment(index, 'timezone', $event)"
         /></label>
         <button
           type="button"
