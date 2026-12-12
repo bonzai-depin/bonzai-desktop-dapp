@@ -54,6 +54,7 @@ The bar is Ollo's platform (vendor, askollo.com/en/platform, read 2026-12-10). I
 4. **Approval cards.** Every waiting action shows:
    - one sentence on its effect in the owner's language ("Writes a draft in Gmail. Nothing is sent.");
    - its exact arguments: recipient, subject, body, amount with currency, provider, the files that leave;
+   - the record it rewrites, once, by the name it is filed under on this device, never by the name the action gives it;
    - whether it can be undone, and what leaves the device.
    The choices are Allow once, Allow for this task (internal, reversible work only) and Deny with a reason. Pay, transfer, delete, publish and send are allowed once each, every time.
    - Delivered when: a test renders every action of every action source with its effect sentence in all seven languages and its arguments.
