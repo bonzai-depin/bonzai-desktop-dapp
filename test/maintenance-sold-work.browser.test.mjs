@@ -45,14 +45,14 @@ const WORDS = {
     rate: 'VAT (%)', rateMissing: 'VAT rate missing', rateNone: 'No quote and no contract give the VAT rate for this work: enter it.', rateEnter: 'Enter the VAT rate to save the invoice.', total: /^€5,208\.00$/ },
 };
 
-async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 1440, sold = SOLD, contractRate = null } = {}) {
+async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 1440, sold = SOLD, contractRate = null, view = 'cockpit' } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 1000 }, timezoneId: 'America/Martinique', locale: 'fr-FR' });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:var(--bz-bg);color:var(--bz-fg);font-family:var(--bz-font-body)"><div id="app"></div></body></html>`);
-  await page.evaluate(async ({ locale, sold, contractRate }) => {
+  await page.evaluate(async ({ locale, sold, contractRate, view: initialView }) => {
     const source = await fetch('/src/components/company/CompanyGmao.vue').then((r) => r.text());
     const { createApp, h, reactive, ref } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: View } = await import('/src/components/company/CompanyGmao.vue');
@@ -81,8 +81,8 @@ async function maintenance(browser, { locale = 'fr', theme = 'dark', width = 144
     const store = new Proxy({ state: { activeId: 'maintenance', companies: [] } }, { get: (target, name) => target[name] ?? (typeof name === 'string' ? async (...args) => { calls.push({ action: name, args }); return {}; } : undefined) });
     const view = ref(null);
     window.__open = (id) => view.value.openWorkOrder(id);
-    createApp({ render: () => h(View, { ref: view, gmao: data, store, initialView: 'cockpit' }) }).use(createI18nPlugin()).mount('#app');
-  }, { locale, sold, contractRate });
+    createApp({ render: () => h(View, { ref: view, gmao: data, store, initialView }) }).use(createI18nPlugin()).mount('#app');
+  }, { locale, sold, contractRate, view });
   await page.locator('.ops-cockpit, .ops, #app > *').first().waitFor();
   return { page, errors, context };
 }
@@ -224,6 +224,51 @@ test('the invoice of sold work takes the rate of its site\'s contract, and a rat
     await context.close();
   } finally { await browser.close(); }
 });
+
+// The contract's rate of tax is what every quote, invoice and billing line of its sites starts from. A new contract's
+// field opened on 0: saved without a glance, the contract held 0 % and its invoices went out without tax. The field
+// now opens empty and the rate is asked for; 0 is a rate when the owner types it, and a contract on record at 0 % stays so.
+const CONTRACT = {
+  fr: { add: 'Ajouter un contrat', name: 'Nom du contrat', rate: 'TVA (%)', save: 'Enregistrer', ask: 'Saisissez le taux de TVA du contrat. 0 est un taux ; un champ vide n’en est pas un.' },
+  en: { add: 'Add contract', name: 'Contract name', rate: 'VAT (%)', save: 'Save', ask: "Enter the contract's VAT rate. 0 is a rate; an empty field is not one." },
+};
+for (const locale of ['fr', 'en'])
+  test(`a new contract's rate of tax is asked for, never assumed, and 0 is a rate once typed (${locale})`, { skip: !url, timeout: 120000 }, async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+    try {
+      const w = CONTRACT[locale], { page, errors, context } = await maintenance(browser, { locale, view: 'clients', contractRate: 0 });
+      const form = page.locator('dialog[open] form.ops-form'), rate = form.getByLabel(w.rate, { exact: true }), saved = () => page.evaluate(() => window.__calls.filter((c) => c.action === 'saveGmaoServiceContract').map((c) => c.args[0].vatRate));
+      // The contract on record at 0 % opens on 0: a rate someone entered is not taken for a missing one.
+      await page.getByRole('button', { name: /Contrat Martin/ }).first().click();
+      await rate.waitFor();
+      assert.equal(await rate.inputValue(), '0');
+      await page.keyboard.press('Escape');
+      // A new contract: the field is empty and required.
+      await page.getByRole('button', { name: w.add, exact: true }).first().click();
+      await rate.waitFor();
+      assert.deepEqual([await rate.inputValue(), await rate.evaluate((el) => el.required)], ['', true]);
+      await form.getByLabel(w.name, { exact: true }).fill('Contrat annuel');
+      // Sent empty, whichever way the form is sent, nothing is saved and the form says what it waits for.
+      await form.getByRole('button', { name: w.save, exact: true }).click();
+      await form.evaluate((el) => el.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })));
+      await form.getByRole('alert').waitFor();
+      assert.deepEqual([(await form.getByRole('alert').innerText()).trim(), await saved()], [w.ask, []]);
+      // The form asking for the rate, in both themes and at both widths.
+      if (shots) for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 1000 });
+        assert.ok(await page.locator('dialog[open]').evaluate((el) => el.scrollWidth <= el.clientWidth), `${theme}/${width}: the form fits`);
+        await picture(page, `contract-rate-asked-${locale}-${theme}-${width}`, page.locator('dialog[open]'));
+      }
+      // 0 typed is a rate: the contract is saved at 0 %.
+      await rate.fill('0');
+      await form.getByRole('button', { name: w.save, exact: true }).click();
+      await page.waitForFunction(() => window.__calls.some((c) => c.action === 'saveGmaoServiceContract'));
+      assert.deepEqual(await saved(), [0]);
+      assert.deepEqual(errors, []);
+      await context.close();
+    } finally { await browser.close(); }
+  });
 
 test('a price the case gives with tax is shown as it is, and the invoice\'s before-tax amount is left for the owner', { skip: !url, timeout: 120000 }, async () => {
   const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));

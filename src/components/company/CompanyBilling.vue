@@ -884,7 +884,7 @@
                 }}<input
                   v-model.trim="line.deductionReference"
                   required /></label
-              ><p v-if="line.salesCaseId && rateEmpty(line)" class="wide billing-line-note" data-vat-missing>{{ i18n.t("companyScreen.vatRateNotOnRecord") }}</p
+              ><p v-if="rateEmpty(line)" class="wide billing-line-note" data-vat-missing>{{ i18n.t(line.salesCaseId ? "companyScreen.vatRateNotOnRecord" : "companyScreen.vatRateToEnter") }}</p
               ><button
                 type="button"
                 class="bz-btn bz-btn--ghost"
@@ -897,7 +897,7 @@
             <button
               type="button"
               class="bz-btn bz-btn--ghost"
-              @click="form.lines.push(newLine())"
+              @click="form.lines.push(newLine(sharedRate(form.workOrderIds || [], form.clientId)))"
             >
               {{ ui("Ajouter une ligne") }}
             </button>
@@ -1773,11 +1773,19 @@ async function openProfile(id) {
 defineExpose({ openInvoice, openProfile, createFromParts });
 const day = (n) => (n ? new Date(n).toISOString().slice(0, 10) : ""),
   time = (d) => (d ? Date.parse(d + "T12:00:00Z") : null);
-const newLine = () => ({
+// A line's rate of tax is its contract's. The one of the work order it bills; for a line of the invoice's own, the
+// one its work orders share, else the client's when their contracts give a single rate. When no record gives one the
+// field is empty and asked for: a line started at 20 % whatever the contract says was saved at 20 %.
+const orderRate = (workOrderId) => { const order = data.value.workOrders.find((w) => w.id === workOrderId); return data.value.contracts.find((c) => c.id === order?.serviceContractId)?.vatRate ?? ""; };
+const sharedRate = (workOrderIds = [], clientId = "") => {
+  const rates = workOrderIds.length ? workOrderIds.map(orderRate) : data.value.contracts.filter((c) => clientId && c.clientId === clientId).map((c) => c.vatRate ?? "");
+  return rates.length && rates.every((rate) => rate !== "" && rate === rates[0]) ? rates[0] : "";
+};
+const newLine = (vatRate = "") => ({
   description: "",
   quantity: 1,
   unitAmount: 0,
-  vatRate: 20,
+  vatRate,
   deductionAmount: 0,
 });
 function editInvoice(row = {}) {
@@ -1799,7 +1807,7 @@ function editInvoice(row = {}) {
       ...l,
       unitAmount: l.unitCents / 100,
       deductionAmount: (l.deductionCents || 0) / 100,
-    })) || [newLine()],
+    })) || [newLine(sharedRate(row.workOrderIds || [], row.clientId))],
     allocations: (row.allocations || []).map((a) => ({
       ...a,
       subtotalAmount: a.subtotalCents / 100,
@@ -1821,7 +1829,7 @@ async function createFromParts(parts) {
   editInvoice({clientId:work[0].clientId,kind:'unit',workOrderIds:ids,lines:parts.map(partLine)});
 }
 function partLine(p) {
-  return {description:p.description,quantity:p.quantity-p.billedQuantity,unitCents:p.supplierInvoices.find(i=>i.costUnitCents!=null)?.costUnitCents||0,vatRate:20,procurementId:p.procurementId,partKey:p.partKey};
+  return {description:p.description,quantity:p.quantity-p.billedQuantity,unitCents:p.supplierInvoices.find(i=>i.costUnitCents!=null)?.costUnitCents||0,vatRate:orderRate(p.workOrderId),procurementId:p.procurementId,partKey:p.partKey};
 }
 useCompanyDraft(() => props.companyId + ':billing', {mode, selectedId, editor, form});
 const availableParts=ref([]);
@@ -1830,6 +1838,14 @@ watch(()=>JSON.stringify(form.value.workOrderIds||[]),async()=>{
   const token=++partLoad;availableParts.value=[];
   if(editor.value!=='invoice'||!form.value.workOrderIds?.length)return;
   try{const parts=await window.electronAPI?.db?.recordOperations?.partsForOrders(props.companyId,form.value.workOrderIds);if(token===partLoad)availableParts.value=parts||[];}catch(e){formError.value=e.message;}
+});
+// A line of the invoice's own that still waits for its rate takes the contract's once the invoice says whose work it
+// bills (its client, then its work orders). A rate already in the field is the owner's and is left alone.
+watch(()=>[form.value.clientId,JSON.stringify(form.value.workOrderIds||[])],()=>{
+  if(editor.value!=='invoice')return;
+  const rate=sharedRate(form.value.workOrderIds||[],form.value.clientId);
+  if(rate==='')return;
+  for(const line of form.value.lines||[])if(rateEmpty(line)&&!line.salesCaseId&&!line.procurementId)line.vatRate=rate;
 });
 function addPart(p){
  const line=partLine(p);
@@ -1848,10 +1864,8 @@ const soldOffers = computed(() =>
 const orderLabel = (id) => { const w = data.value.workOrders.find((w) => w.id === id); return w ? `${w.workOrderNumber} · ${w.title}` : ""; };
 const rateEmpty = (line) => line.vatRate === "" || line.vatRate == null;
 function addSold(sale) {
-  const order = data.value.workOrders.find((w) => w.id === sale.workOrderId);
-  const rate = data.value.contracts.find((c) => c.id === order?.serviceContractId)?.vatRate;
   if (form.value.lines.length === 1 && !form.value.lines[0].description && !(form.value.lines[0].unitAmount > 0)) form.value.lines = [];
-  form.value.lines.push({ description: orderLabel(sale.workOrderId), quantity: 1, unitAmount: sale.amountBasis === "ht" ? sale.amountCents / 100 : "", vatRate: rate ?? "", deductionAmount: 0, salesCaseId: sale.caseId });
+  form.value.lines.push({ description: orderLabel(sale.workOrderId), quantity: 1, unitAmount: sale.amountBasis === "ht" ? sale.amountCents / 100 : "", vatRate: orderRate(sale.workOrderId), deductionAmount: 0, salesCaseId: sale.caseId });
 }
 function editProfile(row = {}) {
   formError.value = "";
@@ -1897,9 +1911,9 @@ function create() {
 }
 function invoiceInput() {
   const f = form.value;
-  // A sold line keeps a field empty when no record gives its value. Read as a number, an empty field is 0: a line at
+  // A line keeps a field empty when no record gives its value. Read as a number, an empty field is 0: a line at
   // 0 % or at no price. Nothing is calculated or sent until the owner has entered both.
-  if (f.lines.some((l) => l.salesCaseId && rateEmpty(l))) throw new Error(i18n.t("companyScreen.vatRateToEnter"));
+  if (f.lines.some(rateEmpty)) throw new Error(i18n.t("companyScreen.vatRateToEnter"));
   if (f.lines.some((l) => l.salesCaseId && (l.unitAmount === "" || l.unitAmount == null))) throw new Error(i18n.t("companyScreen.soldInvoiceEnter"));
   const row = {
     ...f,

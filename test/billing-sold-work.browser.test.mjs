@@ -30,14 +30,14 @@ const WORDS = {
 
 // The billing view of a maintenance team: three closed work orders of one client. The sales team sold work on two of
 // them: one on a site under contract, at a price before tax; one on a site with no contract, at a price said with tax.
-async function billing(browser, { locale = "fr", theme = "midnight", width = 1440 } = {}) {
+async function billing(browser, { locale = "fr", theme = "midnight", width = 1440, parts = [] } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 1000 } }), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
   await keepLocal(page);
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/components/company/company-workspace.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}</style></head><body><div id="app"></div></body></html>`);
-  await page.evaluate(async ({ locale }) => {
+  await page.evaluate(async ({ locale, parts }) => {
     const source = await fetch("/src/components/company/CompanyBilling.vue").then((r) => r.text());
     const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: View } = await import("/src/components/company/CompanyBilling.vue");
@@ -54,7 +54,7 @@ async function billing(browser, { locale = "fr", theme = "midnight", width = 144
     };
     window.electronAPI = { db: {
       companyBilling: new Proxy({ snapshot: async () => structuredClone(snapshot), saveInvoice: async (company, input) => { calls.push(JSON.parse(JSON.stringify(input))); return { ...input, id: "inv1", revision: 1 }; } }, { get: (target, name) => target[name] ?? (async () => ({})) }),
-      recordOperations: { partsForOrders: async () => [] },
+      recordOperations: { partsForOrders: async (company, ids) => parts.filter((p) => ids.includes(p.workOrderId)) },
     } };
     // What the maintenance snapshot carries of the sales team's cases, read by main from them (soldWork.js).
     const gmaoData = { workOrders: [], soldWork: { pricing: [], agreed: [
@@ -62,7 +62,7 @@ async function billing(browser, { locale = "fr", theme = "midnight", width = 144
       { workOrderId: "wo3", teamId: "ventes", team: "Ventes Froid", caseId: "c3", amountCents: 120000, amountBasis: "ttc", evidenceReference: "Devis signé le 05/12", takenAt: 1, fromFinding: false },
     ] } };
     createApp({ render: () => h(View, { companyId: "maintenance", gmaoData }) }).use(createI18nPlugin()).mount("#app");
-  }, { locale });
+  }, { locale, parts });
   return { page, errors };
 }
 // A new invoice of this client's work orders, none selected yet.
@@ -99,7 +99,7 @@ for (const locale of ["fr", "en"])
       assert.equal((await offers.locator("[data-sold=invoice]").innerText()).trim(), w.from);
       const add = offers.getByRole("button", { name: w.addOf, exact: true });
       assert.equal((await add.innerText()).trim(), w.add);
-      assert.deepEqual(await lines(form), [["", "1", "0", "20"]], "the form's own empty line, until then");
+      assert.deepEqual(await lines(form), [["", "1", "0", "8.5"]], "the form's own empty line, until then, at the rate its work orders' contract holds");
       await add.click();
       // The line is the agreed price, before tax as the case says it is, at the rate the work order's contract holds.
       // It takes the place of the form's empty first line, and is offered once.
@@ -147,6 +147,70 @@ for (const locale of ["fr", "en"])
     } finally { await browser.close(); }
   });
 
+// A rate of tax is a fact of the contract. Every new line and every part line started at 20 %, whatever the contract
+// said, and was saved so unless the owner noticed. A line now starts at its contract's rate; when no record gives one
+// its field is empty, says what is asked, and the invoice is held. 0 typed is a rate.
+test("an invoice's own lines and its part lines start at their contract's rate, and a line with none waits for one", { skip: !url, timeout: 120000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+  try {
+    const part = (workOrderId, n, description, quantity, cost) => ({ workOrderId, procurementId: `p${n}`, partKey: `k${n}`, description, quantity, billedQuantity: 0, supplierInvoices: [{ costUnitCents: cost }] });
+    const { page, errors } = await billing(browser, { parts: [part("wo2", 1, "Compresseur", 1, 90000), part("wo3", 2, "Filtre CTA", 2, 4000)] });
+    await page.getByRole("button", { name: WORDS.fr.create }).first().click();
+    const form = page.locator("form.billing-form"), rates = async () => (await lines(form)).map((line) => line[3]), notes = () => texts(form.locator("[data-vat-missing]"));
+    await form.waitFor();
+    // Before the invoice says whose work it bills, no record gives a rate: the field is empty, not 20.
+    assert.deepEqual([await rates(), await notes()], [[""], ["Saisissez le taux de TVA pour enregistrer la facture."]]);
+    // The client has one contract: the waiting line takes its rate, and so does a line added.
+    await form.locator("select").first().selectOption("a");
+    await form.locator("select").filter({ has: page.locator("option[value=unit]") }).selectOption("unit");
+    await form.getByRole("button", { name: "Ajouter une ligne", exact: true }).click();
+    assert.deepEqual([await rates(), await notes()], [["8.5", "8.5"], []]);
+    await form.locator(".billing-line-editor").nth(1).getByRole("button", { name: "Retirer la ligne" }).click();
+    const own = form.locator(".billing-line-editor").nth(0).locator("input");
+    await own.nth(0).fill("Main-d’œuvre"); await own.nth(2).fill("100");
+    // Its work orders: one on a site under the contract, one on a site with none. A part takes the rate of its own
+    // work order's contract; the one with none waits. A rate the owner typed is not rewritten.
+    await own.nth(3).fill("10");
+    await take(form, "wo2"); await take(form, "wo3");
+    await form.getByRole("button", { name: /Compresseur · 1/ }).click();
+    await form.getByRole("button", { name: /Filtre CTA · 2/ }).click();
+    // The two work orders share no rate: a line added now waits too.
+    await form.getByRole("button", { name: "Ajouter une ligne", exact: true }).click();
+    assert.deepEqual([await rates(), await notes()], [["10", "8.5", "", ""], Array(2).fill("Saisissez le taux de TVA pour enregistrer la facture.")]);
+    // The lines waiting for their rate, in both themes and at both widths.
+    if (shots) for (const theme of ["midnight", "light"]) for (const width of [1440, 720]) {
+      mkdirSync(shots, { recursive: true });
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.setViewportSize({ width, height: 1000 });
+      await waitForFonts(page);
+      await page.waitForTimeout(400);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width}: nothing runs off the page`);
+      await form.locator(".billing-line-editor").nth(2).locator("xpath=..").screenshot({ path: `${shots}/billing-rate-asked-${theme}-${width}.png` });
+    }
+    const last = form.locator(".billing-line-editor").nth(3).locator("input");
+    await last.nth(0).fill("Déplacement"); await last.nth(2).fill("50");
+    // Held while a rate is missing: nothing reaches main, whichever way the form is sent.
+    await form.evaluate((el) => { for (const f of el.querySelectorAll("input[required]:not([type=number]), textarea[required]")) if (!f.value) { f.value = "Fixture"; f.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await form.getByRole("button", { name: WORDS.fr.save, exact: true }).click();
+    await form.evaluate((el) => el.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })));
+    await page.waitForTimeout(200);
+    assert.deepEqual(await sent(page), []);
+    // A part's rate is its own work order's. With the work order under contract left alone on the invoice, the
+    // invoice's own waiting line takes that contract's rate; the part of the work order without one still waits.
+    await form.locator(".billing-check input[value=wo3]").uncheck();
+    assert.deepEqual(await rates(), ["10", "8.5", "", "8.5"]);
+    await take(form, "wo3");
+    // 0 % is a rate the owner may enter; with every rate in, the invoice goes with each line at its own.
+    await form.locator(".billing-line-editor").nth(2).locator("input").nth(3).fill("0");
+    await last.nth(3).fill("20");
+    assert.deepEqual(await notes(), []);
+    await form.getByRole("button", { name: WORDS.fr.save, exact: true }).click();
+    await page.waitForFunction(() => window.__calls.length === 1);
+    assert.deepEqual((await sent(page))[0].lines.map((l) => [l.description, l.vatRate]), [["Main-d’œuvre", 10], ["Compresseur", 8.5], ["Filtre CTA", 0], ["Déplacement", 20]]);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 test("a sold line the owner removes is offered again, and an invoice of another kind is offered nothing", { skip: !url, timeout: 120000 }, async () => {
   const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
   try {
@@ -159,7 +223,7 @@ test("a sold line the owner removes is offered again, and an invoice of another 
     assert.equal((await lines(form)).length, 2);
     await form.locator(".billing-line-editor").first().locator("button").click();
     await offers.waitFor();
-    assert.deepEqual(await lines(form), [["", "1", "0", "20"]], "the form's own lines keep the form's rate, as before");
+    assert.deepEqual(await lines(form), [["", "1", "0", "8.5"]], "the form's own line stays, at its contract's rate");
     // An invoice that is not one of work orders takes none, and is offered nothing.
     await form.locator("select").filter({ has: page.locator("option[value=unit]") }).selectOption("standalone");
     assert.equal(await offers.count(), 0);

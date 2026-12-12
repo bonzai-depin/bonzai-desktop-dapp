@@ -2624,6 +2624,9 @@ function edit(type, row = {}) {
     // moved the contract a day earlier each time.
     form.startsAt = row.startsAt ? dateIn(row.startsAt, "UTC") : "";
     form.endsAt = row.endsAt ? dateIn(row.endsAt, "UTC") : "";
+    // A new contract has no rate on record: its field opens empty and the rate is asked for. Opened on 0, a contract
+    // saved without touching it held 0 %, which every invoice then read as the contract's rate. 0 typed is a rate.
+    if (row.vatRate == null) form.vatRate = "";
   }
   if (type === "procurement") {
     form.amount = Number(row.amountCents || 0) / 100;
@@ -2788,6 +2791,7 @@ async function submitEditor() {
         case "supplier":
           return store.saveGmaoSupplier(f);
         case "contract":
+          if (f.vatRate === "" || f.vatRate == null) throw new Error(i18n.t("companyScreen.contractVatToEnter"));
           f.settings ||= {};
           if (f.useGasProfile) f.settings.gasFranchise = {...GAS_CONTRACT_TERMS, technicalSection:f.gasSection, validatedBy:f.gasValidator, validatedAt: f.gasValidated ? Date.now() : null};
           else delete f.settings.gasFranchise;

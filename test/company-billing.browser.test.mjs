@@ -201,12 +201,21 @@ test(
             path: `/tmp/bonzai-billing-form-${theme}-${width}.png`,
           });
         }
+      // No contract gives this invoice a rate of tax: the field is empty and says so, not 20 %, and the owner enters it.
+      const rate = page.locator(".billing-line-editor input").nth(3);
+      assert.deepEqual(
+        [await rate.inputValue(), (await page.locator("[data-vat-missing]").innerText()).trim()],
+        ["", "Enter the VAT rate to save the invoice."],
+      );
+      await rate.fill("20");
+      assert.equal(await page.locator("[data-vat-missing]").count(), 0);
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await page.getByRole("dialog").waitFor({ state: "detached" });
       const saved = await page.evaluate(() => window.billingFixture.input);
       assert.equal(saved.kind, "standalone");
       assert.deepEqual(saved.workOrderIds, []);
       assert.equal(saved.lines[0].unitCents, 10000);
+      assert.equal(saved.lines[0].vatRate, 20);
       await page.locator(".billing-detail__head").waitFor();
       assert.equal(await page.locator(".billing-record").count(), 1);
       await page.locator('.billing-evidence input[type="file"]').setInputFiles({
