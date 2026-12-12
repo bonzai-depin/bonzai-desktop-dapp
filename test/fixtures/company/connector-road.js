@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { get } from "./connection.js";
+import { startStandIns } from "./stand-in-providers.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as gmao from "../../../src/main/db/repos/gmao.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import * as intake from "../../../src/main/db/repos/companyIntake.js";
+import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
+import * as actions from "../../../src/main/db/repos/gmaoActions.js";
+import * as calendar from "../../../src/main/db/repos/gmaoCalendar.js";
+import * as portability from "../../../src/main/db/repos/companyPortability.js";
+import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
+import { createDeliveryService } from "../../../src/main/gmao/delivery.js";
+import { createCalendarService } from "../../../src/main/gmao/calendar.js";
+import { syncMailbox } from "../../../src/services/company/mailIntake.js";
+import { HOLD_RETRY_MS } from "../../../src/shared/calendarHold.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+/**
+ * The whole road of a client's request, on the product's own code, against stand-in providers on this machine:
+ * a request arrives by mail, becomes a work order on the owner's approval, the team proposes a slot and an
+ * acknowledgement, the approved message leaves by email and SMS, and the calendar holds the visit. Then what the
+ * calendar owes when a visit moves, when a write fails or its answer is lost, and when a visit is cancelled.
+ * The reading of the mail is given (a model reads it in the app); everything else is what the app runs.
+ * With BONZAI_RUN_RECORD=<file> the run is written there, step by step, with what each provider received.
+ */
+const { db } = get();
+const HOUR = 3600000, DAY = 24 * HOUR;
+const id = "road", owner = "R. Martin";
+const standIns = await startStandIns();
+const steps = [];
+const said = (title, lines) => steps.push({ title, lines: lines.filter(Boolean) });
+const seen = (r) => `${r.method} ${r.host}${r.path}${r.query} → ${r.status} (${r.auth}${r.idempotencyKey ? ", idempotency key" : ""})`;
+try {
+  // ── The team, its client and its accounts ───────────────────────────────────
+  companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } } });
+  const acme = ops.saveClient(id, { name: "ACME", email: "client@acme.example", phone: "+596696000001" });
+  const connect = (cid, kind, auth, account) => db.prepare("INSERT INTO connectors(id,company_id,kind,label,auth_type,account_identifier,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'active',1,1)").run(cid, id, kind, `${kind} stand-in`, auth, account);
+  connect("mail-in", "gmail", "oauth", "depannage@froid.example");
+  connect("mail-out", "sendgrid", "api_key", "sav@froid.example");
+  connect("sms-out", "twilio", "basic", standIns.twilioAccount);
+  connect("agenda", "google_calendar", "oauth", "planning@froid.example");
+  // The contract lets the acknowledgement go by email and SMS once the owner approved its text.
+  const contract = ops.saveServiceContract(id, { clientId: acme.id, name: "Contrat ACME", vatRate: 20, statusMailValidated: true,
+    settings: { statusMail: { auto: true, channels: ["email", "sms"], events: ["received"], sender: "sav@froid.example", smsSender: "+596596000000", approvedBy: owner } } });
+  const site = gmao.saveSite(id, { name: "Siège", trigram: "SIE", clientId: acme.id, serviceContractId: contract.id, address: "12 rue Bleue", commune: "Fort-de-France" });
+  automation.saveMailRoute(id, { conditions: { recipient: "depannage@froid.example" }, outcome: { action: "import", documentType: "request" } });
+  for (const [rule, params] of [["acknowledge_within", { hours: 4, act: true }], ["schedule_within", { days: 2, act: true }]]) automation.savePolicy(id, { rule, params, approvedBy: owner, confirmed: true });
+  const mailbox = intake.saveMailbox(id, { connectorId: "mail-in", enabled: true });
+  const delivery = createDeliveryService({ request: standIns.request, printPdf: async () => Buffer.from("") });
+  const agenda = createCalendarService({ request: standIns.request });
+  const order = (oid) => db.prepare("SELECT * FROM gmao_work_orders WHERE id=?").get(oid);
+  const hold = (oid) => db.prepare("SELECT * FROM gmao_calendar_holds WHERE work_order_id=?").get(oid);
+  const events = (oid, like = "calendar_%") => db.prepare("SELECT event_type, evidence FROM gmao_work_order_events WHERE work_order_id=? AND event_type LIKE ? ORDER BY happened_at, rowid").all(oid, like).map((e) => [e.event_type, JSON.parse(e.evidence || "{}")]);
+  const held = () => [...standIns.state.events.values()].filter((e) => e.status === "confirmed");
+
+  // Before the owner says so, a planned visit is the team's own: the calendar is not asked.
+  const earlier = gmao.createWorkOrder(id, { siteId: site.id, title: "Contrôle annuel", scheduledAt: Date.now() + 3 * DAY, assigneeHuman: "A. Martin" });
+  assert.deepEqual([await agenda.holdVisits(id), standIns.of("google_calendar").length], [{ held: 0, released: 0, failed: 0 }, 0]);
+  // The instruction is a named, confirmed act, for an account that is connected.
+  assert.throws(() => calendar.save(id, { connectorId: "agenda", confirmed: true }), /Name who approves/);
+  assert.throws(() => calendar.save(id, { connectorId: "agenda", approvedBy: owner }), /Confirm/);
+  assert.throws(() => calendar.save(id, { connectorId: "mail-out", approvedBy: owner, confirmed: true }), /Connect the calendar/);
+  assert.equal(calendar.save(id, { connectorId: "agenda", approvedBy: owner, confirmed: true }).link.calendarId, "primary");
+  // Given, it reaches the visits already planned and still to come.
+  assert.deepEqual(await agenda.holdVisits(id), { held: 1, released: 0, failed: 0 });
+  assert.equal(held()[0].summary, `${order(earlier.id).work_order_number} · Contrôle annuel`);
+
+  // ── 1. A request arrives by mail ────────────────────────────────────────────
+  const text = "Bonjour,\nLa climatisation de la salle serveur du Siège ne démarre plus depuis ce matin.\nMerci d'intervenir rapidement.\nJ. Durand, ACME";
+  const mail = standIns.deliver({ subject: "Panne climatisation salle serveur", from: "J. Durand <client@acme.example>", to: "depannage@froid.example", text });
+  await syncMailbox(id, mailbox, async () => ({ ok: true }), {
+    api: { ingest: async (cid, input) => intake.ingest(cid, input), mailboxCheckpoint: async (cid, input) => intake.mailboxCheckpoint(cid, input) },
+    getConnector: async () => ({ id: "mail-in", kind: "gmail", status: "active", accountIdentifier: "depannage@froid.example" }),
+    request: async (cid, conn, spec) => (await standIns.request({ companyId: cid, connectorId: conn.id, connectorKind: conn.kind, accountIdentifier: conn.accountIdentifier, ...spec })).data,
+    routes: automation.mailRoutes(id),
+  });
+  const source = db.prepare("SELECT id, data FROM company_intake_sources WHERE company_id=? ORDER BY rowid DESC").get(id), meta = JSON.parse(source.data).metadata;
+  assert.deepEqual([meta.channel, meta.messageId, meta.route.documentType, meta.connectorId], ["email", mail.id, "request", "mail-in"]);
+  assert.deepEqual(standIns.of("gmail").map((r) => [r.method, r.path, r.status, r.auth]), [["GET", "/gmail/v1/users/me/messages", 200, "Bearer"], ["GET", `/gmail/v1/users/me/messages/${mail.id}`, 200, "Bearer"]]);
+  said("1. A request arrives by mail", [`Mail in the stand-in mailbox: "${mail.subject}", from ${mail.from}, to ${mail.to}.`, ...standIns.of("gmail").map(seen), `Kept as an incoming document (channel ${meta.channel}, mail rule: ${meta.route.documentType}).`]);
+
+  // ── 2. It becomes a work order, on the owner's approval ─────────────────────
+  // In the app the team's model reads the message; here its reading is given. It names only what the mail says.
+  const job = intake.claim(id);
+  assert.equal(job.id, source.id);
+  const read = intake.finish(id, { id: job.id, lease: job.lease, actions: [{ type: "work_order", data: { site: "Siège", title: "Panne climatisation salle serveur", description: "La climatisation de la salle serveur ne démarre plus depuis ce matin." }, confidence: 0.92, evidence: text }] });
+  assert.deepEqual([read.status, read.actions[0].status], ["review", "review"], JSON.stringify(read.actions[0]));
+  assert.equal(db.prepare("SELECT count(*) n FROM gmao_work_orders WHERE company_id=?").get(id).n, 1, "nothing is opened before the owner reads it");
+  const filed = intake.review(id, { actionId: read.actions[0].id, revision: read.actions[0].revision, confirmed: true });
+  const request = order(filed.actions[0].result[0].id);
+  assert.deepEqual([request.title, request.status, request.site_id, request.scheduled_at], ["Panne climatisation salle serveur", "reported", site.id, null]);
+  said("2. It becomes a work order", ["The reading of the message is given in this run (in the app the team's local model reads it).", `Proposed to the owner as a work order; opened on approval: ${request.work_order_number} · ${request.title} · ${site.name}.`]);
+
+  // ── 3. The team proposes an acknowledgement and a slot ──────────────────────
+  let now = Date.now() + 1000;
+  actions.propose(id, { now, locale: "fr" });
+  const pending = (kind) => actions.waiting(id).find((a) => a.kind === kind && a.workOrderId === request.id);
+  const ack = pending("acknowledge"), slot = pending("slot");
+  assert.ok(ack?.grounded && ack.recipient === "client@acme.example" && slot?.scheduledAt > now, JSON.stringify([ack, slot]));
+  assert.deepEqual([standIns.state.mails.length, standIns.state.sms.length, request.scheduled_at], [0, 0, null], "a proposal sends nothing and books nothing");
+  said("3. A slot and an acknowledgement are proposed", [`Acknowledgement prepared for ${ack.recipient} (restates the record only).`, `Slot proposed: ${new Date(slot.scheduledAt).toISOString()}.`, "Nothing is sent and nothing is booked until the owner approves."]);
+
+  // ── 4. The approved message goes out ────────────────────────────────────────
+  assert.equal(actions.decide(id, { id: ack.id, decision: "approve", confirmed: true, decidedBy: owner }).decision, "owner_unchanged");
+  assert.deepEqual(await delivery.sendStatusMails(id), { sent: 2, held: 0 });
+  assert.deepEqual(standIns.state.mails.map((m) => [m.to, m.from, m.text]), [["client@acme.example", "sav@froid.example", ack.draft]]);
+  assert.deepEqual(standIns.state.sms.map((m) => [m.to, m.from, m.text]), [["+596696000001", "+596596000000", ack.draft]]);
+  assert.deepEqual([standIns.of("sendgrid").map((r) => [r.method, r.path, r.status, r.auth, !!r.idempotencyKey]), standIns.of("twilio").map((r) => [r.status, r.auth])],
+    [[["POST", "/v3/mail/send", 202, "Bearer", true]], [[201, "Basic"]]]);
+  // Recorded as any send is, and marked as a rehearsal wherever it is kept.
+  const outbox = db.prepare("SELECT channel, status, provider_id, receipt FROM gmao_outbox WHERE company_id=? ORDER BY channel").all(id).map((o) => ({ ...o, receipt: JSON.parse(o.receipt) }));
+  assert.deepEqual(outbox.map((o) => [o.channel, o.status, o.receipt.standIn, o.receipt.httpStatus]), [["email", "submitted", true, 202], ["sms", "submitted", true, 201]]);
+  assert.ok(outbox[0].provider_id.startsWith("standin-mail-") && /^SM[a-f0-9]{32}$/.test(outbox[1].provider_id));
+  assert.deepEqual(events(request.id, "message_submitted").map(([, e]) => e.standIn), [true, true]);
+  assert.equal(order(request.id).status, "triaged");
+  said("4. The approved message goes out", [`The owner approved the acknowledgement as prepared; the contract lets it go by email and SMS.`, ...standIns.of("sendgrid").map(seen), ...standIns.of("twilio").map(seen),
+    `Outbox: ${outbox.map((o) => `${o.channel} ${o.status}, receipt ${o.provider_id}, marked stand-in`).join("; ")}.`]);
+
+  // ── 5. The calendar holds the visit ─────────────────────────────────────────
+  assert.equal(actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, decidedBy: owner }).status, "done");
+  assert.equal(order(request.id).scheduled_at, slot.scheduledAt);
+  const before = standIns.of("google_calendar").length;
+  assert.deepEqual(await agenda.holdVisits(id), { held: 1, released: 0, failed: 0 });
+  const mine = held().find((e) => e.id === calendar.eventId(id, request.id));
+  assert.deepEqual([mine.summary, mine.location, mine.description, mine.start.dateTime, mine.end.dateTime, mine.quiet, mine.attendees],
+    [`${request.work_order_number} · Panne climatisation salle serveur`, "Siège, 12 rue Bleue, Fort-de-France", "ACME", new Date(slot.scheduledAt).toISOString(), new Date(slot.scheduledAt + HOUR).toISOString(), true, []]);
+  assert.deepEqual([hold(request.id).status, hold(request.id).starts_at, JSON.parse(hold(request.id).receipt)], ["held", slot.scheduledAt, { httpStatus: 200, standIn: true }]);
+  assert.deepEqual(events(request.id).map(([type, e]) => [type, e.standIn, e.startsAt]), [["calendar_held", true, slot.scheduledAt]]);
+  // Nothing owed, nothing asked: the pass is safe to run after every change.
+  assert.deepEqual([await agenda.holdVisits(id), standIns.of("google_calendar").length], [{ held: 0, released: 0, failed: 0 }, before + 1]);
+  said("5. The calendar holds the visit", [`The owner approved the slot; the work order is planned for ${new Date(slot.scheduledAt).toISOString()}.`, ...standIns.of("google_calendar").slice(before).map(seen),
+    `Event: "${mine.summary}", ${mine.location}; nobody invited, nobody notified.`, "Work order journal: calendar_held, marked stand-in."]);
+
+  // ── The brief says it ────────────────────────────────────────────────────────
+  const told = brief(id, { now: Date.now() + 1000, since: 0 }).sections;
+  const line = (section, code) => told[section].find((l) => l.code === code);
+  assert.deepEqual([line("done", "calendar_visits_held").count, line("done", "calendar_visits_held").refs.map((r) => [r.type, r.status, r.standIn]).at(0), line("watch", "calendar_writes_failed")], [2, ["calendar_hold", "held", true], undefined]);
+  // Another client's view carries none of it.
+  const other = ops.saveClient(id, { name: "ZETA", email: "contact@zeta.example" });
+  assert.equal(brief(id, { now: Date.now() + 1000, since: 0, clientId: other.id }).sections.done.some((l) => l.code === "calendar_visits_held"), false);
+
+  // ── The visit moves, and the calendar follows ───────────────────────────────
+  const moved = slot.scheduledAt + DAY;
+  const beforeMove = standIns.of("google_calendar").length;
+  gmao.updateWorkOrder(id, request.id, { scheduledAt: moved, actorName: owner });
+  assert.deepEqual(await agenda.holdVisits(id), { held: 1, released: 0, failed: 0 });
+  // The event the calendar holds is brought up to date in one request; it is not offered a second time.
+  assert.equal(standIns.of("google_calendar").length, beforeMove + 1);
+  assert.deepEqual([standIns.of("google_calendar").at(-1).method, held().find((e) => e.id === mine.id).start.dateTime, hold(request.id).starts_at, events(request.id).at(-1)[0]], ["PATCH", new Date(moved).toISOString(), moved, "calendar_moved"]);
+  // The technician is named: the same slot, the event brought up to date.
+  gmao.updateWorkOrder(id, request.id, { assigneeHuman: "A. Martin", actorName: owner });
+  assert.deepEqual(await agenda.holdVisits(id), { held: 1, released: 0, failed: 0 });
+  assert.deepEqual([held().find((e) => e.id === mine.id).description, events(request.id).at(-1)[0]], ["ACME\nA. Martin", "calendar_updated"]);
+
+  // ── A refusal is kept, said, and tried again later, never at once ───────────
+  const second = gmao.createWorkOrder(id, { siteId: site.id, title: "Fuite sur le groupe froid", scheduledAt: Date.now() + 2 * DAY });
+  standIns.plan("google_calendar", 503);
+  now = Date.now();
+  assert.deepEqual(await agenda.holdVisits(id, { now }), { held: 0, released: 0, failed: 1 });
+  assert.deepEqual([hold(second.id).status, hold(second.id).error, hold(second.id).held_at, events(second.id).length], ["failed", "The calendar refused the request (HTTP 503).", null, 0]);
+  const watched = brief(id, { now: Date.now() + 1000, since: 0 }).sections.watch.find((l) => l.code === "calendar_writes_failed");
+  assert.deepEqual([watched.count, watched.refs[0].workOrderId, watched.refs[0].status], [1, second.id, "failed"]);
+  const asked = standIns.of("google_calendar").length;
+  assert.deepEqual([await agenda.holdVisits(id, { now: now + HOLD_RETRY_MS - 1 }), standIns.of("google_calendar").length], [{ held: 0, released: 0, failed: 0 }, asked]);
+  assert.deepEqual(await agenda.holdVisits(id, { now: now + HOLD_RETRY_MS }), { held: 1, released: 0, failed: 0 });
+  assert.deepEqual([hold(second.id).status, hold(second.id).error, events(second.id).map(([type]) => type)], ["held", null, ["calendar_held"]]);
+
+  // ── An answer that was lost leaves one event, not two ───────────────────────
+  const third = gmao.createWorkOrder(id, { siteId: site.id, title: "Bruit ventilation", scheduledAt: Date.now() + 4 * DAY });
+  standIns.plan("google_calendar", 500, { lost: true });
+  assert.deepEqual(await agenda.holdVisits(id, { now }), { held: 0, released: 0, failed: 1 });
+  assert.equal(held().filter((e) => e.id === calendar.eventId(id, third.id)).length, 1, "the calendar took it; the answer never came");
+  assert.deepEqual(await agenda.holdVisits(id, { now: now + HOLD_RETRY_MS }), { held: 1, released: 0, failed: 0 });
+  assert.deepEqual(standIns.of("google_calendar").slice(-2).map((r) => [r.method, r.status]), [["POST", 409], ["PATCH", 200]]);
+  assert.deepEqual([held().filter((e) => e.id === calendar.eventId(id, third.id)).length, hold(third.id).status], [1, "held"]);
+
+  // ── A cancelled visit leaves the calendar; one that took place stays ────────
+  gmao.transitionWorkOrder(id, third.id, "cancelled", { actorRole: "Owner", actorName: owner, note: "Annulée par le client", notifyCustomer: false });
+  // What took place is history: the team no longer writes it, even when its record is completed afterwards.
+  db.prepare("UPDATE gmao_work_orders SET status='completed', completed_at=?, assignee_human='B. Petit' WHERE id=?").run(Date.now(), second.id);
+  assert.deepEqual(await agenda.holdVisits(id, { now: now + HOLD_RETRY_MS }), { held: 0, released: 1, failed: 0 });
+  assert.deepEqual([standIns.of("google_calendar").at(-1).method, hold(third.id).status, hold(third.id).starts_at, hold(second.id).status, events(third.id).at(-1)[0]], ["DELETE", "released", null, "held", "calendar_released"]);
+  assert.deepEqual(held().map((e) => e.summary.split(" · ")[1]).sort(), ["Contrôle annuel", "Fuite sur le groupe froid", "Panne climatisation salle serveur"]);
+  // Every request to the calendar was quiet, signed, and about this team's events.
+  assert.ok(standIns.of("google_calendar").every((r) => r.query === "?sendUpdates=none" && r.auth === "Bearer" && r.path.startsWith("/calendar/v3/calendars/primary/events")));
+
+  // ── Taken back, or the account gone: nothing more is written ────────────────
+  assert.throws(() => calendar.remove(id, { confirmed: true }), /Name who approves/);
+  const total = standIns.state.requests.length;
+  calendar.remove(id, { approvedBy: owner, confirmed: true });
+  gmao.updateWorkOrder(id, request.id, { scheduledAt: moved + DAY, actorName: owner });
+  assert.deepEqual([await agenda.holdVisits(id), standIns.state.requests.length, calendar.state(id).link, calendar.state(id).held], [{ held: 0, released: 0, failed: 0 }, total, null, 3]);
+  calendar.save(id, { connectorId: "agenda", approvedBy: owner, confirmed: true });
+  // A copy of the team starts without the instruction and without holds: it earns the first again, and the
+  // second describe a calendar account the copy is not connected to.
+  const copy = portability.importBundle(portability.exportBundle(id));
+  const count = (table, cid) => db.prepare(`SELECT count(*) n FROM ${table} WHERE company_id=?`).get(cid).n;
+  assert.deepEqual([count("gmao_calendar_link", id), count("gmao_calendar_holds", id), count("gmao_work_orders", id)], [1, 4, 4]);
+  assert.deepEqual([count("gmao_calendar_link", copy.id), count("gmao_calendar_holds", copy.id), count("gmao_work_orders", copy.id)], [0, 0, 4]);
+  db.prepare("UPDATE connectors SET status='needs_auth' WHERE id='agenda'").run();
+  assert.deepEqual([await agenda.holdVisits(id), standIns.state.requests.length, calendar.state(id).connected], [{ held: 0, released: 0, failed: 0 }, total, false]);
+  // The instruction goes with its account.
+  db.prepare("DELETE FROM connectors WHERE id='agenda'").run();
+  assert.equal(calendar.state(id).link, null);
+  assert.deepEqual(db.prepare("SELECT status, extra FROM audit_entries WHERE company_id=? AND action='gmao.calendar' ORDER BY seq").all(id).map((e) => [e.status, JSON.parse(e.extra || "{}").approvedBy]), [["approved", owner], ["withdrawn", owner], ["approved", owner]]);
+
+  // Nothing left this machine: every request the run made is one the stand-in received.
+  assert.ok(standIns.state.requests.every((r) => r.kind && r.status), "every request was answered here");
+  if (process.env.BONZAI_RUN_RECORD) {
+    const byKind = Object.fromEntries(["gmail", "sendgrid", "twilio", "google_calendar"].map((k) => [k, standIns.of(k).length]));
+    fs.writeFileSync(process.env.BONZAI_RUN_RECORD, [
+      "# Connector road: recorded stand-in run", "",
+      `Run at ${new Date().toISOString()} against ${standIns.base} (this machine only). No real provider or account was contacted.`,
+      `Requests received by the stand-ins: ${Object.entries(byKind).map(([k, n]) => `${k} ${n}`).join(", ")}.`, "",
+      ...steps.flatMap((s) => [`## ${s.title}`, "", ...s.lines.map((l) => `- ${l}`), ""]),
+      "## Afterwards (same run)", "",
+      "- The visit moved by a day: the event was patched (calendar_moved). The technician was named: patched (calendar_updated).",
+      "- A write the calendar refused (503) stayed on the hold as failed, was said in the brief, and was written on the next pass after the wait.",
+      "- A write whose answer was lost (500 after the calendar took it) ended as one event: the next insert got 409 and was followed by a patch.",
+      "- A cancelled visit was deleted from the calendar; a completed one stayed.",
+      "- With the instruction taken back, or the account disconnected, nothing more was asked of the calendar.", "",
+      "## Every request, in order", "", ...standIns.state.requests.map((r) => `- ${seen(r)}`), "",
+    ].join("\n"));
+  }
+} finally {
+  await standIns.stop();
+}
+console.log("Connector road passed");

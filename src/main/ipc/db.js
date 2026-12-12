@@ -4,6 +4,7 @@ import * as gmaoBrief from "../db/repos/gmaoBrief.js";
 import * as gmaoActions from "../db/repos/gmaoActions.js";
 import * as gmaoWeek from "../db/repos/gmaoWeek.js";
 import * as gmaoDuty from "../db/repos/gmaoDuty.js";
+import * as gmaoCalendar from "../db/repos/gmaoCalendar.js";
 import * as gmaoAvailability from "../db/repos/gmaoAvailability.js";
 import * as gmaoClientReports from "../db/repos/gmaoClientReports.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
@@ -57,6 +58,7 @@ import * as gmaoOps from "../db/repos/gmaoOperations.js";
 import { printLocalPdf } from "../gmao/pdf.js";
 import { reportHtml } from "../../shared/interventionReport.js";
 import { createDeliveryService } from "../gmao/delivery.js";
+import { createCalendarService } from "../gmao/calendar.js";
 import * as gmaoRepo from "../db/repos/gmao.js";
 import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
 import * as companyAccounting from "../db/repos/companyAccounting.js";
@@ -253,6 +255,10 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     }
   }
   const delivery = createDeliveryService({request: connectorRequest, printPdf: printLocalPdf});
+  // Planned visits go to the team's connected calendar where its owner said so (repos/gmaoCalendar.js). The pass
+  // reads what is owed from the records, so running it after each change is enough to catch up.
+  const calendar = createCalendarService({ request: connectorRequest });
+  const holdVisits = (companyId) => { calendar.holdVisits(companyId).then((r) => { if (r.held || r.released || r.failed) broadcast("db:gmao:changed", { companyId }); }).catch(() => {}); };
   gmaoOps.recoverOutbox();
   for (const name of ['saveClient','saveServiceContract','saveSupplier','acknowledgeHandoff','saveOutbox','resolveOutbox','getDossier','searchWorkOrders']) {
     ipcMain.handle('db:gmao:'+name, async (_e,id,...args)=>{const result=await gmaoOps[name](id,...args);if(!['getDossier','searchWorkOrders'].includes(name))broadcast('db:gmao:changed',{companyId:id});return result;});
@@ -525,6 +531,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     broadcast("db:gmao:changed", { companyId });
     // Status messages covered by a contract's standing approval leave at once.
     delivery.sendStatusMails(companyId).then((r) => { if (r.sent || r.held) broadcast("db:gmao:changed", { companyId }); }).catch(() => {});
+    holdVisits(companyId);
     const buyers = get().db.prepare("SELECT DISTINCT target_company_id AS id FROM team_threads WHERE source_company_id=?").all(companyId);
     for (const buyer of buyers) broadcast('db:purchasing:changed', {companyId:buyer.id});
     return result;
@@ -635,7 +642,13 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:week", (_e, companyId, method, input) => {
     if (!["propose", "accept", "decline", "undo"].includes(method)) throw new Error("Unknown maintenance action.");
     try { return gmaoWeek[method](companyId, input || {}); }
-    finally { if (method !== "propose") broadcast("db:gmao:changed", { companyId }); }
+    finally { if (method !== "propose") { broadcast("db:gmao:changed", { companyId }); holdVisits(companyId); } }
+  });
+  // The standing instruction that planned visits are written in the connected calendar. Owner-only; never an agent action.
+  ipcMain.handle("db:gmao:calendar", (_e, companyId, method, input) => {
+    if (!["state", "save", "remove"].includes(method)) throw new Error("Unknown maintenance action.");
+    try { return gmaoCalendar[method](companyId, input || {}); }
+    finally { if (method !== "state") { broadcast("db:gmao:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method === "save") holdVisits(companyId); } }
   });
   // The brief of every other team: the same model, over the shared repositories. Owner-only; never an agent action.
   const TEAM_BRIEF = { brief: (id, o) => {
@@ -674,6 +687,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
       if (method !== "autonomy") {
         broadcast("db:gmao:changed", { companyId });
         delivery.sendStatusMails(companyId).then((r) => { if (r.sent || r.held) broadcast("db:gmao:changed", { companyId }); }).catch(() => {});
+        holdVisits(companyId);
       }
     }
   });

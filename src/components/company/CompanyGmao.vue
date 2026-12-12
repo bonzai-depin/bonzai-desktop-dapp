@@ -751,6 +751,7 @@
               "
               >{{ statusLabel(m.status) }}</span
             ><small v-if="m.providerId">{{ ui("Reçu :") }}{{ m.providerId }}</small>
+            <p v-if="m.receipt?.standIn" class="tone-warning" data-part="stand-in">{{ i18n.t("companyScreen.standInRun") }}</p>
             <p v-if="m.error" class="tone-danger">{{ m.error }}</p>
           </div>
           <button
@@ -1026,6 +1027,7 @@
                   e.toStatus ? statusLabel(e.toStatus) : eventLabel(e.eventType)
                 }}</strong>
                 <p>{{ e.note }}</p>
+                <p v-if="e.evidence?.standIn" class="tone-warning" data-part="stand-in">{{ i18n.t("companyScreen.standInRun") }}</p>
               </li>
             </ol>
           </section>
@@ -2441,6 +2443,10 @@ function eventLabel(type) {
       get process_register_stage_confirmed() { return ui("État du registre repris"); },
       get purchasing_acknowledged() { return ui("Achats pris en charge"); },
       get message_submitted() { return ui("Message accepté pour envoi"); },
+      get calendar_held() { return i18n.t("companyScreen.journalCalendarHeld"); },
+      get calendar_moved() { return i18n.t("companyScreen.journalCalendarMoved"); },
+      get calendar_updated() { return i18n.t("companyScreen.journalCalendarUpdated"); },
+      get calendar_released() { return i18n.t("companyScreen.journalCalendarReleased"); },
       get delivery_reconciled() { return ui("Envoi rapproché"); },
       get service_acceptance_received() { return ui("Service fait reçu"); },
       get invoice_created() { return ui("Facture préparée"); },

@@ -319,6 +319,11 @@ test("a technician's report is checked against its work order on arrival: comple
 // neither may pass in silence. And the attestation of a maintenance states six things only the technician knows.
 test("a technician's report names a work order that is theirs, has its times in order and carries the six items of its attestation; what is refused is said with the reason", () =>
   runFixture("test/fixtures/company/field-report-checks.js", /Field report checks passed/));
+// The recorded connector road: the product's own code from a client's mail to the visit in the calendar, against
+// stand-in providers on this machine. The business reason is trust before the owner's real accounts are connected:
+// each leg sends what it says, to whom the owner approved, once, and a rehearsal is never read as a delivery.
+test("a request that arrives by mail becomes a work order, its approved message leaves by email and SMS, and the calendar holds the visit and follows it", () =>
+  runFixture("test/fixtures/company/connector-road.js", /Connector road passed/));
 test("a filed finding that calls for work is put to the owner as a quote to prepare, with its words and no figure", () =>
   runFixture("test/fixtures/company/quote-findings.js", /Quote findings passed/));
 test("a client's agreement to a quote is recorded with who and when, and accepts nothing until the owner does", () =>

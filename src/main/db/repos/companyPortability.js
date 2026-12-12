@@ -11,7 +11,8 @@ import { validateOperationalBackup, detachRestoredPurchasing } from './operation
 
 const CORE = ['team_conversation_archives', 'goals', 'issues', 'company_schedules', 'issue_attempts', 'treasury_state', 'treasury_entries', 'pending_approvals', 'published_content', 'connectors', 'human_roster', 'audit_entries', 'company_automation_state', 'company_automation_runs'];
 // Standing approvals: a restored copy starts with nothing going without asking, and earns each again.
-const AUTONOMY = new Set(['company_team_autonomy', 'gmao_autonomy', 'gmao_action_autonomy']);
+// The calendar instruction is one, and the holds describe a calendar account this copy is not connected to.
+const AUTONOMY = new Set(['company_team_autonomy', 'gmao_autonomy', 'gmao_action_autonomy', 'gmao_calendar_link', 'gmao_calendar_holds']);
 // Where each table of prepared actions keeps its JSON: a decision travels there marked imported.
 const DECIDED = { company_team_actions: 'payload', gmao_actions: 'payload', company_intake_actions: 'data' };
 const MEMORY = ['memory_instances', 'memory_sources', 'memory_notes', 'memory_pages', 'memory_links', 'memory_review_queue', 'memory_contribution_parents'];

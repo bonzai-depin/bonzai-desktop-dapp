@@ -246,6 +246,8 @@ export function createDeliveryService({ request, printPdf }) {
             provider: conn.kind,
             httpStatus: result.status,
             id: providerId || null,
+            // A rehearsal against a local stand-in is never read as a delivery: the transport says so, and it is kept.
+            ...(result.standIn ? { standIn: true } : {}),
           }),
           Date.now(),
           Date.now(),
@@ -284,6 +286,7 @@ export function createDeliveryService({ request, printPdf }) {
             outboxId: id,
             providerId: providerId || null,
             documentId: row.document_id,
+            ...(result.standIn ? { standIn: true } : {}),
           },
         });
       })();

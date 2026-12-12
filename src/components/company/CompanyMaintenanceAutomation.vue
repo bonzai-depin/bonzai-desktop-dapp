@@ -4,6 +4,7 @@ import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import "./company-brief.css";
 import SecondStep from "./SecondStep.vue";
+import { vTip } from "../../services/company/guide/tooltip.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence } from "../../services/company/maintenanceCopy.js";
 import { POLICY_RULES, readInstruction } from "../../shared/maintenancePolicies.js";
@@ -23,6 +24,10 @@ const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const intake = () => window.electronAPI.db.companyIntake;
 const autonomy = ref([]), policies = ref([]), routes = ref([]), layouts = ref([]), actionAutonomy = ref([]);
 const digest = ref(null);
+// The connected calendar the team writes planned visits in, once the owner said so (repos/gmaoCalendar.js).
+const calendar = ref(null), cal = reactive({ connectorId: "", calendarId: "", allow: false });
+const t = (key, params) => i18n.t(`companyScreen.${key}`, params);
+const counted = (forms, count) => { const v = String(forms).split(" | "); return v[Number(count) === 1 ? 0 : Math.min(1, v.length - 1)]; };
 const loading = ref(true), busy = ref(false), error = ref(""), notice = ref(""), owner = ref("");
 // Taking something back (a filing, a permission) is a second step under the owner's name, as in the brief: one is
 // open at a time, and it carries nothing out until the name is written.
@@ -41,6 +46,7 @@ async function load() {
       typeof window.electronAPI.db.gmao.actions === "function" ? gmao.actions(props.companyId, "autonomy") : [],
     ]);
     digest.value = typeof window.electronAPI.db.gmao.digest === "function" ? await gmao.digest(props.companyId) : null;
+    calendar.value = typeof window.electronAPI.db.gmao.calendar === "function" ? await gmao.calendar(props.companyId, "state") : null;
   } catch (e) {
     error.value = operationError(e, i18n.state.locale);
   } finally {
@@ -69,6 +75,12 @@ async function run(fn, done) {
   }
 }
 const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long", year: "numeric" });
+const accountName = (a) => a?.account || a?.label || t("calendarAccountUnnamed");
+const calendarAccount = computed(() => { const s = calendar.value, list = s?.accounts || []; return list.find((a) => a.id === (s?.link?.connectorId || cal.connectorId)) || (!s?.link && list.length === 1 ? list[0] : null); });
+// What is still missing before the instruction can be given; the button says it and carries nothing out until then.
+const calendarBlocked = computed(() => (!owner.value.trim() ? t("approvalNameFirst") : !calendarAccount.value ? t("calendarChooseFirst") : !cal.allow ? t("calendarAllowFirst") : ""));
+const enableCalendar = () => { if (!calendarBlocked.value) run(async () => { await gmao.calendar(props.companyId, "save", { connectorId: calendarAccount.value.id, calendarId: cal.calendarId, approvedBy: owner.value.trim(), confirmed: true }); Object.assign(cal, { connectorId: "", calendarId: "", allow: false }); }, t("calendarSaved")); };
+const stopCalendar = () => run(() => gmao.calendar(props.companyId, "remove", { approvedBy: owner.value.trim(), confirmed: true }), t("calendarStopped"));
 
 // ── Automatic filing ─────────────────────────────────────────────────────────
 const kindLabel = (kind) => ({ client: ui("Clients"), site: ui("Sites"), equipment: ui("Équipements"), work_order: ui("Demandes d’intervention reçues par une règle de tri du courrier") })[kind] || kind;
@@ -312,6 +324,32 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
         </ul>
         <p v-else class="auto-empty">{{ ui("Aucune mise en page apprise. Elles se créent depuis un import dont un onglet n’est pas reconnu.") }}</p>
       </article>
+
+      <article v-if="calendar" class="auto-card" data-part="calendar">
+        <h4>{{ t("calendarTitle") }}</h4>
+        <p class="auto-sub">{{ t("calendarSub") }}</p>
+        <div v-if="calendar.link" class="auto-row">
+          <div class="auto-row__main">
+            <strong>{{ calendar.connected ? t("calendarOnFor", { account: accountName(calendarAccount) }) : t("calendarGone") }}</strong>
+            <small>{{ t("calendarSince", { date: day(calendar.link.approvedAt), name: calendar.link.approvedBy }) }}</small>
+            <small v-if="calendar.link.calendarId !== 'primary'">{{ t("calendarNamed", { calendar: calendar.link.calendarId }) }}</small>
+            <small data-part="calendar-held">{{ counted(t("calendarHeldCount", { count: calendar.held }), calendar.held) }}</small>
+            <small v-if="calendar.failed" class="auto-warn" data-part="calendar-failed">{{ counted(t("calendarFailedCount", { count: calendar.failed }), calendar.failed) }}</small>
+          </div>
+          <button class="bz-btn bz-btn--ghost" :aria-expanded="armed === 'calendar'" @click="arm('calendar')">{{ t("calendarStopOpen") }}</button>
+          <SecondStep v-if="armed === 'calendar'" class="auto-second" :busy="busy" :label="t('calendarStop')" :note="t('calendarStopNote')" :blocked="nameFirst" @confirm="stopCalendar" @cancel="armed = ''">
+            <label class="brief-field">{{ $t("companyScreen.ownerName") }}<input v-model="owner" type="text" maxlength="120" /></label>
+          </SecondStep>
+        </div>
+        <p v-else-if="!calendar.accounts.length" class="auto-sub" data-part="calendar-none">{{ t("calendarNone") }}</p>
+        <div v-else class="auto-form" data-part="calendar-form">
+          <label v-if="calendar.accounts.length > 1" class="auto-field">{{ t("calendarAccount") }}<select v-model="cal.connectorId"><option value="">{{ t("calendarChoose") }}</option><option v-for="a in calendar.accounts" :key="a.id" :value="a.id">{{ accountName(a) }}</option></select></label>
+          <label v-else class="auto-field">{{ t("calendarAccount") }}<input type="text" :value="accountName(calendar.accounts[0])" readonly /></label>
+          <label class="auto-field">{{ t("calendarWhich") }}<input v-model.trim="cal.calendarId" type="text" maxlength="200" autocomplete="off" /></label>
+          <label class="auto-check auto-field--wide"><input v-model="cal.allow" type="checkbox" /><span>{{ t("calendarAllow") }}</span></label>
+          <button v-tip="calendarBlocked || t('calendarEnableTip')" class="bz-btn bz-btn--primary" :aria-disabled="!!calendarBlocked" @click="enableCalendar">{{ t("calendarEnable") }}</button>
+        </div>
+      </article>
     </template>
   </section>
 </template>
@@ -335,6 +373,7 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
 .auto-filed li { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
 /* A take-back's second step opens under its row, across it; its name field keeps a field's width. */
 .auto-second { flex: 1 1 100%; }
+.auto-row small.auto-warn { color: var(--bz-warning); }
 .auto-second .brief-field { max-width: 360px; }
 .auto-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; align-items: end; padding-top: 16px; border-top: 1px solid var(--bz-border); }
 .auto-form > .bz-btn { justify-self: start; }

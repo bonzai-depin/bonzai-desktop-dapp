@@ -150,6 +150,8 @@ function worded(l) {
       field_reports_filed: counted(i18n.t("companyScreen.briefReportsFiled", p), l.count),
       field_reports_times: counted(i18n.t("companyScreen.briefReportsTimes", p), l.count),
       field_entries_refused: counted(i18n.t("companyScreen.briefEntriesRefused", p), l.count),
+      calendar_visits_held: counted(i18n.t("companyScreen.briefCalendarHeld", p), l.count),
+      calendar_writes_failed: counted(i18n.t("companyScreen.briefCalendarFailed", p), l.count),
       ready_to_invoice: ui("{count} intervention(s) prête(s) à facturer", p),
       purchases_to_decide: ui("{count} demande(s) de pièces à arbitrer", p),
       recordings_to_hear: ui("{count} message(s) vocal(aux) à écouter", p),
@@ -806,6 +808,8 @@ async function decide(l, decision, reason) {
                 <small v-if="r.type === 'field_report' || l.code === 'field_reports_filed'" data-part="report-note">{{ reportNote(r) }}</small>
                 <small v-else-if="r.type === 'regulated'" data-part="regulated-note">{{ regulatedNote(l.code, r) }}</small>
                 <small v-else-if="r.type === 'field_refusal'" class="brief-deadline" data-tone="warning" data-part="refusal-note">{{ refusalNote(r) }}</small>
+                <small v-else-if="r.type === 'calendar_hold' && r.status === 'held'" data-part="calendar-note">{{ i18n.t("companyScreen.briefCalendarHeldNote", { when: when(r.startsAt, r.zone) }) }}</small>
+                <small v-else-if="r.type === 'calendar_hold'" class="brief-deadline" data-tone="warning" data-part="calendar-note">{{ i18n.t("companyScreen.briefCalendarFailedNote") }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
                 <small v-else-if="r.type === 'deadline'" class="brief-deadline" :data-tone="deadlineNote(r).tone">{{ deadlineNote(r).text }}</small>
                 <small v-else-if="r.declined">{{ declinedNote(r) }}</small>
@@ -814,6 +818,7 @@ async function decide(l, decision, reason) {
                 <small v-else-if="r.details" class="brief-evidence">{{ r.details }}</small>
                 <small v-else-if="historyNote(r)">{{ historyNote(r) }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
+                <small v-if="r.type === 'calendar_hold' && r.standIn" class="brief-deadline" data-tone="warning" data-part="stand-in">{{ i18n.t("companyScreen.standInRun") }}</small>
                 <small v-if="reportLacks(r)" class="brief-deadline" data-tone="warning" data-part="report-lacks">{{ reportLacks(r) }}</small>
                 <small v-if="r.type === 'field_report' && reportTimes(r)" class="brief-deadline" data-tone="warning" data-part="report-times">{{ reportTimes(r) }}</small>
               </button>

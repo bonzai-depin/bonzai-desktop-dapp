@@ -15,6 +15,7 @@ import { workOrderZone } from "./companyZone.js";
 import * as dutyRepo from "./gmaoDuty.js";
 import * as regulated from "./gmaoRegulated.js";
 import * as technicianLinks from "./gmaoTechnicianLinks.js";
+import * as calendar from "./gmaoCalendar.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -185,6 +186,11 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   sections.watch.push(...line("deadlines_unattended", drift.unattended, {}, (r) => r));
   sections.watch.push(...line("deadlines_missed", drift.missed, {}, (r) => r));
   if (!drift.hours && drift.unread) sections.decide.push({ code: "duty_hours_missing", count: drift.unread, params: {}, refs: [] });
+  // The connected calendar, where the owner said planned visits are written: what it took since the last look, and
+  // each write it refused or never answered. The team tries those again; the owner reads which visit is not there.
+  const held_ = calendar.told(companyId, since), inScope = (r) => !siteIds || siteIds.includes(r.siteId);
+  sections.done.push(...line("calendar_visits_held", held_.held.filter(inScope), {}, (r) => r));
+  sections.watch.push(...line("calendar_writes_failed", held_.failed.filter(inScope), {}, (r) => r));
   // A leak check past the interval its equipment's band asks, or none on record where the band asks one.
   sections.watch.push(...owed.leak_checks_overdue);
   sections.watch.push(...line("preventive_overdue", orders(`${TO_DO} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) < ?`, start)));

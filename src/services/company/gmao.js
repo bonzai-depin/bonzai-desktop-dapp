@@ -66,6 +66,8 @@ export const actions = (companyId, method, input) => requireApi().actions(compan
 export const week = (companyId, method, input) => requireApi().week(companyId, method, input);
 export const availability = (companyId, method, input) => requireApi().availability(companyId, method, input);
 export const duty = (companyId, method, input) => requireApi().duty(companyId, method, input);
+/** The owner's instruction that planned visits are written in the connected calendar: `state`, `save`, `remove`. */
+export const calendar = (companyId, method, input) => requireApi().calendar(companyId, method, input);
 export const digest = (companyId, input) => requireApi().digest(companyId, input);
 export const setClientLinkApprovals = (companyId, linkId, input) => requireApi().setClientLinkApprovals(companyId, linkId, input);
 export const decideQuoteApproval = (companyId, input) => requireApi().decideQuoteApproval(companyId, input);
