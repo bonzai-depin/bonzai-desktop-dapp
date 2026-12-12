@@ -7,6 +7,8 @@ import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as blobs from "../../../src/main/db/blobs.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { createDeliveryService } from "../../../src/main/gmao/delivery.js";
+import { sendFailureText } from "../../../src/services/company/sendFailure.js";
+import { companyScreenRows } from "../../../src/i18n/screen-company.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 import { executeLocalAction } from "../../../src/services/company/gmao.js";
 const { db } = get();
@@ -315,6 +317,8 @@ const service = createDeliveryService({
       e.status = 401;
       throw e;
     }
+    // A provider that answers, with a status that is not an acceptance.
+    if (typeof behavior === "number") return { status: behavior, data: {} };
     if (spec.method === "GET")
       return { status: 200, data: { to: "+33600000000", status: "delivered" } };
     return spec.url.includes("twilio")
@@ -368,12 +372,12 @@ assert.equal(
   draft.id,
 );
 await assert.rejects(
-  () => service.sendOutbox(company, draft.id, { confirmed: true, revision: 0 }),
+  () => service.sendOutbox(company, draft.id, { confirmed: true, sentBy: "Camille", revision: 0 }),
   /version/,
 );
 assert.equal(externalCalls, 0);
 const sent = await service.sendOutbox(company, draft.id, {
-  confirmed: true,
+  confirmed: true, sentBy: "Camille",
   revision: draft.revision,
 });
 assert.equal(sent.status, "submitted");
@@ -384,7 +388,7 @@ assert.equal(
 );
 assert.equal(gmao.snapshot(company).quotes[0].status, "sent");
 await service.sendOutbox(company, draft.id, {
-  confirmed: true,
+  confirmed: true, sentBy: "Camille",
   revision: draft.revision,
 });
 assert.equal(externalCalls, 1, "double clicks never re-send");
@@ -447,7 +451,7 @@ assert.throws(()=>gmao.validateProcessStep(company,wo.id,{step:'purchase_order_s
 gmao.validateProcessStep(company,wo.id,{step:'purchase_order_signed',documentId:signedDoc.id,signer:'Fixture manager',confirmed:true});
 const unsent=ops.saveOutbox(company,{workOrderId:wo.id,channel:'email',sender:'sender@example.invalid',recipient:c.email,subject:'Unsent',message:'Unsent',documentId:signedDoc.id});
 assert.throws(()=>gmao.validateProcessStep(company,wo.id,{step:'purchase_order_returned',outboxId:unsent.id,confirmed:true}),/reçu/);
-const sendProcessEmail=async (subject,documentId=null)=>{const mail=ops.saveOutbox(company,{workOrderId:wo.id,channel:'email',sender:'sender@example.invalid',recipient:c.email,subject,message:subject,documentId,requestKey:subject});await service.sendOutbox(company,mail.id,{confirmed:true,revision:mail.revision});return mail;};
+const sendProcessEmail=async (subject,documentId=null)=>{const mail=ops.saveOutbox(company,{workOrderId:wo.id,channel:'email',sender:'sender@example.invalid',recipient:c.email,subject,message:subject,documentId,requestKey:subject});await service.sendOutbox(company,mail.id,{confirmed:true, sentBy: "Camille",revision:mail.revision});return mail;};
 const returnMail=await sendProcessEmail('Signed PO return',signedDoc.id);
 gmao.validateProcessStep(company,wo.id,{step:'purchase_order_returned',outboxId:returnMail.id,confirmed:true});
 for (const status of ["assigned", "acknowledged", "on_site"])
@@ -495,7 +499,7 @@ const sms = ops.saveOutbox(company, {
   message: "Intervention terminée.",
 });
 const smsSent = await service.sendOutbox(company, sms.id, {
-  confirmed: true,
+  confirmed: true, sentBy: "Camille",
   revision: sms.revision,
 });
 assert.equal(smsSent.status, "submitted");
@@ -511,38 +515,106 @@ const failed = ops.saveOutbox(company, {
   subject: "Test",
   message: "Network probe",
 });
+// What the screen says of a message that stayed, in French, from the cause main keeps on it (review 75-A). Main
+// also keeps a French sentence for a reader with no screen: the two must be the same sentence, cause by cause, or
+// the owner would read one reason on the screen and another in an export.
+const onScreen = (m) => sendFailureText(m.receipt?.failure, (key, p) => companyScreenRows[key.split(".")[1]][5].replace(/\{(\w+)\}/g, (_, k) => p[k]));
+const stayed = (id) => gmao.snapshot(company).outbox.find((m) => m.id === id);
 behavior = "timeout";
 await assert.rejects(
   () =>
     service.sendOutbox(company, failed.id, {
-      confirmed: true,
+      confirmed: true, sentBy: "Camille",
       revision: failed.revision,
     }),
   /interrompue/,
 );
-assert.equal(
-  gmao.snapshot(company).outbox.find((m) => m.id === failed.id).status,
-  "unknown",
-);
+assert.deepEqual([stayed(failed.id).status, stayed(failed.id).receipt.failure, stayed(failed.id).error], ["unknown", { cause: "interrupted" }, onScreen(stayed(failed.id))]);
 const calls = externalCalls;
 await assert.rejects(
   () =>
     service.sendOutbox(company, failed.id, {
-      confirmed: true,
+      confirmed: true, sentBy: "Camille",
       revision: failed.revision,
     }),
   /incertain/,
 );
 assert.equal(externalCalls, calls);
+// The result the owner checked is their statement: it is refused without their name.
+assert.throws(() => ops.resolveOutbox(company, failed.id, { status: "failed", evidence: "Provider test log confirms no message" }), /votre nom/);
 ops.resolveOutbox(company, failed.id, {
   status: "failed",
   evidence: "Provider test log confirms no message",
+  statedBy: "Camille",
 });
 behavior = "success";
 await service.sendOutbox(company, failed.id, {
-  confirmed: true,
+  confirmed: true, sentBy: "Camille",
   revision: failed.revision,
 });
+// ── What a provider's answer leaves on a message, and the owner's way forward (reviews 75-A, 75-C) ──────────────
+// A client message the provider does not take stays in the outbox with its cause, never marked sent, and is not
+// a dead end: the owner sends a refused one again, and says of an unconfirmed one what they checked. Each attempt
+// and each statement is in the work order's journal under their name.
+{
+  const journal = (id) => db.prepare("SELECT event_type, actor_role, actor_name, note, evidence FROM gmao_work_order_events WHERE company_id=? AND json_extract(evidence,'$.outboxId')=? ORDER BY rowid").all(company, id).map((e) => ({ ...e, evidence: JSON.parse(e.evidence) }));
+  const message = (id) => gmao.snapshot(company).outbox.find((m) => m.id === id);
+  const fresh = (channel, n, more = {}) => ops.saveOutbox(company, { workOrderId: wo.id, channel, sender: channel === "sms" ? "+33600000001" : "sender@example.invalid", recipient: channel === "sms" ? "+33600000000" : "customer@example.invalid", subject: `Avis ${n}`, message: "Intervention planifiée.", ...more });
+  const kept = {};
+  // A real sending goes under a name: approved but unnamed, it does not leave, and the provider is not asked.
+  {
+    const unnamed = fresh("email", "sans nom"), before = externalCalls;
+    behavior = "success";
+    await assert.rejects(() => service.sendOutbox(company, unnamed.id, { confirmed: true, revision: unnamed.revision }), /(^|: )Indiquez votre nom/);
+    await assert.rejects(() => service.sendOutbox(company, unnamed.id, { confirmed: true, revision: unnamed.revision, sentBy: "   " }), /(^|: )Indiquez votre nom/);
+    assert.deepEqual([message(unnamed.id).status, externalCalls - before, journal(unnamed.id)], ["draft", 0, []]);
+  }
+  for (const [answer, status, cause, said] of [[401, "failed", "refused", /(^|: )Le fournisseur a refusé la demande \(HTTP 401\)\. Vérifiez sa configuration\.$/],
+    [429, "failed", "limited", /(^|: )Le fournisseur limite les envois pour le moment \(HTTP 429\)\. Rien n’est parti : réessayez plus tard\.$/],
+    [503, "unknown", "unconfirmed", /(^|: )Le fournisseur n’a pas confirmé l’envoi \(HTTP 503\)\. Vérifiez auprès de lui avant tout nouvel envoi\.$/]])
+    for (const channel of ["email", "sms"]) {
+      const m = (kept[`${answer}-${channel}`] = fresh(channel, `${answer}-${channel}`)), before = externalCalls;
+      behavior = answer;
+      await assert.rejects(() => service.sendOutbox(company, m.id, { confirmed: true, revision: m.revision, sentBy: "Camille" }), said);
+      const left = message(m.id);
+      // Left as it is, with the cause the screen words in the owner's language and the sentence for a reader with
+      // no screen; no receipt, no day of sending. The provider was asked once.
+      assert.deepEqual([left.status, left.receipt.failure, said.test(left.error), left.providerId, left.submittedAt, externalCalls - before], [status, { cause, httpStatus: answer }, true, null, null, 1], `${answer} ${channel}`);
+      assert.equal(onScreen(left), left.error, `${answer} ${channel}: the screen's French sentence is the one main keeps`);
+      // The attempt is in the journal under the name of who made it; nothing there says the message left.
+      assert.deepEqual(journal(m.id).map((e) => [e.event_type, e.actor_role, e.actor_name, e.evidence.cause, e.evidence.httpStatus, e.evidence.channel, e.evidence.recipient]), [["message_not_sent", "Owner", "Camille", cause, answer, channel, m.recipient]], `${answer} ${channel}`);
+    }
+  // Refused: the owner sends it again. A new attempt, journalled; this time the provider takes it.
+  behavior = "success";
+  const again = await service.sendOutbox(company, kept["401-email"].id, { confirmed: true, revision: kept["401-email"].revision, sentBy: "Camille" });
+  assert.deepEqual([again.status, again.receipt.failure, again.error, !!again.providerId], ["submitted", undefined, null, true]);
+  assert.deepEqual(journal(again.id).map((e) => [e.event_type, e.actor_name]), [["message_not_sent", "Camille"], ["message_submitted", "Camille"]]);
+  // Not confirmed: it is not sent again before it is checked, since the client may have it.
+  const calls503 = externalCalls;
+  await assert.rejects(() => service.sendOutbox(company, kept["503-email"].id, { confirmed: true, revision: kept["503-email"].revision, sentBy: "Camille" }), /incertain/);
+  assert.equal(externalCalls, calls503);
+  // "Checked, it left": the owner's statement closes it as sent. No receipt from the provider is asked for one they
+  // checked with the client. The journal carries the statement under their name, not as the provider's word.
+  const stated = ops.resolveOutbox(company, kept["503-email"].id, { status: "submitted", evidence: "Le client confirme l’avoir reçu ce matin.", statedBy: "Camille" });
+  assert.deepEqual([stated.status, stated.providerId, stated.error, stated.receipt.failure, stated.receipt.manuallyReconciled, stated.receipt.statedBy, typeof stated.submittedAt], ["submitted", null, null, undefined, true, "Camille", "number"]);
+  assert.deepEqual(journal(stated.id).map((e) => [e.event_type, e.actor_role, e.actor_name, e.evidence.status ?? e.evidence.cause]), [["message_not_sent", "Owner", "Camille", "unconfirmed"], ["delivery_reconciled", "Owner", "Camille", "submitted"]]);
+  assert.equal(journal(stated.id)[1].note, "Le client confirme l’avoir reçu ce matin.");
+  // "Checked, it did not leave": it becomes a message to send again, and says who checked.
+  const unsent = ops.resolveOutbox(company, kept["503-sms"].id, { status: "failed", evidence: "Rien dans le journal du fournisseur.", statedBy: "Camille" });
+  assert.deepEqual([unsent.status, unsent.receipt.failure, unsent.error], ["failed", { cause: "stated_unsent", by: "Camille" }, "Vérifié par Camille : il n’est pas parti. Vous pouvez le renvoyer."]);
+  assert.equal(onScreen(unsent), unsent.error);
+  assert.equal((await service.sendOutbox(company, unsent.id, { confirmed: true, revision: unsent.revision, sentBy: "Camille" })).status, "submitted");
+  // A quote whose mail the owner states as sent is sent, as one the provider took: the work order follows it.
+  const second = gmao.createQuote(company, wo.id, { procurementId: purchase.id, quoteType: "bpu", partsCents: 9000, laborCents: 3000, vatRate: 20 });
+  const secondPdf = await service.generateDocument(company, { kind: "quote", workOrderId: wo.id, recordId: second.id });
+  const carried = fresh("email", "devis", { documentId: secondPdf.id, subject: "Votre second devis" });
+  behavior = 503;
+  await assert.rejects(() => service.sendOutbox(company, carried.id, { confirmed: true, revision: carried.revision, sentBy: "Camille" }), /confirmé/);
+  assert.equal(gmao.snapshot(company).quotes.find((q) => q.id === second.id).status, "draft");
+  ops.resolveOutbox(company, carried.id, { status: "submitted", evidence: "Reçu lu dans le journal du fournisseur.", providerId: "sg-123", statedBy: "Camille" });
+  assert.deepEqual([gmao.snapshot(company).quotes.find((q) => q.id === second.id).status, message(carried.id).providerId], ["sent", "sg-123"]);
+  behavior = "success";
+}
 const paused = ops.saveOutbox(company, {
   workOrderId: wo.id,
   channel: "sms",
@@ -555,10 +627,7 @@ db.prepare("UPDATE gmao_outbox SET status='submitting' WHERE id=?").run(
   paused.id,
 );
 assert.equal(ops.recoverOutbox(), 1);
-assert.equal(
-  gmao.snapshot(company).outbox.find((m) => m.id === paused.id).status,
-  "unknown",
-);
+assert.deepEqual([stayed(paused.id).status, stayed(paused.id).receipt.failure, stayed(paused.id).error], ["unknown", { cause: "stopped" }, onScreen(stayed(paused.id))]);
 // Occurrences match equipment, keep scheduled dates, and never collapse overdue visits.
 const due = Date.UTC(2026, 8, 30, 9),
   plan = gmao.savePlan(company, {
@@ -670,7 +739,7 @@ const edited = ops.saveOutbox(company, {
 await assert.rejects(
   () =>
     service.sendOutbox(company, newDraft.id, {
-      confirmed: true,
+      confirmed: true, sentBy: "Camille",
       revision: newDraft.revision,
     }),
   /version/,

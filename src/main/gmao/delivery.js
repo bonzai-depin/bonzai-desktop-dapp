@@ -1,6 +1,6 @@
 import { get } from "../db/connection.js";
 import { owned } from "../db/repos/gmaoIntegrity.js";
-import { camel, getDossier, saveOutbox } from "../db/repos/gmaoOperations.js";
+import { camel, carriedSent, getDossier, saveOutbox } from "../db/repos/gmaoOperations.js";
 import * as gmao from "../db/repos/gmao.js";
 import * as blobs from "../db/blobs.js";
 import { documentHtml } from "../../services/company/gmaoDocuments.js";
@@ -27,6 +27,9 @@ const publicError = (err) =>
       : refusedBy(err)
         ? `Le fournisseur a refusé la demande (HTTP ${err.status}). Vérifiez sa configuration.`
         : `Le fournisseur n’a pas confirmé l’envoi (HTTP ${err.status}). Vérifiez auprès de lui avant tout nouvel envoi.`;
+// The same, as a word the screen turns into the owner's language (review 75-A). The sentence above stays on the
+// message for a reader with no screen (an export, a log); the cause and the provider's status are kept beside it.
+const causeOf = (err) => !err?.status ? "interrupted" : err.status === 429 ? "limited" : refusedBy(err) ? "refused" : "unconfirmed";
 function connector(companyId, kind) {
   const rows = get()
     .db.prepare(
@@ -100,6 +103,12 @@ export function createDeliveryService({ request, printPdf }) {
       throw new Error(
         "Validez cette version exacte, son destinataire et sa pièce jointe.",
       );
+    // A real sending is the owner's (review 75-C): it goes under a name, theirs on the screen, or the name of the
+    // owner whose standing approval the team's pass goes under. The work order's journal names them on the attempt
+    // that leaves and on the one that does not.
+    const sentBy = String(approval.sentBy || "").trim().slice(0, 120);
+    if (!sentBy) throw new Error("Indiquez votre nom : cet envoi part sous votre nom.");
+    const actor = { actorRole: "Owner", actorName: sentBy };
     const conn = connector(
       companyId,
       row.channel === "email" ? "sendgrid" : "twilio",
@@ -227,15 +236,26 @@ export function createDeliveryService({ request, printPdf }) {
           throw error;
         }
       } catch (err) {
-        const rejected = refusedBy(err);
-        db.prepare(
-          "UPDATE gmao_outbox SET status=?,error=?,updated_at=? WHERE id=?",
-        ).run(
-          rejected ? "failed" : "unknown",
-          publicError(err),
-          Date.now(),
-          id,
-        );
+        const rejected = refusedBy(err), failure = { cause: causeOf(err), ...(err?.status ? { httpStatus: err.status } : {}) };
+        db.transaction(() => {
+          db.prepare(
+            "UPDATE gmao_outbox SET status=?,error=?,receipt=?,updated_at=? WHERE id=?",
+          ).run(
+            rejected ? "failed" : "unknown",
+            publicError(err),
+            JSON.stringify({ connectorId: conn.id, provider: conn.kind, failure }),
+            Date.now(),
+            id,
+          );
+          // An attempt that did not go out is in the journal too: a message sent again is a new attempt, and the
+          // work order shows each one, with its reason.
+          gmao.addEvent(companyId, row.work_order_id, {
+            eventType: "message_not_sent",
+            ...actor,
+            note: `${row.channel === "email" ? "Email" : "SMS"} à ${row.recipient} : ${publicError(err)}`,
+            evidence: { outboxId: id, channel: row.channel, recipient: row.recipient, ...failure, ...(approval.standing ? { standing: true } : {}) },
+          });
+        })();
         throw new Error(publicError(err));
       }
       const providerId =
@@ -261,34 +281,10 @@ export function createDeliveryService({ request, printPdf }) {
           Date.now(),
           id,
         );
-        if (row.document_id) {
-          const doc = owned("gmao_documents", companyId, row.document_id),
-            meta = JSON.parse(doc.metadata || "{}");
-          if (meta.kind === "quote") {
-            db.prepare(
-              "UPDATE gmao_quotes SET status='sent',sent_at=?,updated_at=? WHERE id=? AND company_id=? AND status='draft'",
-            ).run(Date.now(), Date.now(), meta.recordId, companyId);
-            const latest = db
-              .prepare(
-                "SELECT id FROM gmao_quotes WHERE company_id=? AND work_order_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1",
-              )
-              .get(companyId, row.work_order_id);
-            if (latest?.id === meta.recordId)
-              db.prepare(
-                "UPDATE gmao_work_orders SET quote_status='sent',updated_at=? WHERE id=? AND quote_status='draft'",
-              ).run(Date.now(), row.work_order_id);
-          }
-          if (meta.kind === "invoice") {
-            db.prepare(
-              "UPDATE gmao_invoices SET status='sent',sent_at=?,updated_at=? WHERE id=? AND company_id=? AND status='draft'",
-            ).run(Date.now(), Date.now(), meta.recordId, companyId);
-            db.prepare(
-              "UPDATE gmao_work_orders SET billing_status='invoice_sent' WHERE id=?",
-            ).run(row.work_order_id);
-          }
-        }
+        carriedSent(companyId, row);
         gmao.addEvent(companyId, row.work_order_id, {
           eventType: "message_submitted",
+          ...actor,
           note: `${row.channel === "email" ? "Email" : "SMS"} accepté pour envoi à ${row.recipient}`,
           evidence: {
             outboxId: id,
@@ -301,7 +297,7 @@ export function createDeliveryService({ request, printPdf }) {
       return camel(owned("gmao_outbox", companyId, id));
     } catch (error) {
       db.prepare(
-        "UPDATE gmao_outbox SET status='unknown',error='Résultat à vérifier auprès du fournisseur avant tout nouvel envoi.',updated_at=? WHERE id=? AND status='submitting'",
+        "UPDATE gmao_outbox SET status='unknown',error='Résultat à vérifier auprès du fournisseur avant tout nouvel envoi.',receipt=json_set(COALESCE(receipt,'{}'),'$.failure',json('{\"cause\":\"unverified\"}')),updated_at=? WHERE id=? AND status='submitting'",
       ).run(Date.now(), id);
       throw error;
     } finally {
@@ -450,7 +446,7 @@ export function createDeliveryService({ request, printPdf }) {
             });
             if (draft.status !== "draft" || attempted.has(draft.id)) continue;
             attempted.add(draft.id);
-            await sendOutbox(companyId, draft.id, { confirmed: true, revision: draft.revision });
+            await sendOutbox(companyId, draft.id, { confirmed: true, revision: draft.revision, sentBy: policy.approvedBy, standing: true });
             gmao.addEvent(companyId, n.work_order_id, {
               eventType: "status_mail_sent",
               actorRole: "Owner",

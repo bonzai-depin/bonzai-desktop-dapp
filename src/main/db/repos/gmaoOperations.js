@@ -351,9 +351,27 @@ export function saveOutbox(companyId, input = {}) {
 export function recoverOutbox() {
   return get()
     .db.prepare(
-      "UPDATE gmao_outbox SET status='unknown', error='Envoi interrompu : vérifiez le fournisseur avant toute nouvelle tentative.', updated_at=? WHERE status='submitting'",
+      // The cause is kept beside the sentence, so that the screen can say it in the owner's language (review 75-A).
+      "UPDATE gmao_outbox SET status='unknown', error='Envoi interrompu : vérifiez le fournisseur avant toute nouvelle tentative.', receipt=json_set(COALESCE(receipt,'{}'),'$.failure',json('{\"cause\":\"stopped\"}')), updated_at=? WHERE status='submitting'",
     )
     .run(Date.now()).changes;
+}
+/**
+ * What a message that left takes with it: the quote or the invoice it carried is sent, and its work order says so.
+ * Called when the provider takes the message, and when the owner states that a message of unknown result did leave.
+ */
+export function carriedSent(companyId, row) {
+  if (!row.document_id) return;
+  const { db } = get(), doc = owned("gmao_documents", companyId, row.document_id), meta = JSON.parse(doc.metadata || "{}"), now = Date.now();
+  if (meta.kind === "quote") {
+    db.prepare("UPDATE gmao_quotes SET status='sent',sent_at=?,updated_at=? WHERE id=? AND company_id=? AND status='draft'").run(now, now, meta.recordId, companyId);
+    const latest = db.prepare("SELECT id FROM gmao_quotes WHERE company_id=? AND work_order_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1").get(companyId, row.work_order_id);
+    if (latest?.id === meta.recordId) db.prepare("UPDATE gmao_work_orders SET quote_status='sent',updated_at=? WHERE id=? AND quote_status='draft'").run(now, row.work_order_id);
+  }
+  if (meta.kind === "invoice") {
+    db.prepare("UPDATE gmao_invoices SET status='sent',sent_at=?,updated_at=? WHERE id=? AND company_id=? AND status='draft'").run(now, now, meta.recordId, companyId);
+    db.prepare("UPDATE gmao_work_orders SET billing_status='invoice_sent' WHERE id=?").run(row.work_order_id);
+  }
 }
 export function resolveOutbox(companyId, id, input = {}) {
   const row = owned("gmao_outbox", companyId, id);
@@ -366,27 +384,30 @@ export function resolveOutbox(companyId, id, input = {}) {
     !String(input.evidence || "").trim()
   )
     throw new Error("Indiquez le résultat vérifié et sa preuve fournisseur.");
-  if (input.status === "submitted" && !input.providerId)
-    throw new Error("Le reçu fournisseur est obligatoire.");
-  get()
-    .db.prepare(
-      "UPDATE gmao_outbox SET status=?,provider_id=?,receipt=?,approved_revision=NULL,updated_at=? WHERE id=?",
-    )
-    .run(
+  // It is the owner's statement, not the provider's: it is kept and journalled under their name (review 75-C). The
+  // provider's receipt is kept when they have one; a message checked with the client has none, and is not left
+  // "to check" for ever for the lack of it.
+  const statedBy = String(input.statedBy || "").trim().slice(0, 120);
+  if (!statedBy) throw new Error("Indiquez votre nom : ce résultat est votre déclaration.");
+  const { db } = get(), now = Date.now(), left = input.status === "submitted";
+  const { failure: _was, ...kept } = JSON.parse(row.receipt || "{}");
+  db.transaction(() => {
+    db.prepare("UPDATE gmao_outbox SET status=?,provider_id=?,receipt=?,error=?,submitted_at=CASE WHEN ?=1 THEN COALESCE(submitted_at,?) ELSE submitted_at END,approved_revision=NULL,updated_at=? WHERE id=?").run(
       input.status,
-      input.providerId || null,
-      JSON.stringify({
-        ...JSON.parse(row.receipt || "{}"),
-        manuallyReconciled: true,
-        evidence: input.evidence,
-      }),
-      Date.now(),
-      id,
+      String(input.providerId || "").trim() || null,
+      JSON.stringify({ ...kept, manuallyReconciled: true, evidence: input.evidence, statedBy, statedAt: now, ...(left ? {} : { failure: { cause: "stated_unsent", by: statedBy } }) }),
+      left ? null : `Vérifié par ${statedBy} : il n’est pas parti. Vous pouvez le renvoyer.`,
+      left ? 1 : 0, now, now, id,
     );
-  gmao.addEvent(companyId, row.work_order_id, {
-    eventType: "delivery_reconciled",
-    note: input.evidence,
-    evidence: { outboxId: id, status: input.status },
-  });
+    // Said to have left, it takes with it what it carried, as a message the provider took does.
+    if (left) carriedSent(companyId, row);
+    gmao.addEvent(companyId, row.work_order_id, {
+      eventType: "delivery_reconciled",
+      actorRole: "Owner",
+      actorName: statedBy,
+      note: input.evidence,
+      evidence: { outboxId: id, status: input.status, channel: row.channel, recipient: row.recipient, statedBy },
+    });
+  })();
   return camel(owned("gmao_outbox", companyId, id));
 }

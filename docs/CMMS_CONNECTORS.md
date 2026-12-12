@@ -177,8 +177,28 @@ journal du dossier ne portent alors aucune mention d’essai.
     avant de réessayer. » (`test/fixtures/company/gmao-operations.js`, sur un transport simulé).
 
   Dans tous les cas rien n’est marqué envoyé, le journal de l’intervention ne dit pas que le client
-  a été prévenu, et le passage suivant ne redemande rien au fournisseur. Ces phrases sont en
-  français quelle que soit la langue de l’écran.
+  a été prévenu, et le passage suivant ne redemande rien au fournisseur.
+- **Ce que le responsable en fait.** Un message resté n’est pas une impasse :
+  - le point du jour le remonte dans « À décider » (« 2 messages client ne sont pas partis : à
+    renvoyer », « 1 envoi non confirmé par le fournisseur : à vérifier »), chaque ligne avec sa
+    raison ;
+  - « Échec » : il ouvre le message, autorise cette version, se nomme et l’envoie de nouveau. C’est
+    une nouvelle tentative. Un envoi réel sans nom est refusé, à l’écran comme dans le processus
+    principal, avant toute demande au fournisseur ;
+  - « À vérifier » : rien ne propose de renvoyer. Il dit ce qu’il a vérifié, sous son nom et avec sa
+    preuve : « Vérifié : il est parti » (le message est clos comme envoyé et lu « Déclaré parti par
+    Camille », jamais « accepté par le fournisseur » ; le devis ou la facture qu’il portait est
+    marqué envoyé ; le reçu du fournisseur est gardé s’il l’a, sans être exigé) ou « Vérifié : il
+    n’est pas parti, à renvoyer » ;
+  - chaque tentative qui n’est pas partie (« Message non parti », avec sa raison) et chaque
+    déclaration sont au journal de l’intervention, sous le nom de celui qui a agi : le responsable
+    à l’écran, ou celui dont l’accord permanent couvre le passage de l’équipe.
+- **La langue.** `src/main/gmao/delivery.js` garde sur le message la cause et le code du
+  fournisseur (`receipt.failure`), à côté de la phrase française gardée pour un lecteur sans écran
+  (un export, un journal technique). L’écran dit la cause dans sa langue, dans les sept langues
+  (`src/services/company/sendFailure.js`) : sur la ligne du message, dans sa relecture, dans le
+  point du jour et au journal. Un message d’avant ce changement n’a que sa phrase, affichée telle
+  qu’elle a été écrite.
 - Outlook pour le courrier suit le même chemin dans le produit ; l’essai ne le parcourt pas. Aucun
   agenda Microsoft.
 - L’envoi à la main depuis les messages à envoyer (avec pièce jointe) n’est pas dans l’essai ; il
@@ -198,5 +218,11 @@ journal du dossier ne portent alors aucune mention d’essai.
   compte retiré, la copie d’équipe ; un appel construit pour un hôte qui n’est pas celui du
   connecteur est refusé avant tout envoi ; le compte rendu du passage est comparé à celui du dépôt
   (identique sous cinq fuseaux de la machine).
+- `test/fixtures/company/gmao-operations.js` (dans `test/gmao-operations.test.mjs`) : ce qu’une
+  réponse 401, 429 ou 503 laisse sur un message (état, cause, phrase, journal sous un nom), le
+  renvoi, et la déclaration du responsable dans les deux sens.
+- `test/maintenance-outbox.browser.test.mjs` : les raisons en français et en anglais sur la ligne
+  du message, le renvoi et la déclaration sous un nom, les deux lignes du point du jour et la
+  ligne du journal.
 - `test/maintenance-calendar.browser.test.mjs` : la carte « Agenda » et les lignes du point du
   jour, en français et en anglais, sombre et clair.

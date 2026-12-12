@@ -46,8 +46,8 @@ Requests received by the stand-ins: gmail 2, sendgrid 3, twilio 3, google_calend
 - A write whose answer was lost (500 after the calendar took it) ended as one event: the next insert got 409 and was followed by a patch.
 - A cancelled visit was deleted from the calendar; a completed one stayed.
 - With the instruction taken back, or the account disconnected, nothing more was asked of the calendar.
-- A cancellation notice the providers refused (mail 401, SMS 429) stayed in the outbox as failed, each with its reason for the owner: "Le fournisseur a refusé la demande (HTTP 401). Vérifiez sa configuration." and "Le fournisseur limite les envois pour le moment (HTTP 429). Rien n’est parti : réessayez plus tard." Nothing was marked sent, the work order's journal names no message, and the next pass asked the providers nothing.
-- A mail the provider took without answering (503) is kept as unknown: "Le fournisseur n’a pas confirmé l’envoi (HTTP 503). Vérifiez auprès de lui avant tout nouvel envoi." It was not sent a second time. The SMS of the same notice went out (201).
+- A cancellation notice the providers refused (mail 401, SMS 429) stayed in the outbox as failed, each with its reason for the owner: "Le fournisseur a refusé la demande (HTTP 401). Vérifiez sa configuration." and "Le fournisseur limite les envois pour le moment (HTTP 429). Rien n’est parti : réessayez plus tard." Nothing was marked sent; the work order's journal has both attempts as not sent, with their cause, and no line saying the client was told; the next pass asked the providers nothing.
+- A mail the provider took without answering (503) is kept as unknown: "Le fournisseur n’a pas confirmé l’envoi (HTTP 503). Vérifiez auprès de lui avant tout nouvel envoi." It was not sent a second time, and the journal has the attempt as not confirmed. The SMS of the same notice went out (201).
 - A call built for a host that is not the connector's was refused before anything was sent (four hosts tried, and a send through the mailbox); none is below.
 
 ## Every request, in order, as the product built it

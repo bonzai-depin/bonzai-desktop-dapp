@@ -36,6 +36,7 @@ import CompanySourced from "./CompanySourced.vue";
 import CompanyWorkFound from "./CompanyWorkFound.vue";
 import SecondStep from "./SecondStep.vue";
 import ApprovalCard from "./ApprovalCard.vue";
+import { sendFailureText } from "../../services/company/sendFailure.js";
 import { clientReportCard, clientRequestCard, maintenanceProposalCard, proposalGroupCard, quoteAgreementCard, quoteFindingCard, standingReportCard } from "../../services/company/approvalCard.js";
 
 /**
@@ -143,6 +144,8 @@ function worded(l) {
       proposals_ready: ui("{count} proposition(s) prête(s) à confirmer · {kind}", p),
       proposals_held: ui("{count} proposition(s) impossible(s) à classer · {kind}", p),
       messages_to_send: ui("{count} message(s) client attendent votre accord avant envoi", p),
+      messages_failed: counted(i18n.t("companyScreen.briefMessagesFailed", p), l.count),
+      messages_unconfirmed: counted(i18n.t("companyScreen.briefMessagesUnconfirmed", p), l.count),
       field_reports_to_read: ui("{count} compte(s) rendu(s) de terrain à lire", p),
       // Checked at receipt against what the work order asks: one lacking something is an exception to read, a
       // complete one was filed by code and is only reported.
@@ -207,7 +210,7 @@ function worded(l) {
 }
 // Where the rest of a line's records live, for the lines the owner settles outside the brief.
 const DESTINATION = {
-  messages_to_send: ["outbox"], messages_prepared: ["outbox"], ready_to_invoice: ["interventions", "open"], purchases_to_decide: ["purchasing"],
+  messages_to_send: ["outbox"], messages_prepared: ["outbox"], messages_failed: ["outbox"], messages_unconfirmed: ["outbox"], ready_to_invoice: ["interventions", "open"], purchases_to_decide: ["purchasing"],
   preventive_overdue: ["planning"], preventive_next_30_days: ["planning"], planned_today: ["planning"], corrective_unplanned: ["interventions", "unplanned"],
   documents_received: ["documents"], documents_waiting_team: ["documents"], documents_unread: ["documents"], recordings_to_hear: ["documents"], proposals_held: ["documents"],
   filed_corrective: ["interventions"], filed_preventive: ["planning"], closed: ["interventions", "completed"],
@@ -813,6 +816,7 @@ async function decide(l, decision, reason) {
                 <strong>{{ refLabel(r) }}</strong>
                 <small v-if="r.type === 'field_report' || l.code === 'field_reports_filed'" data-part="report-note">{{ reportNote(r) }}</small>
                 <small v-else-if="r.type === 'regulated'" data-part="regulated-note">{{ regulatedNote(l.code, r) }}</small>
+                <small v-else-if="r.type === 'message' && r.failure" class="brief-deadline" data-tone="warning" data-part="send-note">{{ sendFailureText(r.failure, i18n.t) }}</small>
                 <small v-else-if="r.type === 'field_refusal'" class="brief-deadline" data-tone="warning" data-part="refusal-note">{{ refusalNote(r) }}</small>
                 <small v-else-if="r.type === 'calendar_hold' && r.status === 'held'" data-part="calendar-note">{{ i18n.t("companyScreen.briefCalendarHeldNote", { when: when(r.startsAt, r.zone) }) }}</small>
                 <small v-else-if="r.type === 'calendar_hold'" class="brief-deadline" data-tone="warning" data-part="calendar-note">{{ i18n.t("companyScreen.briefCalendarFailedNote") }}</small>

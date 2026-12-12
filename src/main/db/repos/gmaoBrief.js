@@ -89,7 +89,7 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   sections.done.push(...line("actions_declined", actions.declined(companyId, { clientId, since }), {}, (x) => x));
   sections.done.push(...line("closed", orders("status='completed' AND completed_at>=?", since)));
   const outbox = (where, ...args) =>
-    db.prepare(`SELECT o.id, o.subject, o.work_order_id FROM gmao_outbox o JOIN gmao_work_orders w ON w.id=o.work_order_id WHERE o.company_id=?${scope.replace("site_id", "w.site_id")} AND ${where} LIMIT 200`).all(companyId, ...(siteIds || []), ...args);
+    db.prepare(`SELECT o.id, o.subject, o.work_order_id, o.receipt FROM gmao_outbox o JOIN gmao_work_orders w ON w.id=o.work_order_id WHERE o.company_id=?${scope.replace("site_id", "w.site_id")} AND ${where} LIMIT 200`).all(companyId, ...(siteIds || []), ...args);
   const messageRef = (m) => ({ type: "message", id: m.id, workOrderId: m.work_order_id, label: m.subject });
   sections.done.push(...line("messages_prepared", outbox("o.created_at>=?", since), {}, messageRef));
 
@@ -157,6 +157,11 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   const asked = db.prepare("SELECT r.id, r.client_id, r.data, c.name AS client_name FROM gmao_client_requests r LEFT JOIN gmao_clients c ON c.id=r.client_id AND c.company_id=r.company_id WHERE r.company_id=? AND r.status='received' AND (? IS NULL OR r.client_id=?) ORDER BY r.created_at LIMIT 200").all(companyId, clientId, clientId);
   sections.decide.push(...line("client_requests", asked, {}, (r) => ({ type: "client_request", id: r.id, clientId: r.client_id, clientName: r.client_name || "", label: String(JSON.parse(r.data).subject).slice(0, 200), details: String(JSON.parse(r.data).details || "").slice(0, 600), untrusted: true })));
   sections.decide.push(...line("messages_to_send", outbox("o.status='draft'"), {}, messageRef));
+  // A client message the provider did not take is not left for the owner to find in the outbox (review 75-C): it
+  // is theirs to send again, or, when the provider confirmed nothing, to check first. Each carries its cause.
+  const stayedRef = (m) => ({ ...messageRef(m), failure: (() => { try { return JSON.parse(m.receipt || "{}").failure || null; } catch { return null; } })() });
+  sections.decide.push(...line("messages_failed", outbox("o.status='failed'"), {}, stayedRef));
+  sections.decide.push(...line("messages_unconfirmed", outbox("o.status='unknown'"), {}, stayedRef));
   sections.decide.push(...line("ready_to_invoice", orders("billing_status='ready_to_invoice'")));
   const purchases = db.prepare(`SELECT p.id, p.description, p.work_order_id FROM gmao_procurements p JOIN gmao_work_orders w ON w.id=p.work_order_id WHERE p.company_id=?${scope.replace("site_id", "w.site_id")} AND p.status='requested' LIMIT 200`).all(companyId, ...(siteIds || []));
   sections.decide.push(...line("purchases_to_decide", purchases, {}, (p) => ({ type: "purchase", id: p.id, workOrderId: p.work_order_id, label: p.description })));

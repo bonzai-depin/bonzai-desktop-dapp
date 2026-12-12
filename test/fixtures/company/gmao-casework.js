@@ -982,7 +982,7 @@ async function send(subject, documentId = null) {
     requestKey: subject,
   });
   await service.sendOutbox(id, draft.id, {
-    confirmed: true,
+    confirmed: true, sentBy: "Camille",
     revision: draft.revision,
   });
   return draft;

@@ -244,8 +244,10 @@ try {
   // ── A provider refuses a message: said to the owner, nothing marked sent ────
   // The cancellation is announced to the client under the contract's standing approval. The mail provider refuses
   // the key (401) and the SMS provider is over its limit (429). Each message stays in the outbox as failed, with
-  // the reason in the owner's words, and what to do about it: check the configuration, or wait. No receipt, no
-  // journal line saying the client was told, nothing delivered, and nothing tried again by itself.
+  // the reason in the owner's words, and what to do about it: check the configuration, or wait. No receipt,
+  // nothing delivered, and nothing tried again by itself. The work order's journal has each attempt that did not
+  // go out, with its cause, under the name of the owner whose standing approval the pass goes under; no line of it
+  // says the client was told.
   const outboxOf = (oid) => db.prepare("SELECT channel, status, error, provider_id, submitted_at, receipt FROM gmao_outbox WHERE company_id=? AND work_order_id=? ORDER BY channel").all(id, oid).map((o) => ({ ...o, receipt: JSON.parse(o.receipt || "{}") }));
   const messaged = (oid) => events(oid, "%").filter(([type]) => type === "status_mail_sent" || type === "message_submitted").length;
   const delivered = () => [standIns.state.mails.length, standIns.state.sms.length];
@@ -258,7 +260,13 @@ try {
     ["email", "failed", "Le fournisseur a refusé la demande (HTTP 401). Vérifiez sa configuration.", null, null, null],
     ["sms", "failed", "Le fournisseur limite les envois pour le moment (HTTP 429). Rien n’est parti : réessayez plus tard.", null, null, null]]);
   assert.deepEqual([delivered(), messaged(third.id)], [beforeRefusal, 0]);
+  const attempts = (oid) => db.prepare("SELECT actor_name, evidence FROM gmao_work_order_events WHERE work_order_id=? AND event_type='message_not_sent' ORDER BY rowid").all(oid).map((e) => { const v = JSON.parse(e.evidence); return [e.actor_name, v.channel, v.cause, v.httpStatus, v.standing]; });
+  assert.deepEqual([attempts(third.id), refusedOut.map((o) => o.receipt.failure)], [[[owner, "email", "refused", 401, true], [owner, "sms", "limited", 429, true]], [{ cause: "refused", httpStatus: 401 }, { cause: "limited", httpStatus: 429 }]]);
   assert.deepEqual(standIns.state.requests.slice(askedBeforeRefusal).map((r) => [r.kind, r.method, r.status]), [["sendgrid", "POST", 401], ["twilio", "POST", 429]]);
+  // They are not left for the owner to find: the day's brief puts them among what is theirs to decide, each with
+  // its cause.
+  const stayed = () => brief(id, { now: Date.now() + 1000, since: 0 }).sections.decide.filter((l) => /^messages_(failed|unconfirmed)$/.test(l.code)).map((l) => [l.code, l.count, l.refs.map((r) => [r.type, r.workOrderId, r.failure?.cause]).sort((a, b) => String(a[2]).localeCompare(String(b[2])))]);
+  assert.deepEqual(stayed(), [["messages_failed", 2, [["message", third.id, "limited"], ["message", third.id, "refused"]]]]);
   // The owner reads the reason first: another pass asks the providers nothing.
   assert.deepEqual([await delivery.sendStatusMails(id), standIns.state.requests.length], [{ sent: 0, held: 0 }, askedBeforeRefusal + 2]);
 
@@ -297,6 +305,8 @@ try {
     ["sms", "submitted", null, true, 201]]);
   // The stand-in holds the mail the product could not confirm, once; the client's journal names the SMS only.
   assert.deepEqual([delivered(), messaged(earlier.id)], [[beforeLost[0] + 1, beforeLost[1] + 1], 2]);
+  assert.deepEqual([attempts(earlier.id), lostOut[0].receipt.failure], [[[owner, "email", "unconfirmed", 503, true]], { cause: "unconfirmed", httpStatus: 503 }]);
+  assert.deepEqual(stayed().at(-1), ["messages_unconfirmed", 1, [["message", earlier.id, "unconfirmed"]]]);
   assert.deepEqual([await delivery.sendStatusMails(id), standIns.state.requests.length, delivered()], [{ sent: 0, held: 0 }, askedBeforeLost + 2, [beforeLost[0] + 1, beforeLost[1] + 1]]);
 
   // ── The last hop refuses a host that is not the connector's ─────────────────
@@ -327,8 +337,8 @@ try {
       "- A write whose answer was lost (500 after the calendar took it) ended as one event: the next insert got 409 and was followed by a patch.",
       "- A cancelled visit was deleted from the calendar; a completed one stayed.",
       "- With the instruction taken back, or the account disconnected, nothing more was asked of the calendar.",
-      `- A cancellation notice the providers refused (mail 401, SMS 429) stayed in the outbox as ${refusedOut[0].status}, each with its reason for the owner: "${refusedOut[0].error}" and "${refusedOut[1].error}" Nothing was marked sent, the work order's journal names no message, and the next pass asked the providers nothing.`,
-      `- A mail the provider took without answering (503) is kept as ${lostOut[0].status}: "${lostOut[0].error}" It was not sent a second time. The SMS of the same notice went out (${lostOut[1].receipt.httpStatus}).`,
+      `- A cancellation notice the providers refused (mail 401, SMS 429) stayed in the outbox as ${refusedOut[0].status}, each with its reason for the owner: "${refusedOut[0].error}" and "${refusedOut[1].error}" Nothing was marked sent; the work order's journal has both attempts as not sent, with their cause, and no line saying the client was told; the next pass asked the providers nothing.`,
+      `- A mail the provider took without answering (503) is kept as ${lostOut[0].status}: "${lostOut[0].error}" It was not sent a second time, and the journal has the attempt as not confirmed. The SMS of the same notice went out (${lostOut[1].receipt.httpStatus}).`,
       "- A call built for a host that is not the connector's was refused before anything was sent (four hosts tried, and a send through the mailbox); none is below.", "",
       "## Every request, in order, as the product built it", "", ...standIns.state.requests.flatMap((r, i) => inFull(r, i + 1)),
     ].join("\n"));

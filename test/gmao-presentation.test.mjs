@@ -150,3 +150,35 @@ test("every step the process can ask for has its own words, and the banner never
       assert.ok(said && said !== "Continuer", `${status} / ${action}: "${said}"`);
     }
 });
+
+// Review 75-A. A client message a provider did not take read in French on every screen, because main's sentence
+// was shown as it was. Main now keeps the cause; the screen words it. That only holds if the screen knows every
+// cause main can write, in each of the seven languages, with the provider's status and the owner's name still in
+// the sentence.
+test("every reason main keeps on a message that stayed has its sentence in the seven languages", async () => {
+  const { SEND_FAILURE_CAUSES, sendFailureText, statedSent } = await import("../src/services/company/sendFailure.js");
+  const { companyScreenRows, companyScreenMessages } = await import("../src/i18n/screen-company.js");
+  const main = ["../src/main/gmao/delivery.js", "../src/main/db/repos/gmaoOperations.js"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8")).join("\n");
+  // The causes main writes: on the message (`cause: "…"`, or inside the SQL's JSON) and from the provider's answer.
+  const written = new Set([...main.matchAll(/cause\\?"?:\s*\\?"(\w+)\\?"/g)].map((m) => m[1]));
+  for (const [, body] of main.matchAll(/const causeOf = ([^;]+);/g)) for (const [, cause] of body.matchAll(/"(\w+)"/g)) written.add(cause);
+  assert.deepEqual([...written].sort(), [...SEND_FAILURE_CAUSES].sort());
+  const locales = Object.keys(companyScreenMessages);
+  assert.equal(locales.length, 7);
+  for (const cause of SEND_FAILURE_CAUSES) {
+    const said = locales.map((locale) => sendFailureText({ cause, httpStatus: 503, by: "Camille" }, (key, p) => companyScreenMessages[locale].companyScreen[key.split(".")[1]].replace(/\{(\w+)\}/g, (_, k) => p[k])));
+    assert.equal(new Set(said).size, 7, `${cause}: one sentence per language`);
+    for (const s of said) {
+      assert.doesNotMatch(s, /[{}]|undefined/, cause);
+      if (["refused", "limited", "unconfirmed"].includes(cause)) assert.match(s, /HTTP 503/, `${cause}: the provider's status stays in the sentence`);
+      if (cause === "stated_unsent") assert.match(s, /Camille/, "the owner's name stays in the sentence");
+    }
+  }
+  // The one cause no test can provoke (the provider answered and the result could not be kept): its French
+  // sentence on the screen is, word for word, the one main writes.
+  assert.ok(main.includes(`error='${companyScreenRows.sendUnverified[5]}'`));
+  // A cause this screen does not know, or none (a message kept before causes were): the sentence as it was written.
+  assert.deepEqual([sendFailureText({ cause: "later" }, () => "x", "Compte invalide."), sendFailureText(null, () => "x", "Compte invalide."), sendFailureText(undefined, () => "x")], ["Compte invalide.", "Compte invalide.", ""]);
+  // Only the owner's statement reads as theirs: a provider's acceptance, or a reconciliation with no name, does not.
+  assert.deepEqual([{ status: "submitted", receipt: { manuallyReconciled: true, statedBy: "Camille" } }, { status: "submitted", receipt: {} }, { status: "submitted", receipt: { manuallyReconciled: true } }, { status: "failed", receipt: { manuallyReconciled: true, statedBy: "Camille" } }].map(statedSent), [true, false, false, false]);
+});

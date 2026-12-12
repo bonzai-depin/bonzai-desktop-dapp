@@ -751,10 +751,11 @@
                   m.status
                 ] || 'muted')
               "
-              >{{ statusLabel(m.status) }}</span
+              >{{ messageStatus(m) }}</span
             ><small v-if="m.providerId">{{ ui("Reçu :") }}{{ m.providerId }}</small>
             <p v-if="m.receipt?.standIn" class="tone-warning" data-part="stand-in">{{ i18n.t("companyScreen.standInRun") }}</p>
-            <p v-if="m.error" class="tone-danger">{{ m.error }}</p>
+            <!-- Why it stayed, in the owner's language (review 75-A); the review it opens is the way forward. -->
+            <p v-if="whyStayed(m)" :class="m.status === 'unknown' ? 'tone-warning' : 'tone-danger'" data-part="why">{{ whyStayed(m) }}</p>
           </div>
           <button
             class="bz-btn bz-btn--ghost"
@@ -1015,7 +1016,7 @@
             >
               <span
                 >{{ m.recipient }}<small>{{ m.subject }}</small></span
-              ><span>{{ statusLabel(m.status) }}</span>
+              ><span>{{ messageStatus(m) }}</span>
             </button>
           </section>
           <section>
@@ -1028,7 +1029,7 @@
                 ><strong>{{
                   e.toStatus ? statusLabel(e.toStatus) : eventLabel(e.eventType)
                 }}</strong>
-                <p>{{ e.note }}</p>
+                <p>{{ eventNote(e) }}</p>
                 <p v-if="e.evidence?.standIn" class="tone-warning" data-part="stand-in">{{ i18n.t("companyScreen.standInRun") }}</p>
               </li>
             </ol>
@@ -1637,10 +1638,11 @@
             <div>
               <dt>{{ ui("État") }}</dt>
               <dd>
-                {{ statusLabel(form.status) }}{{ ui("· version") }}{{ form.revision }}
+                {{ messageStatus(form) }}{{ ui("· version") }}{{ form.revision }}
               </dd>
             </div>
           </dl>
+          <p v-if="whyStayed(form)" class="full" :class="form.status === 'unknown' ? 'tone-warning' : 'tone-danger'" data-part="why">{{ whyStayed(form) }}</p>
           <div class="ops-message-preview full">
             <h3>{{ form.subject }}</h3>
             <p>{{ form.message }}</p>
@@ -1667,19 +1669,21 @@
             ><p class="full">{{ ui("Le fournisseur a peut-être accepté ce message. Vérifiez son journal avant toute relance.") }}</p>
             <label
               >{{ ui("Résultat vérifié") }}<select v-model="form.resolution">
-                <option value="submitted">{{ ui("Accepté par le fournisseur") }}</option>
-                <option value="failed">{{ ui("Non envoyé, relance possible") }}</option>
+                <option value="submitted">{{ i18n.t("companyScreen.sendVerifiedSent") }}</option>
+                <option value="failed">{{ i18n.t("companyScreen.sendVerifiedUnsent") }}</option>
               </select></label
-            ><label
-              >{{ ui("Reçu fournisseur") }}<input
-                v-model="form.providerId"
-                :required="form.resolution === 'submitted'" /></label
+            ><label v-if="form.resolution === 'submitted'"
+              >{{ i18n.t("companyScreen.sendReceiptIfAny") }}<input
+                v-model="form.providerId" /></label
             ><label class="full"
               >{{ ui("Preuve de la vérification") }}<textarea
                 v-model="form.evidence"
                 required
               ></textarea></label
           ></template>
+          <!-- A real sending and a checked result are the owner's: they go under their name (review 75-C). -->
+          <label v-if="['draft', 'failed', 'unknown'].includes(form.status)" class="full" data-part="sent-by"
+            >{{ i18n.t("companyScreen.ownerName") }}<input v-model.trim="form.sentBy" type="text" maxlength="120" required /></label>
           <p
             v-if="['submitted', 'delivered'].includes(form.status)"
             class="full ops-subtitle"
@@ -1973,6 +1977,16 @@ import {
   orderReference,
 } from "../../services/company/gmaoPresentation.js";
 const statusLabel = value => ui(rawStatusLabel(value));
+// A message's state, and why it stayed. A message the owner said had left reads as their statement, never as the
+// provider's acceptance; a reason is worded from its cause (review 75-A), or shown as it was written.
+const messageStatus = (m) => (statedSent(m) ? i18n.t("companyScreen.sendStatedSent", { name: m.receipt.statedBy }) : statusLabel(m.status));
+const whyStayed = (m) => (["failed", "unknown"].includes(m?.status) ? sendFailureText(m.receipt?.failure, i18n.t, m.error) : "");
+// An attempt that did not go out, as the journal says it: the channel, who it was for, and why.
+const eventNote = (e) => (e.eventType === "message_not_sent" && e.evidence?.cause
+  ? i18n.t("companyScreen.sendNotSentNote", { channel: e.evidence.channel === "sms" ? "SMS" : "Email", recipient: e.evidence.recipient || "", reason: sendFailureText(e.evidence, i18n.t) })
+  : e.note);
+// The name the owner last sent or stated under, in this session: asked once, offered again.
+const sender = ref("");
 const processFor = w => interventionProgress(w, data.value);
 // A step of the process in the owner's language; "" for anything that is not one.
 const processActionLabel = step => (PROCESS_ACTION_LABELS[step] ? ui(PROCESS_ACTION_LABELS[step]) : "");
@@ -1980,6 +1994,7 @@ const stateFor = w => { const p = processFor(w), d = p.declared; return d ? {cls
 // The banner names the step: the process's, else the one the dossier's state calls for. Never the button's "Continuer".
 const nextAction = (value, purchases) => ui(nextStep(value, processFor(value), purchases));
 import { needsMessageReview } from "../../services/company/workspaceNavigation.js";
+import { sendFailureText, statedSent } from "../../services/company/sendFailure.js";
 import { importIntakeFile } from "../../services/company/intakeFiles.js";
 import { STATUS_UPDATE_EVENTS, STATUS_UPDATE_CHANNELS } from "../../shared/statusUpdates.js";
 import { calculateQuote } from "../../services/company/gmaoDomain.js";
@@ -2448,6 +2463,7 @@ function eventLabel(type) {
       get process_register_stage_confirmed() { return ui("État du registre repris"); },
       get purchasing_acknowledged() { return ui("Achats pris en charge"); },
       get message_submitted() { return ui("Message accepté pour envoi"); },
+      get message_not_sent() { return i18n.t("companyScreen.sendNotSentEvent"); },
       get calendar_held() { return i18n.t("companyScreen.journalCalendarHeld"); },
       get calendar_moved() { return i18n.t("companyScreen.journalCalendarMoved"); },
       get calendar_updated() { return i18n.t("companyScreen.journalCalendarUpdated"); },
@@ -2689,7 +2705,7 @@ function edit(type, row = {}) {
     form.extractedData = { ...row.extractedData };
     form.workOrderId = row.matchedWorkOrderId || "";
   }
-  if (type === "messageReview") form.resolution = "submitted";
+  if (type === "messageReview") { form.resolution = "submitted"; form.sentBy = sender.value; }
 }
 function closeEditor() {
   if (!busy.value) editor.value = null;
@@ -2893,12 +2909,14 @@ async function submitEditor() {
             return store.sendGmaoOutbox(f.id, {
               confirmed: f.confirmed,
               revision: f.revision,
+              sentBy: (sender.value = f.sentBy),
             });
           else if (f.status === "unknown")
             return store.resolveGmaoOutbox(f.id, {
               status: f.resolution,
               evidence: f.evidence,
-              providerId: f.providerId,
+              providerId: f.resolution === "submitted" ? f.providerId : "",
+              statedBy: (sender.value = f.sentBy),
             });
           else return store.checkGmaoDelivery(f.id);
         case "intake":

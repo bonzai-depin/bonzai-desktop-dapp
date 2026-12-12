@@ -343,10 +343,15 @@ test(
       await page
         .getByLabel("J’autorise l’envoi réel", { exact: false })
         .check();
+      // A real sending goes under the owner's name (review 75-C): approved but unnamed, it does not leave.
+      await submit.click();
+      assert.equal(await page.evaluate(() => window.__calls.length), 0, "a sending with no name does not leave");
+      await page.getByRole("dialog").getByLabel("Votre nom").fill("Camille");
       await submit.click();
       await page.waitForFunction(() =>
         window.__calls.some((c) => c.action === "send"),
       );
+      assert.equal(await page.evaluate(() => window.__calls.find((c) => c.action === "send").input.sentBy), "Camille");
       assert.equal(
         await page.evaluate(
           () => window.__calls.find((c) => c.action === "send").input.revision,

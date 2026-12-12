@@ -12,7 +12,7 @@ Référence d’ingénierie. La page d’accueil de l’équipe maintenance n’
 
 | Section | Lignes |
 | --- | --- |
-| À décider | propositions prêtes à confirmer (par groupe), actions préparées par les consignes (accusé de réception, créneau, date de visite), classement automatique proposé, demandes soumises par un client, messages client en attente d’accord, interventions prêtes à facturer, demandes de pièces à arbitrer |
+| À décider | propositions prêtes à confirmer (par groupe), actions préparées par les consignes (accusé de réception, créneau, date de visite), classement automatique proposé, demandes soumises par un client, messages client en attente d’accord, messages client non partis (à renvoyer) ou non confirmés par le fournisseur (à vérifier), chacun avec sa raison, interventions prêtes à facturer, demandes de pièces à arbitrer |
 | À surveiller | écarts aux consignes permanentes, constats (voir plus bas), préventif en retard, demandes correctives sans créneau depuis plus de deux jours, interventions du jour, préventif des 30 prochains jours |
 | Non classé | propositions que l’application n’a pas pu rattacher (avec la raison), documents illisibles |
 | Arrivé | documents reçus, documents qui attendent l’analyse de l’équipe |
