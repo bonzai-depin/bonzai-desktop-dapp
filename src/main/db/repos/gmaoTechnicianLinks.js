@@ -8,6 +8,9 @@ import * as blobs from "../blobs.js";
 import * as intake from "./companyIntake.js";
 import { linkUrl as clientLinkUrl, portalSettings, MAX_DAYS } from "./gmaoClientLinks.js";
 import { normalizeFieldReport, fieldReportText, FIELD_LIMITS } from "../../../shared/fieldReport.js";
+import { powerScope } from "../../../shared/maintenanceAttestation.js";
+import { validZone } from "../../../shared/proposalDay.js";
+import { sitesZone } from "./companyZone.js";
 
 /**
  * Revocable links that let one technician see the work orders assigned to them and send back what
@@ -76,6 +79,32 @@ export function noteRefusal(link, reason, now = Date.now()) {
   db().prepare("UPDATE gmao_technician_links SET refused_count=refused_count+1, refused_at=?, refused_reason=? WHERE id=?").run(now, reason, link.id);
   if (row.refused_reason !== reason || !row.refused_at || Math.floor(row.refused_at / DAY) !== Math.floor(now / DAY))
     trail(link.companyId, "gmao.fieldEntry.refused", reason === "space" ? `Envoi de ${link.technician} non reçu : espace disque insuffisant sur cet appareil. Le téléphone le garde.` : `Envoi de ${link.technician} non reçu : trop d’envois attendent votre relecture. Le téléphone le garde.`);
+}
+/** Why an entry was not taken, as the owner is told (gmao_field_refusals.reason). */
+export const REFUSAL_REASONS = Object.freeze(["closed", "reassigned", "unknown_order", "invalid", "photo"]);
+/** How many refusals a link keeps: a phone that keeps sending cannot fill the table. */
+export const MAX_REFUSALS_PER_LINK = 50;
+/**
+ * Notes an entry this device refused for good, once an entry: which work order it named and why. The phone is told
+ * only that it was refused; the owner is told here, because the report is still on that phone and nowhere else.
+ */
+function refusal(link, key, reason, workOrderId, now) {
+  if (db().prepare("SELECT 1 FROM gmao_field_refusals WHERE link_id=? AND entry_key=?").get(link.id, key)) return;
+  db().prepare("INSERT INTO gmao_field_refusals(id,company_id,link_id,entry_key,work_order_id,reason,refused_at) VALUES(?,?,?,?,?,?,?)").run(randomUUID(), link.companyId, link.id, key, workOrderId || null, reason, now);
+  db().prepare("DELETE FROM gmao_field_refusals WHERE link_id=? AND id NOT IN (SELECT id FROM gmao_field_refusals WHERE link_id=? ORDER BY refused_at DESC, rowid DESC LIMIT ?)").run(link.id, link.id, MAX_REFUSALS_PER_LINK);
+  // Its own entry in the journal: "refused" there is an entry the device could not take yet and the phone sends again.
+  trail(link.companyId, "gmao.fieldEntry.rejected", `Envoi de ${link.technician} refusé (${reason}). Il reste sur son téléphone.`, { ...(workOrderId ? { workOrderId } : {}), reason });
+}
+/**
+ * The entries refused since `since`, newest last: who sent each, for which work order, and why. A work order that
+ * is another technician's now is named with who holds it.
+ */
+export function refusals(companyId, since = 0) {
+  return db().prepare(`SELECT r.id, r.work_order_id, r.reason, r.refused_at, l.technician, o.site_id, o.work_order_number, o.client_oi_number, o.title, o.status, o.assignee_human
+    FROM gmao_field_refusals r JOIN gmao_technician_links l ON l.id=r.link_id LEFT JOIN gmao_work_orders o ON o.id=r.work_order_id AND o.company_id=r.company_id
+    WHERE r.company_id=? AND r.refused_at>=? ORDER BY r.refused_at, r.rowid LIMIT 200`).all(companyId, since)
+    .map((r) => ({ id: r.id, reason: REFUSAL_REASONS.includes(r.reason) ? r.reason : "invalid", refusedAt: r.refused_at, technician: r.technician, workOrderId: r.title ? r.work_order_id : null, siteId: r.site_id || null,
+      workOrder: r.title ? `${r.client_oi_number || r.work_order_number} · ${r.title}` : "", status: r.status || "", assignee: r.assignee_human || "" }));
 }
 /** The names the team already plans with: what a link can be opened for without typing. */
 export function technicians(companyId) {
@@ -157,7 +186,7 @@ export function jobAsset(link, key) {
   return order ? { assetId: order.asset_id || null } : null;
 }
 export function jobs(link, now = Date.now()) {
-  const assets = new Map(db().prepare("SELECT id, asset_code, equipment_type, brand, model_reference FROM gmao_assets WHERE company_id=?").all(link.companyId).map((a) => [a.id, a]));
+  const assets = new Map(db().prepare("SELECT id, asset_code, equipment_type, brand, model_reference, power_kw FROM gmao_assets WHERE company_id=?").all(link.companyId).map((a) => [a.id, a]));
   const plans = new Map(db().prepare("SELECT id, checklist FROM gmao_maintenance_plans WHERE company_id=?").all(link.companyId).map((p) => [p.id, p.checklist]));
   const checklist = (id) => { try { const v = JSON.parse(plans.get(id) || "[]"); return (Array.isArray(v) ? v : []).map((c) => String(typeof c === "string" ? c : c?.label || c?.name || "").trim().slice(0, 200)).filter(Boolean).slice(0, FIELD_LIMITS.checklist); } catch { return []; } };
   const sent = new Map(db().prepare("SELECT work_order_id, count(*) n FROM gmao_field_entries WHERE link_id=? GROUP BY work_order_id").all(link.id).map((r) => [r.work_order_id, r.n]));
@@ -172,6 +201,8 @@ export function jobs(link, now = Date.now()) {
         title: o.title, description: String(o.description || "").slice(0, 2000), site: o.site_name, address: [o.site_address, o.site_commune].filter(Boolean).join(", "), location: o.location_detail || "",
         contact: [o.requester_name, o.requester_contact].filter(Boolean).join(" · "), equipment: outwardEquipment(a, { detail: true }),
         plannedAt: o.scheduled_at || null, dueOn: isoDay(o.preventive_due_at), checklist: checklist(o.maintenance_plan_id), reportsSent: sent.get(o.id) || 0,
+        // A maintenance visit on a system of 4 to 70 kW: its report asks the six items the attestation must state.
+        ...(o.type === "preventive" && powerScope(a?.power_kw) === "in" ? { annex: true } : {}),
       };
     }),
   };
@@ -199,13 +230,20 @@ export function submit(link, input = {}, now = Date.now()) {
   if (db().prepare("SELECT count(*) n FROM gmao_field_entries WHERE link_id=? AND received_at>?").get(link.id, now - 3600000).n >= MAX_ENTRIES_PER_HOUR) throw bad("too_many", "Too many entries in an hour. Try again later.");
   // A link holds a bounded amount waiting for review; past it the phone keeps the entry.
   if (pendingCount(link.id) >= MAX_PENDING_PER_LINK) { noteRefusal(link, "pending", now); throw bad("held", "Too many entries are waiting to be reviewed."); }
-  // Scope: the work order must be open and assigned to this link's technician at the moment of receipt.
+  // Scope: the work order must be open and assigned to this link's technician at the moment of receipt. The phone
+  // is told only that; the owner is told which work order and why, since the report is still on that phone.
   const order = assigned(link).find((o) => o.id === String(input.job || ""));
-  if (!order) throw bad("not_assigned", "This work order is not assigned to you any more.");
+  if (!order) {
+    const named = db().prepare("SELECT id, status FROM gmao_work_orders WHERE id=? AND company_id=?").get(String(input.job || ""), link.companyId);
+    refusal(link, key, !named ? "unknown_order" : ["completed", "cancelled"].includes(named.status) ? "closed" : "reassigned", named?.id, now);
+    throw bad("not_assigned", "This work order is not assigned to you any more.");
+  }
   const recordedAt = Number.isFinite(Number(input.recordedAt)) ? Math.min(Number(input.recordedAt), now) : null;
   const keep = (kind, source) => {
     db().prepare("INSERT INTO gmao_field_entries(id,company_id,link_id,work_order_id,entry_key,kind,source_id,recorded_at,received_at) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(), link.companyId, link.id, order.id, key, kind, source.id, recordedAt, now);
     db().prepare("UPDATE gmao_technician_links SET last_access_at=? WHERE id=?").run(now, link.id);
+    // Sent again and taken (its work order given back to this technician): it is no longer a refusal.
+    db().prepare("DELETE FROM gmao_field_refusals WHERE link_id=? AND entry_key=?").run(link.id, key);
     return { status: "received" };
   };
   if (input.kind === "nameplate") {
@@ -220,17 +258,22 @@ export function submit(link, input = {}, now = Date.now()) {
       return keep("nameplate", source);
     })();
   }
-  let report;
-  try { report = normalizeFieldReport(input.report); } catch (error) { throw bad("invalid", error.message); }
-  const images = [...(Array.isArray(input.photos) ? input.photos.slice(0, FIELD_LIMITS.photos) : []).map((p) => image(p, "photo")), ...(report.signature.signed && input.signatureImage ? [image(input.signatureImage, "signature")] : [])];
+  let report, images;
+  try { report = normalizeFieldReport(input.report); } catch (error) { refusal(link, key, "invalid", order.id, now); throw bad("invalid", error.message); }
+  try { images = [...(Array.isArray(input.photos) ? input.photos.slice(0, FIELD_LIMITS.photos) : []).map((p) => image(p, "photo")), ...(report.signature.signed && input.signatureImage ? [image(input.signatureImage, "signature")] : [])]; }
+  catch (error) { refusal(link, key, "photo", order.id, now); throw error; }
+  // The clock the technician typed the times on: the phone's own when it names one, else the sites'.
+  const zone = validZone(input.timezone) || sitesZone(link.companyId);
   return db().transaction(() => {
     const photos = images.map((i) => ({ blobId: blobs.write(i.bytes, i.ext, { mimeType: i.ext === "jpg" ? "image/jpeg" : "image/png", source: "gmao-field-entry", sourceId: link.companyId }).id, ext: i.ext, role: i.role }));
     const capture = { kind: "field_report", siteId: order.site_id, site: order.site_name, workOrderId: order.id, workOrder: order.title, technician: link.technician, timezone: String(input.timezone || "").slice(0, 60), linkId: link.id, report, photos };
     const text = fieldReportText({ ...capture, workOrder: `${order.client_oi_number || order.work_order_number} · ${order.title}` });
     const original = blobs.write(Buffer.from(`${text}\n\nClé d’envoi : ${key}\n`, "utf8"), "txt", { mimeType: "text/plain", source: "gmao-field-entry", sourceId: link.companyId, originalName: `compte-rendu-${report.day}.txt` });
-    // Checked here against what the work order asks: the photo where its maintenance plan asks for one, and the
-    // site's signature. What the phone says about that is not read: the plan is this device's record.
-    const source = intake.ingestFieldReport(link.companyId, { name: `Compte rendu de terrain · ${link.technician} · ${report.day}`.slice(0, 240), blobId: original.id, ext: "txt", chunks: [text], capture }, { photoRequired: planAsks(order).includes("photo") });
+    // Checked here against what the work order asks: the photo where its maintenance plan asks for one, the
+    // site's signature, and times in order against this device's own instants (received now, the work order
+    // opened then). What the phone says about any of that is not read: the records are this device's.
+    const source = intake.ingestFieldReport(link.companyId, { name: `Compte rendu de terrain · ${link.technician} · ${report.day}`.slice(0, 240), blobId: original.id, ext: "txt", chunks: [text], capture },
+      { photoRequired: planAsks(order).includes("photo"), receivedAt: now, openedAt: Math.min(...[order.reported_at, order.created_at].map(Number).filter((v) => v > 0), now), zone });
     const filed = source.actions.length > 0 && source.actions.every((a) => a.status === "applied"), lacks = source.metadata?.capture?.missing || [];
     trail(link.companyId, filed ? "gmao.fieldEntry.filed" : "gmao.fieldEntry.received", filed ? `Compte rendu de terrain reçu de ${link.technician} ; complet, classé sans lecture.`
       : `Compte rendu de terrain reçu de ${link.technician} ; en attente de votre lecture${lacks.length ? ` (manque : ${lacks.join(", ")})` : ""}.`, { workOrderId: order.id, sourceId: source.id, ...(lacks.length ? { missing: lacks } : {}) });

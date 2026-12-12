@@ -14,6 +14,7 @@ import * as register from "./companyRegister.js";
 import { workOrderZone } from "./companyZone.js";
 import * as dutyRepo from "./gmaoDuty.js";
 import * as regulated from "./gmaoRegulated.js";
+import * as technicianLinks from "./gmaoTechnicianLinks.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -97,14 +98,21 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   // A report checked at receipt and found complete was filed without the owner: it is under "done". What waits
   // here is an exception: a report that lacks something its contract asks, named, or one that was never checked.
   const filed_ = intake.fieldReportsFiled(companyId, since).filter((f) => !siteIds || siteIds.includes(f.siteId));
+  // An entry this device refused is still on the technician's phone and nowhere else: said with the reason.
+  const refused_ = technicianLinks.refusals(companyId, since).filter((r) => !siteIds || (r.siteId && siteIds.includes(r.siteId)));
+  sections.arrived.push(...line("field_entries_refused", refused_, {}, (r) => ({ type: "field_refusal", id: r.id, workOrderId: r.workOrderId, label: (r.workOrder || r.technician).slice(0, 160), technician: r.technician, reason: r.reason, assignee: r.assignee, at: r.refusedAt })));
   if (reports_.length || filed_.length) {
     const known = new Map(db.prepare("SELECT id, work_order_number, client_oi_number, title FROM gmao_work_orders WHERE company_id=?").all(companyId).map((w) => [w.id, w]));
     const reportRef = (f) => {
       const w = known.get(f.workOrderId);
-      return { type: "field_report", id: f.actionId, sourceId: f.sourceId, workOrderId: f.workOrderId, label: (w ? `${w.client_oi_number || w.work_order_number} · ${w.title}` : f.workOrder || f.site).slice(0, 160), site: f.site, technician: f.technician, day: f.day, photos: f.photos, signed: f.signed, missing: f.missing || [] };
+      return { type: "field_report", id: f.actionId, sourceId: f.sourceId, workOrderId: f.workOrderId, label: (w ? `${w.client_oi_number || w.work_order_number} · ${w.title}` : f.workOrder || f.site).slice(0, 160), site: f.site, technician: f.technician, day: f.day, photos: f.photos, signed: f.signed, missing: f.missing || [], end: f.end || "", openedOn: f.openedOn || "" };
     };
     const lacking = reports_.filter((f) => f.checked && f.missing.length);
-    sections.decide.push(...line("field_reports_incomplete", lacking, {}, reportRef), ...line("field_reports_to_read", reports_.filter((f) => !lacking.includes(f)), {}, reportRef));
+    // A report that lacks nothing but whose times cannot be (it ends after it was received, or is dated before
+    // its work order was opened) is its own line: it is complete, and its hours are to check.
+    const timed = lacking.filter((f) => f.missing.every((m) => m === "visit_ahead" || m === "visit_early"));
+    sections.decide.push(...line("field_reports_incomplete", lacking.filter((f) => !timed.includes(f)), {}, reportRef), ...line("field_reports_times", timed, {}, reportRef),
+      ...line("field_reports_to_read", reports_.filter((f) => !lacking.includes(f)), {}, reportRef));
     // It opens its work order, where it now is; two reports on one order are two lines.
     sections.done.push(...line("field_reports_filed", filed_, {}, (f) => ({ ...reportRef(f), type: "report_filed", signed: true })));
   }

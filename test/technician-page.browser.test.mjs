@@ -2,6 +2,7 @@ import "./helpers/local-host.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { technicianPageHtml, technicianCopy, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP, TECHNICIAN_COOKIE_POLICY } from "../src/shared/technicianPage.js";
 
@@ -11,6 +12,7 @@ import { technicianPageHtml, technicianCopy, TECHNICIAN_APP_JS, TECHNICIAN_WORKE
  * What matters here is what a technician lives through in a plant room: no signal, a reload, the
  * signal back, an answer lost on the way, a refusal, a link that ended.
  */
+const shots = process.env.BONZAI_SHOTS_DIR;
 const token = "A".repeat(43), base = `/t/${token}/`, t = technicianCopy("fr");
 const jobs = { technician: "A. Martin", provider: "Atelier Froid", generatedAt: 0, jobs: [
   { key: "w1", reference: "OI-0001", type: "corrective", priority: "P1", title: "Fuite groupe froid", description: "Localisation : local technique R+2\nAppareil : groupe froid\nDemande : fuite au sol", site: "SITE NORD", address: "1 rue des Essais", location: "", contact: "", equipment: "GF-1", plannedAt: null, dueOn: null, checklist: ["Pressions relevées"], reportsSent: 0 },
@@ -20,8 +22,8 @@ const jobs = { technician: "A. Martin", provider: "Atelier Froid", generatedAt: 
 // and nothing else (428); the request that brings it back is served. `cookies: false` is a device
 // whose browser never keeps it.
 const SECRET = "s".repeat(43);
-function device() {
-  const state = { mode: "ok", kept: [], posts: 0, handshakes: 0, cookies: true, served: 0 };
+function device(list = jobs) {
+  const state = { mode: "ok", kept: [], posts: 0, handshakes: 0, cookies: true, served: 0, last: "" };
   const server = http.createServer(async (req, res) => {
     const path = req.url.split("?")[0], name = path.startsWith(base) ? path.slice(base.length) : null;
     const send = (status, type, body) => { res.writeHead(status, { "Content-Security-Policy": TECHNICIAN_CSP, "Cache-Control": "no-store", "Content-Type": type }); res.end(body); };
@@ -34,10 +36,10 @@ function device() {
       res.writeHead(428, { "Content-Security-Policy": TECHNICIAN_CSP, "Cache-Control": "no-store", "Content-Type": "application/json", "X-Link-Phone": "new", "Set-Cookie": `bzd=${state.cookies ? SECRET : "x".repeat(43)}; Path=${base}; Max-Age=3600; ${TECHNICIAN_COOKIE_POLICY}` });
       return res.end('{"status":"phone"}');
     }
-    if (name === "jobs") { state.served++; return send(200, "application/json", JSON.stringify(jobs)); }
+    if (name === "jobs") { state.served++; return send(200, "application/json", JSON.stringify(list)); }
     if (name === "entry" && req.method === "POST") {
       let body = ""; for await (const chunk of req) body += chunk;
-      const input = JSON.parse(body); state.posts++;
+      const input = JSON.parse(body); state.posts++; state.last = input.entryKey;
       if (state.mode === "refuse") return send(422, "application/json", JSON.stringify({ status: "rejected", code: "not_assigned" }));
       const known = state.kept.some((e) => e.entryKey === input.entryKey);
       if (!known) state.kept.push(input);
@@ -64,8 +66,11 @@ test("a report typed with no signal survives a reload and reaches the device onc
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((r) => (navigator.serviceWorker.controller ? r() : navigator.serviceWorker.addEventListener("controllerchange", r)))));
 
+    // The visit was yesterday: whatever the hour this runs at, a visit that ends at 11:30 today may not have happened yet.
+    const yesterday = await page.evaluate(() => { const d = new Date(Date.now() - 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
     const fill = async (work) => {
       await page.getByRole("button", { name: /Fuite groupe froid/ }).click();
+      await page.getByLabel(t.day).fill(yesterday);
       await page.getByLabel(t.arrival).fill("09:00");
       await page.getByLabel(t.departure).fill("11:30");
       await page.getByLabel(t.work).fill(work);
@@ -158,6 +163,78 @@ test("a report typed with no signal survives a reload and reaches the device onc
   }
 });
 
+// The attestation of a maintenance visit on a system of 4 to 70 kW states six things only the technician knows:
+// they are asked on the phone for that visit and for no other. A departure later than now is said on the phone,
+// where the person who knows can correct it. And a report refused because its work order moved is not retyped:
+// once the office has given the work order back, the same entry goes again with one tap.
+test("a maintenance visit asks the six items of its attestation, a departure later than now is said, and a refused report goes again once its work order is given back", { timeout: 120000 }, async () => {
+  const list = { ...jobs, jobs: [...jobs.jobs, { ...jobs.jobs[0], key: "w2", reference: "OI-0002", type: "preventive", priority: "", title: "Entretien pompe à chaleur", description: "", equipment: "PAC-1", checklist: [], annex: true }] };
+  const dev = await device(list), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" }), page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
+    await page.goto(dev.url);
+    await page.getByRole("button", { name: /Entretien pompe à chaleur/ }).waitFor();
+    // The phone's own calendar days, as its date field writes them.
+    const day = (offset) => page.evaluate((n) => { const d = new Date(Date.now() + n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }, offset);
+    // A repair asks none of it.
+    await page.getByRole("button", { name: /Fuite groupe froid/ }).click();
+    assert.equal(await page.locator("[data-part=annex]").count(), 0);
+    await page.getByRole("button", { name: t.back }).click();
+    const fill = async (when, work) => {
+      await page.getByRole("button", { name: /Entretien pompe à chaleur/ }).click();
+      await page.getByLabel(t.day).fill(when);
+      await page.getByLabel(t.arrival).fill("09:00");
+      await page.getByLabel(t.departure).fill("11:30");
+      await page.getByLabel(t.work).fill(work);
+    };
+    await fill(await day(1), "Entretien complet.");
+    assert.deepEqual(await page.locator("[data-part=annex] label > span").allInnerTexts(), [t.a_checks, t.a_instruments, t.a_measures, t.a_faults, t.a_actions, t.a_advice]);
+    assert.equal(await page.locator("[data-part=annex] legend").innerText(), t.annex);
+    await page.getByLabel(t.a_checks).fill("Filtres, échangeurs");
+    await page.getByLabel(t.a_instruments).fill("Manomètre Testo 549, réf. 0560 0550");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    if (shots) { mkdirSync(shots, { recursive: true }); await page.locator("[data-part=annex]").scrollIntoViewIfNeeded(); await page.screenshot({ path: `${shots}/technician-annex-fr-375.png`, fullPage: true }); }
+
+    // Dated tomorrow: nothing is kept or sent, and the phone says why.
+    await page.getByRole("button", { name: t.send }).click();
+    assert.equal(await page.getByRole("alert").innerText(), t.ahead);
+    assert.deepEqual([dev.state.posts, await page.getByText(t.s_waiting).count()], [0, 0]);
+    // The day corrected, what was typed is still there, and it goes with the six items as typed.
+    await page.getByLabel(t.day).fill(await day(-1));
+    assert.equal(await page.getByLabel(t.a_checks).inputValue(), "Filtres, échangeurs");
+    await page.getByRole("button", { name: t.send }).click();
+    await page.locator("li.card").getByText(t.s_sent, { exact: true }).waitFor();
+    assert.deepEqual([dev.state.kept.length, dev.state.kept[0].job, dev.state.kept[0].report.annex],
+      [1, "w2", { checks: "Filtres, échangeurs", instruments: "Manomètre Testo 549, réf. 0560 0550", measures: "", faults: "", actions: "", advice: "" }]);
+
+    // Its work order was moved to someone else while the phone was away: refused, and the technician is told the
+    // office knows. Nothing goes again by itself.
+    dev.state.mode = "refuse";
+    await fill(await day(-1), "Second passage, sonde remplacée.");
+    await page.getByRole("button", { name: t.send }).click();
+    await page.getByText(t.r_not_assigned).first().waitFor();
+    assert.equal(await page.getByText(t.askOffice).count(), 1);
+    const refused = dev.state.last, posts = dev.state.posts;
+    dev.state.mode = "ok";
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.waitForTimeout(400);
+    assert.equal(dev.state.posts, posts);
+    if (shots) await page.screenshot({ path: `${shots}/technician-refused-fr-375.png`, fullPage: true });
+    // Given back: one tap, the same entry, nothing retyped.
+    await page.getByRole("button", { name: t.resend }).click();
+    await page.getByText(t.s_refused).waitFor({ state: "detached" });
+    assert.deepEqual([dev.state.kept.length, dev.state.kept[1].entryKey, dev.state.kept[1].report.workPerformed], [2, refused, "Second passage, sonde remplacée."]);
+    assert.equal(await page.getByText(t.askOffice).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await dev.close();
+  }
+});
+
 test("the link gives its work only to the phone that returns its secret, and a queued report survives that", { timeout: 60000 }, async () => {
   const dev = await device(), browser = await chromium.launch({ headless: true, channel: "chrome" });
   try {
@@ -180,6 +257,7 @@ test("the link gives its work only to the phone that returns its secret, and a q
     // first": the report is not lost, not refused, and goes out once on the repeat.
     await context.setOffline(true);
     await page.getByRole("button", { name: /Fuite groupe froid/ }).click();
+    await page.getByLabel(t.day).fill(await page.evaluate(() => { const d = new Date(Date.now() - 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }));
     await page.getByLabel(t.arrival).fill("09:00");
     await page.getByLabel(t.departure).fill("10:00");
     await page.getByLabel(t.work).fill("Purge du circuit.");

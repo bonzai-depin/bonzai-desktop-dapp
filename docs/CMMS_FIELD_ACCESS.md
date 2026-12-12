@@ -112,6 +112,20 @@ Il porte sur les trois choses que la clôture d’une intervention demande (`val
 | La photo, quand le contrat en demande une | la gamme de l’intervention liste `photo` dans ses preuves (`gmao_maintenance_plans.evidence_requirements`) et une photo au moins accompagne l’envoi ; une intervention sans gamme n’en demande pas | `photo` |
 | L’acceptation | le représentant du site est nommé et sa signature tracée accompagne l’envoi | `acceptance` |
 
+Il porte aussi sur ses heures, au regard des deux instants que l’appareil connaît avec certitude :
+
+| Ce qui est vérifié | Tenu quand | Sinon |
+| --- | --- | --- |
+| La visite est terminée quand son compte rendu arrive | l’heure de départ ne dépasse pas la réception de plus de 30 minutes | `visit_ahead` |
+| La visite n’est pas datée d’avant son intervention | le jour de la visite n’est pas antérieur au jour d’ouverture de l’intervention | `visit_early` |
+
+Les heures sont lues sur l’horloge où elles ont été tapées : celle du téléphone quand il en nomme
+une, sinon celle des sites. Les 30 minutes couvrent l’écart entre deux horloges et le compte rendu
+écrit en partant ; une erreur de jour ou de demi-journée se compte en heures. Un compte rendu dont
+les heures ne tiennent pas est gardé, n’est pas classé, et remonte sous « À décider »
+(`field_reports_times`, « dont les heures sont à vérifier ») avec la phrase qui dit pourquoi. La
+page du technicien refuse déjà, avant tout envoi, un départ plus tard que maintenant.
+
 - **Complet** : la proposition est classée aussitôt, sans lecture, avec la décision
   `complete_report`. Le journal dit `gmao.fieldEntry.filed` ; le point du jour le rapporte sous
   « Fait par l’équipe » (`field_reports_filed`) et ne demande rien.
@@ -130,7 +144,8 @@ Il porte sur les trois choses que la clôture d’une intervention demande (`val
 - **Si le classement échoue** (le dossier a changé entre-temps), le compte rendu attend le
   propriétaire avec la raison, comme tout import.
 - **Ce que le contrôle ne regarde pas** : les points de la gamme laissés non cochés, la valeur des
-  mesures, le jour de la visite au regard du jour prévu. Un constat de panne dans un compte rendu
+  mesures, le jour de la visite au regard du jour prévu, les six points de l’attestation laissés
+  vides (voir plus bas). Un constat de panne dans un compte rendu
   complet est classé avec lui et demande son devis dans le point du jour (« Du constat au devis »).
 - **Le téléphone n’apprend pas le résultat** : l’appareil lui répond `received` dans les deux cas,
   et la page dit « Envoyé. Le bureau l’a reçu. ». Dire au technicien, sur place, ce qui manque
@@ -139,6 +154,49 @@ Il porte sur les trois choses que la clôture d’une intervention demande (`val
   que le propriétaire aurait classé ; il se corrige dans le dossier, ou se retire en supprimant
   son import dans les documents entrants. Pour revenir à la lecture systématique, retirer la
   branche `complete` de `finishChunk` (`src/main/db/repos/companyIntake.js`).
+
+## L’intervention nommée, et ce qui est refusé
+
+Un envoi nomme une intervention. Elle doit être de cette équipe, ouverte, et attribuée au
+technicien du lien **au moment de la réception**. Sinon l’envoi n’est pas pris, et le téléphone
+apprend seulement que l’intervention n’est plus la sienne. Le propriétaire, lui, apprend laquelle
+et pourquoi : le compte rendu est alors sur un téléphone et nulle part ailleurs.
+
+| Motif | Quand | Ce que dit le point du jour |
+| --- | --- | --- |
+| `reassigned` | l’intervention est attribuée à quelqu’un d’autre, ou à personne | à qui elle est attribuée, et comment la rendre |
+| `closed` | l’intervention est terminée ou annulée | qu’elle l’est |
+| `unknown_order` | elle n’est pas de cette équipe | rien de plus : aucune intervention d’une autre équipe n’est nommée ni gardée |
+| `invalid` | jour, heures ou travaux absents ou dans le désordre | que le compte rendu n’a pas pu être lu |
+| `photo` | une photo n’est ni JPEG ni PNG, ou dépasse 2,5 Mo | cela |
+
+- Chaque refus est une ligne de `gmao_field_refusals` (migration 0058) : le lien, la clé de
+  l’envoi, l’intervention, le motif, l’instant. **Rien de ce que le technicien a écrit n’y est
+  gardé.** Un envoi répété est noté une fois ; un lien garde ses 50 derniers refus. Le journal dit
+  `gmao.fieldEntry.rejected`.
+- Le point du jour les dit sous « Arrivé » (`field_entries_refused`), depuis le dernier passage
+  du propriétaire, avec le motif en clair et « Ouvrir le dossier » quand l’intervention est connue.
+- **Rendue au technicien, l’intervention reprend son compte rendu** : sur sa page, l’envoi refusé
+  porte « Le bureau est prévenu… » et un bouton « Renvoyer ». Le même envoi repart, rien n’est
+  retapé ; une fois reçu, il n’est plus un refus.
+- Un envoi que l’appareil ne peut pas prendre *pour l’instant* (disque plein, trop d’envois en
+  attente) n’est pas un refus : le téléphone le garde et le renvoie seul (« Un lien ne peut pas
+  remplir le disque »).
+
+## Les six points de l’attestation d’entretien
+
+Pour une intervention **préventive** sur un équipement de **4 à 70 kW**, la page demande les six
+points que l’attestation d’entretien doit indiquer (annexe 3 de l’arrêté du 24 juillet 2020) :
+points de contrôle vérifiés, appareils de mesure (marque, référence), résultats des mesures,
+défauts constatés, actions menées, conseils donnés. Aucune autre intervention ne les demande.
+
+- Ils sont gardés avec le compte rendu (`report.annex`), tels qu’écrits, 600 caractères chacun ;
+  l’original et la visite au dossier les portent.
+- L’attestation les imprime dans leurs cases (`gmaoAttestations.reportAnnex`, depuis le dernier
+  compte rendu classé de l’intervention). Une case reste blanche là où le technicien n’a rien
+  écrit ; un entretien rendu en texte libre garde ses six cases blanches, comme avant.
+- Aucun n’est obligatoire : « défauts constatés » peut n’avoir rien à dire. Un compte rendu sans
+  eux est complet.
 
 ## Du constat au devis
 
@@ -166,7 +224,8 @@ Réconciliation :
 2. L’appareil garde un envoi par lien et par clé : un envoi parti deux fois reçoit `duplicate` et
    compte une fois (la réponse au premier a pu se perdre en route).
 3. Un refus motivé (`not_assigned`, `invalid`, `photo`, `too_large`) est définitif : l’envoi reste
-   sur le téléphone, marqué refusé avec son motif, et ne repart pas.
+   sur le téléphone, marqué refusé avec son motif, et ne repart pas seul. Refusé parce que
+   l’intervention n’est plus la sienne, il se renvoie d’un geste une fois l’intervention rendue.
 4. Sans réponse, appareil occupé (`429`) ou défaut de l’appareil (`5xx`) : l’envoi reste en attente ;
    le téléphone réessaie au retour du réseau, à l’affichage de la page et toutes les 30 secondes,
    dans l’ordre de saisie.
@@ -219,7 +278,9 @@ n’arrivera que depuis une meilleure connexion.
 
 ## Tests
 
-`test/field-report.test.mjs` (bornes, proposition, contrôle à la réception, page et script), le jeu
+`test/field-report.test.mjs` (bornes, proposition, contrôle à la réception, heures, six points,
+page et script), le jeu `field-report-checks.js` (intervention nommée, refus et leur motif, heures,
+six points jusqu’à l’attestation, sur une vraie base), le jeu
 `technician-page.js` de `test/maintenance-register.test.mjs` (périmètre, doublons, refus, limites,
 révocation, compte rendu complet classé une fois, incomplet remonté avec ce qui manque, aucun effet
 côté client), `test/technician-page.browser.test.mjs` (navigateur réel : sans réseau, rechargement,

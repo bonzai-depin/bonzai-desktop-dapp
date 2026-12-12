@@ -314,6 +314,11 @@ test("a capture from the field waits for the owner, on the place the form chose,
 
 test("a technician's report is checked against its work order on arrival: complete it is filed once, incomplete it waits for the owner with what it lacks", () =>
   runFixture("test/fixtures/company/technician-page.js", /Technician page passed/));
+
+// The report that is refused is on a phone and nowhere else, and a report whose times cannot be was typed wrong:
+// neither may pass in silence. And the attestation of a maintenance states six things only the technician knows.
+test("a technician's report names a work order that is theirs, has its times in order and carries the six items of its attestation; what is refused is said with the reason", () =>
+  runFixture("test/fixtures/company/field-report-checks.js", /Field report checks passed/));
 test("a filed finding that calls for work is put to the owner as a quote to prepare, with its words and no figure", () =>
   runFixture("test/fixtures/company/quote-findings.js", /Quote findings passed/));
 test("a client's agreement to a quote is recorded with who and when, and accepts nothing until the owner does", () =>

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeFieldReport, fieldReportText, fieldReportDocument, fieldReportCheck, REPORT_GAPS, normalizeEstimate, estimateText, FIELD_LIMITS } from "../src/shared/fieldReport.js";
+import { normalizeFieldReport, fieldReportText, fieldReportDocument, fieldReportCheck, REPORT_GAPS, VISIT_AHEAD_MS, ANNEX_ITEMS, normalizeEstimate, estimateText, FIELD_LIMITS } from "../src/shared/fieldReport.js";
+import { instantAt } from "../src/shared/proposalDay.js";
+import { attestationHtml, ATTESTATION_WORDS } from "../src/shared/maintenanceAttestation.js";
 import { captureMetadata, captureActions } from "../src/shared/fieldCapture.js";
 import { technicianPageHtml, technicianCopy, TECHNICIAN_COPY_KEYS, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS } from "../src/shared/technicianPage.js";
 import { CLIENT_LOCALES } from "../src/shared/clientPortal.js";
@@ -78,7 +80,56 @@ test("a report is complete against its work order when it says what was done, ca
   assert.deepEqual(fieldReportCheck({ report: { workPerformed: " ", signature: { signed: true } }, photos: [photo, drawn] }).missing, ["report"]);
   assert.deepEqual(fieldReportCheck(), { complete: false, missing: ["report", "acceptance"] });
   assert.deepEqual(fieldReportCheck({ report: null, photos: "x", requirements: "photo" }).missing, ["report", "acceptance"]);
-  assert.deepEqual([...REPORT_GAPS], ["report", "photo", "acceptance"]);
+  assert.deepEqual([...REPORT_GAPS], ["report", "photo", "acceptance", "visit_ahead", "visit_early"]);
+});
+
+// A report filed with nobody reading it is one whose times can be. The device knows two instants for certain: when
+// it received the report and when the work order was opened. A visit that ends after the first or is dated before
+// the second was typed wrong (the wrong day, a morning for an afternoon) and goes to the owner instead.
+test("a report's times are in order against the instants the receiving device knows", () => {
+  const photos = [{ role: "signature" }], zone = "America/Martinique", end = instantAt("2026-11-18T11:30", zone), opened = instantAt("2026-11-10T08:00", zone);
+  const check = (facts, over = {}) => fieldReportCheck({ report: normalizeFieldReport({ ...report, ...over }), photos, zone, ...facts }).missing;
+  // Received after the visit ended, on a work order opened before: nothing to say.
+  assert.deepEqual(check({ receivedAt: end + 3600000, openedAt: opened }), []);
+  // Written on the way out, the departure a few minutes ahead: the margin covers it, to the minute.
+  assert.deepEqual(check({ receivedAt: end - VISIT_AHEAD_MS, openedAt: opened }), []);
+  assert.deepEqual(check({ receivedAt: end - VISIT_AHEAD_MS - 60000, openedAt: opened }), ["visit_ahead"]);
+  // The wrong day: dated tomorrow.
+  assert.deepEqual(check({ receivedAt: end, openedAt: opened }, { day: "2026-11-19" }), ["visit_ahead"]);
+  // Dated before its work order was opened; the day the order was opened is fine.
+  assert.deepEqual(check({ receivedAt: end + 3600000, openedAt: opened }, { day: "2026-11-09" }), ["visit_early"]);
+  assert.deepEqual(check({ receivedAt: end + 3600000, openedAt: instantAt("2026-11-18T10:00", zone) }), []);
+  // The day is read on the clock the times were typed on: 22:00 in Martinique on the 17th is already the 18th in UTC.
+  assert.deepEqual(check({ receivedAt: end + 3600000, openedAt: instantAt("2026-11-17T22:00", zone) }, { day: "2026-11-17" }), []);
+  assert.deepEqual(fieldReportCheck({ report: normalizeFieldReport({ ...report, day: "2026-11-17" }), photos, zone: "UTC", receivedAt: end + 3600000, openedAt: instantAt("2026-11-17T22:00", zone) }).missing, ["visit_early"]);
+  // It is said after what the report lacks, never instead of it.
+  assert.deepEqual(fieldReportCheck({ report: normalizeFieldReport({ ...report, day: "2026-11-19" }), photos: [], requirements: ["photo"], zone, receivedAt: end, openedAt: opened }).missing, ["photo", "acceptance", "visit_ahead"]);
+  // With no instant, or no clock it can read, the device judges nothing: a report kept before these facts existed.
+  assert.deepEqual([check({}, { day: "2099-01-01" }), fieldReportCheck({ report: normalizeFieldReport({ ...report, day: "2099-01-01" }), photos, zone: "Mars/Olympus", receivedAt: end, openedAt: opened }).missing], [[], []]);
+});
+
+// Annex 3 of the order of 24 July 2020 has the attestation state six things about the visit. Asked of the
+// technician on site, they are kept as written and printed as written; the attestation leaves a box blank only
+// where the technician left it empty, and a report in free text prints as it always did.
+test("the six items of the attestation are kept as the technician wrote them, and printed in their boxes", () => {
+  const annex = { checks: "Filtres, échangeurs, étanchéité des raccords", instruments: "Manomètre Testo 549, réf. 0560 0550", measures: "BP 7,2 bar · HP 24 bar", faults: "", actions: "Nettoyage de l’évaporateur", advice: "  " };
+  const kept = normalizeFieldReport({ ...report, annex: { ...annex, other: "x", checks: `${annex.checks}${"!".repeat(900)}` } });
+  assert.deepEqual([Object.keys(kept.annex), kept.annex.checks.length, kept.annex.faults, kept.annex.advice], [[...ANNEX_ITEMS], FIELD_LIMITS.annex, "", ""]);
+  // None filled, or nothing asked: the report carries no annex at all.
+  assert.deepEqual(["annex" in normalizeFieldReport(report), "annex" in normalizeFieldReport({ ...report, annex: { checks: " ", advice: "" } }), "annex" in normalizeFieldReport({ ...report, annex: "x" })], [false, false, false]);
+  const said = normalizeFieldReport({ ...report, annex }), capture = { kind: "field_report", site: "SITE NORD", siteId: "s1", workOrderId: "w1", workOrder: "Entretien PAC", technician: "A. Martin", report: said };
+  const text = fieldReportText(capture);
+  assert.ok(text.includes("Appareils de mesure (marque, référence) : Manomètre Testo 549, réf. 0560 0550") && !text.includes("Défauts constatés"), text);
+  assert.ok(fieldReportDocument(capture).description.includes("Résultats des mesures : BP 7,2 bar · HP 24 bar"));
+  const words = Object.fromEntries(ATTESTATION_WORDS.map((k) => [k, `[${k}]`]));
+  const row = { assetId: "a1", equipment: "PAC-1", dueDate: "2028-11-18", last: { date: "2026-11-18", order: "OT-1", workOrderId: "w1", technician: "A. Martin", notes: "" } };
+  const boxes = (r) => [...attestationHtml({ row: r, words }).matchAll(/<div class="box"><b>\[(\w+)\]<\/b>(?:<p>([^<]*)<\/p>)?<\/div>/g)].map((m) => [m[1], m[2] ?? null]);
+  assert.deepEqual(boxes({ ...row, last: { ...row.last, annex: said.annex } }),
+    [["checks", annex.checks], ["instruments", annex.instruments], ["measures", annex.measures], ["faults", null], ["actions", "Nettoyage de l’évaporateur"], ["advice", null]]);
+  // A visit reported in free text: six blank boxes, as before.
+  assert.deepEqual(boxes(row), ANNEX_ITEMS.map((k) => [k, null]));
+  // What a technician typed is text on the page, never markup.
+  assert.ok(attestationHtml({ row: { ...row, last: { ...row.last, annex: { checks: "<img src=x onerror=alert(1)>" } } }, words }).includes("&lt;img src=x onerror=alert(1)&gt;"));
 });
 
 // What decides that nobody reads a report cannot be said by the phone, nor by a stored line someone edited.
@@ -95,6 +146,16 @@ test("a kept report says it was checked only when the receiving device said so, 
   assert.deepEqual(said({ checked: true, photoRequired: true, missing: [], photos: [drawn] }), { checked: true, photoRequired: true, missing: ["photo"] });
   assert.deepEqual(said({ checked: true, missing: [], report: { ...report, signature: { name: "", signed: false } }, photos: [photo] }).missing, ["acceptance"]);
   assert.deepEqual(said({ checked: true, missing: ["photo"], photos: [drawn] }).missing, []);
+  // The instants its times are judged against are the device's too: read only from a report it checked.
+  const late = { receivedAt: Date.UTC(2026, 10, 18, 9), openedAt: Date.UTC(2026, 10, 1), zone: "UTC", photos: [photo, drawn] };
+  assert.deepEqual(said({ ...late, checked: true }).missing, ["visit_ahead"]);
+  assert.deepEqual(said({ ...late }).missing, []);
+  // A capture that was not checked carries none of them: a window cannot plant the instants a later check would read.
+  const loose = captureMetadata({ ...base, ...late });
+  assert.deepEqual(["receivedAt" in loose, "openedAt" in loose, "zone" in loose], [false, false, false]);
+  const kept = captureMetadata({ ...base, ...late, checked: true }), plain = captureMetadata({ ...base, checked: true, photos: [photo, drawn] });
+  assert.deepEqual([kept.receivedAt, kept.openedAt, kept.zone, "receivedAt" in plain, "zone" in plain], [late.receivedAt, late.openedAt, "UTC", false, false]);
+  assert.deepEqual(captureMetadata({ ...base, ...late, checked: true, zone: "Mars/Olympus", receivedAt: "soon" }).missing, []);
 });
 
 // An exception the owner cannot read is no exception raised: every gap the check can find has its words in the
@@ -104,8 +165,9 @@ test("everything a report can lack has its words in the brief, in every language
   const catalog = readFileSync(new URL("../src/i18n/screen-company.js", import.meta.url), "utf8");
   const view = readFileSync(new URL("../src/components/company/CompanyMaintenanceBrief.vue", import.meta.url), "utf8");
   for (const gap of REPORT_GAPS) {
-    const key = `briefReportLack${gap[0].toUpperCase()}${gap.slice(1)}`;
-    assert.ok(view.includes(`${gap}: "${key}"`), `the brief has no words for a report lacking its ${gap}`);
+    // What it lacks and times that cannot be are worded apart in the view; each gap names its own line there.
+    const key = new RegExp(`\\b${gap}: "(briefReport\\w+)"`).exec(view)?.[1];
+    assert.ok(key, `the brief has no words for a report with the gap ${gap}`);
     const line = catalog.split("\n").find((l) => l.startsWith(`  ${key}: [`));
     assert.ok(line, `${key} is not in the catalog`);
     const said = JSON.parse(line.slice(line.indexOf("["), line.lastIndexOf("]") + 1));

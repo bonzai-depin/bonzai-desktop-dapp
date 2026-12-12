@@ -100,7 +100,8 @@ export function attestationHtml({ row, operator = {}, words = {}, lang = "fr", d
     + `<tr>${cell(words.energy, "")}${cell(words.commissioned, "")}</tr></table>`
     + `<h2>${esc(words.visit)} · ${esc(day(row.last.date))}</h2><table>${line(words.order, row.last.order)}${line(words.previous, previous ? day(previous.date) : words.noPrevious)}${line(words.operator, join(operator.name, operator.address))}${line(words.siret, operator.siret)}${line(words.technician, row.last.technician)}</table>`
     + `<h2>${esc(words.report)}</h2><p class="said">${esc(notes || words.noReport)}</p>`
-    + `<div class="boxes">${["checks", "instruments", "measures", "faults", "actions", "advice"].map((key) => `<div class="box"><b>${esc(words[key])}</b></div>`).join("")}</div>`
+    // The six items the technician's report answers on such a visit: printed as written, blank where left empty.
+    + `<div class="boxes">${["checks", "instruments", "measures", "faults", "actions", "advice"].map((key) => { const said = String(row.last.annex?.[key] || "").trim(); return `<div class="box"><b>${esc(words[key])}</b>${said ? `<p>${esc(said)}</p>` : ""}</div>`; }).join("")}</div>`
     + `<div class="sign"><b>${esc(words.sign)}</b>${row.last.technician ? `<p>${esc(row.last.technician)}</p>` : ""}</div>`
     + `<p class="next"><b>${esc(words.next)}</b> ${esc(day(row.dueDate))}</p><footer>${esc(words.footer)}</footer></body></html>`;
 }

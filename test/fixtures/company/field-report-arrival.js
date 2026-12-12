@@ -68,8 +68,10 @@ try {
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((r) => (navigator.serviceWorker.controller ? r() : navigator.serviceWorker.addEventListener("controllerchange", r)))));
   const fill = async (job, work) => {
     await page.getByRole("button", { name: job }).click();
-    await page.getByLabel(t.arrival).fill("09:00");
-    await page.getByLabel(t.departure).fill("11:30");
+    // Today, in the first minutes of the day: whatever the hour this runs at, the visit is over when its report
+    // arrives, and it is not dated before its work order, opened today (field-report-checks.js has those cases).
+    await page.getByLabel(t.arrival).fill("00:00");
+    await page.getByLabel(t.departure).fill("00:05");
     await page.getByLabel(t.work).fill(work);
     await page.getByLabel(t.signer).fill("C. Petit");
     await page.locator("canvas").scrollIntoViewIfNeeded();

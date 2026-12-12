@@ -8,7 +8,9 @@
  *  - every entry gets a random key on the phone when it is saved;
  *  - the device keeps one entry per key, so an entry sent twice is answered "duplicate" and counted once;
  *  - a refusal with a reason (work order reassigned, a field missing, a photo too large) is final:
- *    the entry stays on the phone marked refused, with the reason, and is not sent again;
+ *    the entry stays on the phone marked refused, with the reason, and is not sent again by itself;
+ *    one refused because its work order is no longer the technician's can be sent again by hand,
+ *    as it is, once the office (which is told) has given the work order back;
  *  - no answer, a busy device or a fault of the device leaves the entry waiting, in the order typed;
  *  - an ended link stops everything: entries not yet sent stay on the phone and are never dropped silently.
  */
@@ -120,6 +122,17 @@ const COPY = {
   docsNote: ["Excerpts of the document, as written. Read the page before acting.", "Extraits du document, tels quels. Lisez la page avant d’agir.", "文档原文摘录。操作前请阅读该页。", "문서의 원문 발췌입니다. 작업 전에 해당 쪽을 읽으세요.", "資料の原文の抜粋です。作業前に該当ページを読んでください。", "Extractos del documento, tal cual. Lea la página antes de actuar.", "Выдержки из документа как есть. Прочтите страницу перед работой."],
   noCookie: ["This browser refuses cookies, so this link cannot be tied to this phone. Allow cookies for this page (or leave private browsing), then open the link again; entries not yet sent stay on this phone.", "Ce navigateur refuse les cookies : ce lien ne peut pas être rattaché à ce téléphone. Autorisez les cookies pour cette page (ou quittez la navigation privée), puis rouvrez le lien ; les envois en attente restent sur ce téléphone.", "此浏览器拒绝 Cookie，因此无法将此链接绑定到本机。请允许此页面使用 Cookie（或退出无痕浏览），然后重新打开链接；未发送的记录仍保存在本机。", "이 브라우저가 쿠키를 거부하여 이 링크를 이 휴대폰에 연결할 수 없습니다. 이 페이지의 쿠키를 허용하거나 시크릿 모드를 종료한 뒤 링크를 다시 여세요. 전송되지 않은 기록은 이 휴대폰에 남아 있습니다.", "このブラウザーは Cookie を拒否しているため、このリンクをこの端末に結び付けられません。このページの Cookie を許可する（またはプライベートブラウズを終了する）うえで、リンクを開き直してください。未送信の記録はこの端末に残ります。", "Este navegador rechaza las cookies, por lo que este enlace no puede asociarse a este teléfono. Permita las cookies para esta página (o salga de la navegación privada) y vuelva a abrir el enlace; los envíos pendientes se conservan en este teléfono.", "Этот браузер отклоняет файлы cookie, поэтому ссылку нельзя привязать к этому телефону. Разрешите cookie для этой страницы (или выйдите из приватного режима) и откройте ссылку снова; неотправленные записи остаются на этом телефоне."],
   ended: ["This link is no longer valid. Ask the office for a new one; entries not yet sent stay on this phone.", "Ce lien n’est plus valable. Demandez-en un nouveau au bureau ; les envois en attente restent sur ce téléphone.", "此链接已失效。请向办公室索取新链接；未发送的记录仍保存在本机。", "이 링크는 더 이상 유효하지 않습니다. 사무실에 새 링크를 요청하세요. 전송되지 않은 항목은 이 휴대폰에 남아 있습니다.", "このリンクは無効になりました。事務所に新しいリンクを依頼してください。未送信の内容はこの端末に残ります。", "Este enlace ya no es válido. Pida uno nuevo a la oficina; los envíos pendientes siguen en este teléfono.", "Ссылка больше не действует. Попросите в офисе новую; неотправленные записи остаются в телефоне."],
+  annex: ["What the maintenance attestation must state", "Ce que l’attestation d’entretien doit indiquer", "维护证明须写明的内容", "유지보수 증명서에 적어야 할 내용", "保守証明書に記載する内容", "Lo que debe indicar el certificado de mantenimiento", "Что должно быть указано в акте обслуживания"],
+  annexNote: ["Asked for the maintenance of a system of 4 to 70 kW. Leave empty what does not apply.", "Demandé pour l’entretien d’un système de 4 à 70 kW. Laissez vide ce qui ne s’applique pas.", "针对 4 至 70 kW 系统的维护。不适用的项目请留空。", "4~70 kW 시스템의 유지보수에 요구됩니다. 해당 없는 항목은 비워 두세요.", "4〜70 kW のシステムの保守で求められます。該当しない項目は空欄のままにしてください。", "Se pide para el mantenimiento de un sistema de 4 a 70 kW. Deje vacío lo que no proceda.", "Требуется при обслуживании системы от 4 до 70 кВт. Оставьте пустым то, что не относится."],
+  a_checks: ["Points checked", "Points de contrôle vérifiés", "已检查的项目", "점검한 항목", "点検した項目", "Puntos comprobados", "Проверенные пункты"],
+  a_instruments: ["Measuring instruments (brand, reference)", "Appareils de mesure (marque, référence)", "测量仪器（品牌、型号）", "측정 기기(브랜드, 모델)", "測定器（メーカー、型番）", "Aparatos de medida (marca, referencia)", "Измерительные приборы (марка, модель)"],
+  a_measures: ["Measurement results", "Résultats des mesures", "测量结果", "측정 결과", "測定結果", "Resultados de las medidas", "Результаты измерений"],
+  a_faults: ["Faults found", "Défauts constatés", "发现的缺陷", "발견한 결함", "確認した不具合", "Defectos observados", "Обнаруженные неисправности"],
+  a_actions: ["Actions taken", "Actions menées", "已采取的措施", "수행한 조치", "実施した処置", "Acciones realizadas", "Выполненные действия"],
+  a_advice: ["Advice given", "Conseils donnés", "给出的建议", "제공한 권고", "行った助言", "Consejos dados", "Данные рекомендации"],
+  ahead: ["The departure is later than now. Check the day and the hours.", "Le départ est plus tard que maintenant. Vérifiez le jour et les heures.", "离开时间晚于现在。请检查日期和时间。", "출발 시각이 현재보다 늦습니다. 날짜와 시간을 확인하세요.", "退出時刻が現在より後になっています。日付と時刻を確認してください。", "La salida es posterior a ahora. Compruebe el día y las horas.", "Время ухода позже текущего. Проверьте день и время."],
+  resend: ["Send again", "Renvoyer", "重新发送", "다시 보내기", "再送信", "Reenviar", "Отправить снова"],
+  askOffice: ["The office has been told. Once the work order is yours again, send it again.", "Le bureau est prévenu. Dès que l’intervention vous est rendue, renvoyez-le.", "已通知办公室。工单重新分配给您后，请再次发送。", "사무실에 알렸습니다. 작업 지시가 다시 배정되면 다시 보내세요.", "事務所に通知しました。作業指示が再び割り当てられたら、もう一度送信してください。", "La oficina está avisada. Cuando la orden vuelva a ser suya, reenvíelo.", "Офис уведомлён. Когда наряд снова назначат вам, отправьте отчёт ещё раз."],
   retry: ["Send now", "Envoyer maintenant", "立即发送", "지금 보내기", "今すぐ送信", "Enviar ahora", "Отправить сейчас"],
   discard: ["Delete from this phone", "Supprimer de ce téléphone", "从本机删除", "이 휴대폰에서 삭제", "この端末から削除", "Eliminar de este teléfono", "Удалить с телефона"],
   rule: ["What you send goes to the office's device only. Nothing is filed or sent to a client before the office has read it.", "Ce que vous envoyez va uniquement sur l’appareil du bureau. Rien n’est classé ni transmis à un client avant sa relecture.", "您发送的内容只会到达办公室的设备。办公室审阅之前，不会归档，也不会发给客户。", "보낸 내용은 사무실 기기로만 전달됩니다. 사무실에서 확인하기 전에는 기록되거나 고객에게 전달되지 않습니다.", "送信した内容は事務所の端末にのみ届きます。事務所が確認するまで、記録も顧客への送付も行われません。", "Lo que envía llega solo al equipo de la oficina. Nada se archiva ni se envía a un cliente antes de que la oficina lo lea.", "Отправленное попадает только на устройство офиса. Ничего не вносится и не отправляется клиенту, пока офис не прочитает."],
@@ -296,6 +309,10 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     return t("unplanned");
   }
   function today() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  // The six items the attestation of a maintenance visit must state: asked when the office says this job needs them.
+  var ANNEX = ["checks", "instruments", "measures", "faults", "actions", "advice"];
+  // A draft kept on the phone before these fields existed has none yet.
+  function annexOf(f) { if (!f.annex || typeof f.annex !== "object") f.annex = {}; ANNEX.forEach(function (k) { if (typeof f.annex[k] !== "string") f.annex[k] = ""; }); return f.annex; }
   function blank(j) {
     return { day: today(), start: "", end: "", breakMinutes: "", workPerformed: "", remarks: "", checklist: (j.checklist || []).map(function (l) { return { label: l, done: false }; }),
       equipment: j.equipment ? [{ label: j.equipment, outcome: "unknown", finding: "unknown", measurements: [], nextAction: "" }] : [], parts: [], fluids: [], signature: { name: "", signed: false } };
@@ -357,6 +374,9 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     ev.preventDefault();
     var f = form, j = state.job;
     if (!f.day || !f.start || !f.end || f.end <= f.start || String(f.workPerformed).trim().length < 3) { state.error = t("need"); return render(); }
+    // A visit cannot end later than now: said here, where the person who knows can correct it. Half an hour of
+    // margin, for a report written on the way out.
+    if (new Date(f.day + "T" + f.end + ":00").getTime() > Date.now() + 1800000) { state.error = t("ahead"); return render(); }
     state.error = "";
     var payload = { report: JSON.parse(JSON.stringify(f)), photos: photos.map(function (d) { return { data: d }; }), timezone: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || "" };
     if (f.signature.signed && f.signature.name && signature) payload.signatureImage = { data: signature }; else payload.report.signature.signed = false;
@@ -432,6 +452,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
             x.operation === "leak_test" ? field(t("leak"), select(x, "leakResult", "l_", ["unknown", "found", "not_found", "repaired"])) : field(t("kg"), input(x, "quantityKg", { type: "text", inputmode: "decimal", maxlength: "10" })),
             field(t("circuit"), input(x, "circuit", { type: "text", maxlength: "80" }))])];
         }, function () { return { refrigerant: "", operation: "added", quantityKg: "", circuit: "", leakResult: "unknown" }; }),
+        j.annex ? el("fieldset", { "data-part": "annex" }, [el("legend", { text: t("annex") }), el("p", { class: "mid", text: t("annexNote") })].concat(ANNEX.map(function (k) { return field(t("a_" + k), input(annexOf(f), k, { rows: "3", maxlength: "600" })); }))) : null,
         el("fieldset", {}, [el("legend", { text: t("photos") }),
           el("input", { type: "file", accept: "image/jpeg,image/png", multiple: true, "aria-label": t("photos"), onchange: function (e) {
             var files = [].slice.call(e.target.files || []).slice(0, 6 - photos.length);
@@ -478,7 +499,11 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
       out.push(el("h2", { text: t("entries") }));
       out.push(el("ul", {}, state.entries.slice().reverse().map(function (e) {
         return el("li", { class: "card" }, [el("strong", { text: e.label || "" }), el("span", { class: e.state === "refused" ? "err" : "mid", text: t("s_" + e.state) + (e.state === "refused" ? " : " + t("r_" + e.reason) : "") }),
+          // Refused because the work order is no longer this technician's: the office is told, and once it is
+          // theirs again the same entry goes again, nothing retyped.
+          e.state === "refused" && e.reason === "not_assigned" && e.payload ? el("span", { class: "mid", text: t("askOffice") }) : null,
           e.state === "sent" ? null : el("div", { class: "acts" }, [e.state === "waiting" && !state.ended ? el("button", { type: "button", text: t("retry"), onclick: flush }) : null,
+            e.state === "refused" && e.reason === "not_assigned" && e.payload && !state.ended ? el("button", { type: "button", text: t("resend"), onclick: function () { e.state = "waiting"; e.reason = ""; put(e).then(flush); } }) : null,
             e.state === "refused" ? el("button", { type: "button", text: t("discard"), onclick: function () { drop(e.key).then(refresh); } }) : null])]);
       })));
     }

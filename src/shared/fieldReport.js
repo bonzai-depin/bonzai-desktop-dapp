@@ -4,7 +4,15 @@
  * and the result is only ever a proposal the owner reads. The place of the report (work order,
  * site, technician) is never taken from the form: it comes from the link and the records.
  */
-export const FIELD_LIMITS = Object.freeze({ photos: 6, photoBytes: 2500000, equipment: 10, parts: 20, estimateParts: 10, fluids: 10, measurements: 12, checklist: 40, text: 4000 });
+import { dateIn, instantAt, validZone } from "./proposalDay.js";
+
+export const FIELD_LIMITS = Object.freeze({ photos: 6, photoBytes: 2500000, equipment: 10, parts: 20, estimateParts: 10, fluids: 10, measurements: 12, checklist: 40, text: 4000, annex: 600 });
+/**
+ * What annex 3 of the order of 24 July 2020 asks an attestation to say of a maintenance visit on a system of 4 to
+ * 70 kW: the points checked, the instruments used (brand and reference), the measurement results, the faults
+ * found, the actions taken and the advice given. Asked of the technician on such a visit, kept as written.
+ */
+export const ANNEX_ITEMS = Object.freeze(["checks", "instruments", "measures", "faults", "actions", "advice"]);
 const OUTCOMES = ["unknown", "operational", "degraded", "out_of_service"], FINDINGS = ["unknown", "fault", "no_fault", "monitoring"];
 const OPERATIONS = ["added", "recovered", "leak_test"], LEAKS = ["unknown", "found", "not_found", "repaired"];
 const clean = (v, max) => String(v ?? "").normalize("NFKC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[ \t]+/g, " ").trim().slice(0, max);
@@ -48,27 +56,46 @@ export function normalizeFieldReport(input = {}) {
   // The plan's own checklist, ticked or not: the labels are kept as sent and stay a statement of the technician.
   const checklist = rows(input.checklist, FIELD_LIMITS.checklist).flatMap((c) => { const label = clean(c.label, 200); return label ? [{ label, done: c.done === true }] : []; });
   const signer = clean(input.signature?.name, 120);
-  return { day, start, end, breakMinutes, workPerformed, checklist, equipment, parts, fluids, signature: { name: signer, signed: input.signature?.signed === true && !!signer }, remarks: clean(input.remarks, 1000) };
+  // The annex items the technician filled; an item left empty stays empty, and a report with none carries no annex.
+  const said = input.annex && typeof input.annex === "object" ? Object.fromEntries(ANNEX_ITEMS.map((k) => [k, clean(input.annex[k], FIELD_LIMITS.annex)])) : null;
+  const annex = said && ANNEX_ITEMS.some((k) => said[k]) ? said : null;
+  return { day, start, end, breakMinutes, workPerformed, checklist, equipment, parts, fluids, signature: { name: signer, signed: input.signature?.signed === true && !!signer }, remarks: clean(input.remarks, 1000), ...(annex ? { annex } : {}) };
 }
 
 /** What a report can lack against what its work order asks, in the order it is said. */
-export const REPORT_GAPS = Object.freeze(["report", "photo", "acceptance"]);
+export const REPORT_GAPS = Object.freeze(["report", "photo", "acceptance", "visit_ahead", "visit_early"]);
+/**
+ * How far past its receipt a visit may end. The phone's clock and this device's are two clocks, and a report is
+ * often written on the way out with the departure a few minutes ahead; a wrong day or a morning typed for an
+ * afternoon is hours off.
+ */
+export const VISIT_AHEAD_MS = 30 * 60000;
 /**
  * A report against what its work order asks: the three things closing the order needs (validateCompletion in
  * gmaoDomain.js). What was done; a photo where the maintenance plan asks for one; and the site's acceptance, which
  * on a report from the field is its representative's signature: named, and drawn, so that the dossier holds it.
  * Code checks this at receipt, so that a complete report is filed without anyone reading it and an incomplete one
  * reaches the owner with what it lacks.
+ *
+ * Its times must also be in order, against the two instants this device knows: a visit cannot end after its report
+ * was received ("visit_ahead"), nor be dated before its work order was opened ("visit_early"). `zone` is the clock
+ * the times were typed on. Without those facts (a report received before they were kept) the times are not judged.
  * @param report a normalized report  @param photos `[{ role }]`, the drawn signature among them  @param requirements the plan's evidence list
+ * @param receivedAt when this device received it (ms)  @param openedAt when its work order was opened (ms)
  */
-export function fieldReportCheck({ report, photos = [], requirements = [] } = {}) {
+export function fieldReportCheck({ report, photos = [], requirements = [], receivedAt = null, openedAt = null, zone = "" } = {}) {
   const missing = [], files = Array.isArray(photos) ? photos : [];
   if (String(report?.workPerformed || "").trim().length < 3) missing.push("report");
   if ((Array.isArray(requirements) ? requirements : []).includes("photo") && !files.some((p) => p?.role === "photo")) missing.push("photo");
   if (report?.signature?.signed !== true || !files.some((p) => p?.role === "signature")) missing.push("acceptance");
+  const clock = validZone(zone), end = clock && report?.day && report?.end ? instantAt(`${report.day}T${report.end}`, clock) : NaN;
+  if (Number.isFinite(end) && Number(receivedAt) > 0 && end > Number(receivedAt) + VISIT_AHEAD_MS) missing.push("visit_ahead");
+  else if (clock && report?.day && Number(openedAt) > 0 && report.day < dateIn(Number(openedAt), clock)) missing.push("visit_early");
   return { complete: missing.length === 0, missing };
 }
 
+// The annex items in the original's own language, as the rest of that text.
+const ANNEX_WORDS = { checks: "Points de contrôle vérifiés", instruments: "Appareils de mesure (marque, référence)", measures: "Résultats des mesures", faults: "Défauts constatés", actions: "Actions menées", advice: "Conseils donnés" };
 const measured = (e) => e.measurements.map((m) => `${m.name} ${m.value}${m.unit ? ` ${m.unit}` : ""}`).join(" ; ");
 /** The report in plain lines: the original the proposal points back to. */
 export function fieldReportText(capture) {
@@ -82,6 +109,7 @@ export function fieldReportText(capture) {
     ...r.equipment.map((e) => `Équipement : ${e.label} · état ${e.outcome} · constat ${e.finding}${measured(e) ? ` · mesures ${measured(e)}` : ""}${e.nextAction ? ` · suite ${e.nextAction}` : ""}${e.estimate ? ` · à prévoir ${estimateText(e.estimate)}` : ""}`),
     ...r.parts.map((p) => `Pièce : ${p.quantity} × ${p.name}${p.reference ? ` (${p.reference})` : ""}`),
     ...r.fluids.map((f) => `Fluide : ${f.operation} ${f.quantityKg ?? ""} ${f.quantityKg ? "kg " : ""}${f.refrigerant}${f.circuit ? ` · circuit ${f.circuit}` : ""}${f.operation === "leak_test" ? ` · résultat ${f.leakResult}` : ""}`.replace(/\s+/g, " ")),
+    ...ANNEX_ITEMS.filter((k) => r.annex?.[k]).map((k) => `${ANNEX_WORDS[k]} : ${r.annex[k]}`),
     `Signature du représentant du site : ${r.signature.signed ? r.signature.name : "absente"}`,
     ...(r.remarks ? [`Remarques : ${r.remarks}`] : []),
   ];
@@ -94,7 +122,7 @@ export function fieldReportDocument(capture) {
   return {
     title: `Compte rendu de terrain · ${capture.workOrder || r.day}`.slice(0, 200),
     site: capture.site, siteId: capture.siteId, workOrderId: capture.workOrderId, occurredOn: r.day,
-    description: [r.workPerformed, (r.checklist || []).map((c) => `${c.done ? "☑" : "☐"} ${c.label}`).join("\n"), r.remarks].filter(Boolean).join("\n\n").slice(0, 8000),
+    description: [r.workPerformed, (r.checklist || []).map((c) => `${c.done ? "☑" : "☐"} ${c.label}`).join("\n"), ANNEX_ITEMS.filter((k) => r.annex?.[k]).map((k) => `${ANNEX_WORDS[k]} : ${r.annex[k]}`).join("\n"), r.remarks].filter(Boolean).join("\n\n").slice(0, 8000),
     visits: [{ date: r.day, technician: tech, workPerformed: r.workPerformed.slice(0, 1000), segments: [{ date: r.day, start: r.start, end: r.end, breakMinutes: r.breakMinutes, technicians: [tech], timezone: capture.timezone || "" }] }],
     equipment: r.equipment.map((e) => ({ label: e.label, outcome: e.outcome, finding: e.finding, measurements: measured(e), nextAction: e.nextAction, ...(e.estimate ? { estimate: e.estimate } : {}) })),
     parts: r.parts.map((p) => ({ name: p.name, quantity: p.quantity, reference: p.reference, origin: "stock" })),

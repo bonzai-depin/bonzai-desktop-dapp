@@ -29,7 +29,7 @@ const SECTIONS = {
     { code: "field_reports_filed", count: 1, params: {}, refs: [{ ...report("a4", { label: "OI_000100021 · Remplacement du filtre déshydrateur", photos: 1 }), type: "report_filed" }] },
   ],
 };
-async function mount(page, deps, locale) {
+async function mount(page, deps, locale, sections = SECTIONS) {
   await page.evaluate(async ([deps, sections, now, locale]) => {
     window.__app?.unmount();
     const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${deps}`);
@@ -47,7 +47,7 @@ async function mount(page, deps, locale) {
     window.__app.config.errorHandler = (e) => window.__thrown.push(String(e?.message || e));
     window.__app.use(createI18nPlugin());
     window.__app.mount("#app");
-  }, [deps, SECTIONS, NOW, locale]);
+  }, [deps, sections, NOW, locale]);
   await page.locator(".brief-line").first().waitFor();
 }
 const line = (page, section, at) => page.locator(`.brief-section--${section} .brief-line`).nth(at);
@@ -139,6 +139,89 @@ test("the two lines and what a report lacks are said in every language of the ap
       const items = await open(lacking), first = await item(items.nth(0)), second = await item(items.nth(1));
       assert.deepEqual([first.lacks, second.lacks, first.action], [photo, both, note], locale);
       assert.doesNotMatch(await page.locator("#app").innerText(), /\{count\}|\{list\}|companyScreen\./, locale);
+    }
+    assert.deepEqual([errors, await page.evaluate(() => window.__thrown)], [[], []]);
+  } finally { await browser.close(); }
+});
+
+// What the receiving device refused is on a phone and nowhere else, and a report whose times cannot be was typed
+// wrong: the owner is told each, with the reason, in words they can act on.
+const REFUSED = {
+  arrived: [{ code: "field_entries_refused", count: 5, params: {}, refs: [
+    { type: "field_refusal", id: "r1", workOrderId: "wo-r1", label: "OI_000100030 · Fuite local technique", technician: "A. Martin", reason: "reassigned", assignee: "B. Durand", at: NOW },
+    { type: "field_refusal", id: "r2", workOrderId: "wo-r2", label: "OI_000100031 · Entretien de la pompe à chaleur", technician: "A. Martin", reason: "closed", assignee: "A. Martin", at: NOW },
+    { type: "field_refusal", id: "r3", workOrderId: null, label: "A. Martin", technician: "A. Martin", reason: "unknown_order", assignee: "", at: NOW },
+    { type: "field_refusal", id: "r4", workOrderId: "wo-r4", label: "OI_000100033 · Bruit de ventilation", technician: "C. Leroy", reason: "zz_new", assignee: "", at: NOW },
+    { type: "field_refusal", id: "r5", workOrderId: "wo-r5", label: "OI_000100034 · Contrôle des pressions", technician: "C. Leroy", reason: "reassigned", assignee: "", at: NOW },
+  ] }],
+  decide: [{ code: "field_reports_times", count: 2, params: {}, refs: [
+    report("t1", { label: "OI_000100040 · Dépannage de la pompe à chaleur", day: "2026-12-12", end: "11:30", openedOn: "2026-12-01", missing: ["visit_ahead"] }),
+    report("t2", { label: "OI_000100041 · Entretien de la centrale", day: "2026-11-28", end: "23:30", openedOn: "2026-12-01", missing: ["visit_early"] }),
+  ] }],
+};
+const refusal = async (li) => ({
+  label: (await li.locator(".brief-ref strong").innerText()).trim(), why: (await li.locator("[data-part=refusal-note]").innerText()).trim(),
+  next: (await li.locator("[data-part=refusal-action] small").innerText()).trim(), buttons: (await li.locator("[data-part=refusal-action] button").allInnerTexts()).map((x) => x.trim()),
+});
+const TOLD = {
+  fr: { refused: "5 envois de terrain refusés", times: "2 comptes rendus de terrain dont les heures sont à vérifier", open: "Ouvrir le dossier", read: "Lire ce compte rendu",
+    kept: (n) => `Le compte rendu est resté sur le téléphone de ${n} : il n’est pas au dossier.`, again: "Attribuez-lui de nouveau l’intervention : il le renvoie d’un geste depuis sa page.",
+    why: ["Refusé : cette intervention est attribuée à B. Durand, pas à A. Martin.", "Refusé : A. Martin a envoyé un compte rendu pour une intervention terminée ou annulée.", "Refusé : l’envoi de A. Martin nomme une intervention que cette équipe ne tient pas.",
+      "Refusé : le compte rendu de C. Leroy n’a pas pu être lu (jour, heures ou travaux absents ou dans le désordre).", "Refusé : cette intervention n’est plus attribuée à C. Leroy."],
+    hours: ["Heures à vérifier : la visite se termine le 12 décembre 2026 à 11:30, après la réception de son compte rendu.", "Heures à vérifier : la visite est datée du 28 novembre 2026, avant l’ouverture de son intervention le 1 décembre 2026."],
+    note: "Il n’est pas classé : lisez-le, puis classez-le tel quel ou demandez au technicien les bonnes heures." },
+  en: { refused: "5 entries from the field were refused", times: "2 field reports whose hours are to check", open: "Open work order", read: "Read this report",
+    kept: (n) => `The report is still on ${n}'s phone and is not in the dossier.`, again: "Assign the work order back to them: they send it again from their page with one tap.",
+    why: ["Refused: this work order is assigned to B. Durand, not to A. Martin.", "Refused: A. Martin sent a report for a work order that is completed or cancelled.", "Refused: A. Martin's entry names a work order this team does not hold.",
+      "Refused: C. Leroy's report could not be read (its day, its hours or the work done are missing or out of order).", "Refused: this work order is no longer assigned to C. Leroy."],
+    hours: ["Hours to check: the visit ends on December 12, 2026 at 11:30 AM, after its report was received.", "Hours to check: the visit is dated November 28, 2026, before its work order was opened on December 1, 2026."],
+    note: "It is not filed: read it, then file it as it is or ask the technician for the right hours." },
+};
+for (const [locale, t] of Object.entries(TOLD)) test(`the brief says which entries were refused and why, and which reports have hours that cannot be (${locale})`, { skip: !url, timeout: 180000 }, async () => {
+  const browser = await guardLocalServers(await chromium.launch({ channel: "chrome", headless: true }));
+  try {
+    const { page, errors, deps } = await page_(browser, 1440);
+    await mount(page, deps, locale, REFUSED);
+    const refused = line(page, "arrived", 0), timed = line(page, "decide", 0);
+    assert.deepEqual([await said(refused), await said(timed)], [t.refused, t.times]);
+    let items = await open(refused);
+    // Each says why in the owner's words, where the report is now, and what gets it in: a work order that moved is
+    // given back and sent again; the others have no such way, and none is offered.
+    assert.deepEqual([await refusal(items.nth(0)), await refusal(items.nth(1)), await refusal(items.nth(2)), await refusal(items.nth(3)), await refusal(items.nth(4))], [
+      { label: "OI_000100030 · Fuite local technique", why: t.why[0], next: `${t.kept("A. Martin")} ${t.again}`, buttons: [t.open] },
+      { label: "OI_000100031 · Entretien de la pompe à chaleur", why: t.why[1], next: t.kept("A. Martin"), buttons: [t.open] },
+      // No work order of this team: there is none to open, and nothing of another team's is named.
+      { label: "A. Martin", why: t.why[2], next: t.kept("A. Martin"), buttons: [] },
+      // A reason this screen has no words for is said as a report that could not be read, never as a code.
+      { label: "OI_000100033 · Bruit de ventilation", why: t.why[3], next: t.kept("C. Leroy"), buttons: [t.open] },
+      // Moved, and to nobody yet.
+      { label: "OI_000100034 · Contrôle des pressions", why: t.why[4], next: `${t.kept("C. Leroy")} ${t.again}`, buttons: [t.open] },
+    ]);
+    assert.equal(await items.nth(0).locator("[data-part=refusal-note]").getAttribute("data-tone"), "warning");
+    await items.nth(0).getByRole("button", { name: t.open }).click();
+    await items.nth(2).locator(".brief-ref").click();
+    items = await open(timed);
+    assert.deepEqual([(await items.nth(0).locator("[data-part=report-times]").innerText()).trim(), (await items.nth(1).locator("[data-part=report-times]").innerText()).trim(),
+      await items.nth(0).locator("[data-part=report-lacks]").count(), (await items.nth(0).locator(".brief-action small").first().innerText()).trim(), (await items.nth(0).locator(".brief-action button").allInnerTexts()).map((x) => x.trim())],
+      [t.hours[0], t.hours[1], 0, t.note, [t.read]]);
+    await items.nth(1).getByRole("button", { name: t.read }).click();
+    assert.deepEqual(await page.evaluate(() => window.__opened), [["order", "wo-r1"], ["report", "source-t2"]]);
+    assert.doesNotMatch(await page.locator("#app").innerText(), /\{\w+\}|companyScreen\.|zz_new|unknown_order|visit_/);
+    for (const theme of ["dark", "light"]) for (const width of [1440, 720, 420]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate((x) => document.documentElement.setAttribute("data-theme", x), theme);
+      for (const [section, name] of [["arrived", "refused"], ["decide", "hours"]]) {
+        await open(line(page, section, 0));
+        await waitForFonts(page);
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+        const wide = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth, ...[...document.querySelectorAll(".brief-item, .brief-ref small, .brief-action")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)]);
+        assert.deepEqual([wide[0] <= wide[1], wide.slice(2)], [true, []], `${locale} ${theme} ${width} ${name}: ${wide.join(" ")}`);
+        if (shots && width !== 420) {
+          mkdirSync(shots, { recursive: true });
+          await page.waitForTimeout(400); // a theme's colours fade in
+          await page.screenshot({ path: `${shots}/field-reports-${name}-${locale}-${theme}-${width}.png`, fullPage: true });
+        }
+      }
     }
     assert.deepEqual([errors, await page.evaluate(() => window.__thrown)], [[], []]);
   } finally { await browser.close(); }

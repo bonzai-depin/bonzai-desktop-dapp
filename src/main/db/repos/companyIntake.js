@@ -13,6 +13,7 @@ import { tableIntakeActions, sheetSummary, stampSheetRoles, applyLayouts, unmapp
 import { SHEET_ROLES } from "../../../shared/maintenanceRegister.js";
 import { FILE_DELETED_NOTE } from "../../../shared/taskOrigin.js";
 import { captureMetadata, captureActions } from "../../../shared/fieldCapture.js";
+import { dateIn } from "../../../shared/proposalDay.js";
 import * as blobs from "../blobs.js";
 import * as issues from "./issues.js";
 import * as automation from "./gmaoAutomation.js";
@@ -174,7 +175,8 @@ function fieldCapture(id, input, check = null) {
   if (!site) throw new Error("Choose the site of this capture.");
   const order = ["note", "field_report"].includes(input?.kind) ? db().prepare("SELECT id,title FROM gmao_work_orders WHERE company_id=? AND id=? AND site_id=?").get(id, String(input.workOrderId || ""), site.id) : null;
   // Names are read from the records, never from the form.
-  const capture = captureMetadata({ ...input, site: site.name, siteId: site.id, workOrder: order?.title || "", checked: !!check, photoRequired: check?.photoRequired === true });
+  const capture = captureMetadata({ ...input, site: site.name, siteId: site.id, workOrder: order?.title || "", checked: !!check, photoRequired: check?.photoRequired === true,
+    receivedAt: check?.receivedAt, openedAt: check?.openedAt, zone: check?.zone });
   if (!capture || (capture.kind !== "nameplate" && !order)) throw new Error(input?.kind !== "nameplate" ? "Choose the work order and the day of this note." : "Say what kind of machine this nameplate belongs to.");
   return capture;
 }
@@ -185,7 +187,7 @@ export const ingest = transaction((id, input = {}) => ingestSource(id, input, nu
  * asks: the one way a report is checked against its contract. Main only: it is not among the operations a window
  * may call (shared/companyOperations.js), so no window can have a report filed unread.
  */
-export const ingestFieldReport = transaction((id, input = {}, check = {}) => ingestSource(id, input, { photoRequired: check?.photoRequired === true }));
+export const ingestFieldReport = transaction((id, input = {}, check = {}) => ingestSource(id, input, { photoRequired: check?.photoRequired === true, receivedAt: check?.receivedAt, openedAt: check?.openedAt, zone: check?.zone }));
 function ingestSource(id, input, check) {
   company(id);
   if (input.parentId) read(id, input.parentId); // Only the owning team's saved email can supply context.
@@ -813,7 +815,7 @@ export function fieldReportsWaiting(id) {
       const c = captureMetadata(JSON.parse(r.data).metadata?.capture);
       return c ? [{ actionId: r.id, sourceId: r.source_id, receivedAt: r.created_at, workOrderId: c.workOrderId, workOrder: c.workOrder, siteId: c.siteId, site: c.site, technician: c.technician, day: c.report.day, photos: c.photos.filter((p) => p.role === "photo").length, signed: !!c.report.signature?.signed,
         // What the receiving device found lacking against the contract; a report it found complete waits only if it could not be filed.
-        checked: c.checked, missing: c.missing }] : [];
+        checked: c.checked, missing: c.missing, end: c.report.end, openedOn: c.openedAt && c.zone ? dateIn(c.openedAt, c.zone) : "" }] : [];
     });
 }
 /** Reports from the field filed at receipt because code found them complete against their contract. */

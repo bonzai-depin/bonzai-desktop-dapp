@@ -4,6 +4,7 @@ import { sitesZone } from "./companyZone.js";
 import { dateIn } from "../../../shared/proposalDay.js";
 import { normalizeOperator } from "../../../shared/cerfa15497.js";
 import { maintenanceStanding, attestationHtml, ATTESTATION_WORDS } from "../../../shared/maintenanceAttestation.js";
+import { captureMetadata } from "../../../shared/fieldCapture.js";
 
 /**
  * The two-year maintenance of the team's equipment, read from its completed preventive work orders, and the
@@ -41,6 +42,18 @@ export function standing(companyId, { now = Date.now() } = {}) {
  * words in the owner's language (the window holds the catalog); every value is escaped where it is written.
  * It reads and writes nothing: the log entry is made once the page is printed (`logPrepared`).
  */
+/**
+ * What the technician wrote under the six annex items in the report filed for a work order: the latest filed report
+ * that carries any. Null when the visit was reported in free text only, and the page then leaves its boxes blank.
+ */
+export function reportAnnex(companyId, workOrderId) {
+  const rows = db().prepare(`SELECT s.data FROM company_intake_actions a JOIN company_intake_sources s ON s.id=a.source_id
+    WHERE a.company_id=? AND a.status='applied' AND json_extract(s.data,'$.metadata.capture.kind')='field_report' AND json_extract(s.data,'$.metadata.capture.workOrderId')=?
+    ORDER BY a.decided_at DESC, a.rowid DESC LIMIT 20`).all(companyId, String(workOrderId || ""));
+  for (const r of rows) { const annex = captureMetadata(parse(r.data).metadata?.capture)?.report?.annex; if (annex) return annex; }
+  return null;
+}
+
 export function page(companyId, { assetId, operator, preparedBy, words, lang, now } = {}) {
   team(companyId);
   const by = String(preparedBy || "").trim().slice(0, 120);
@@ -50,7 +63,8 @@ export function page(companyId, { assetId, operator, preparedBy, words, lang, no
   if (!row.last) throw new Error("No completed maintenance is on record for this equipment.");
   const tongue = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(String(lang || "")) ? lang : "fr";
   const said = Object.fromEntries(ATTESTATION_WORDS.map((key) => [key, String(words?.[key] ?? "").slice(0, 600)]));
-  const html = attestationHtml({ row, operator: normalizeOperator(operator || {}), words: said, lang: tongue,
+  const annex = reportAnnex(companyId, row.last.workOrderId);
+  const html = attestationHtml({ row: annex ? { ...row, last: { ...row.last, annex } } : row, operator: normalizeOperator(operator || {}), words: said, lang: tongue,
     day: (d) => new Intl.DateTimeFormat(tongue, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`)), number: (n) => new Intl.NumberFormat(tongue).format(n) });
   return { html, filename: `maintenance-attestation-${String(row.last.order).replace(/[^\w-]+/g, "_") || "order"}.pdf`, order: row.last.order, date: row.last.date, assetId, workOrderId: row.last.workOrderId, by };
 }

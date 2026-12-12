@@ -148,6 +148,8 @@ function worded(l) {
       // complete one was filed by code and is only reported.
       field_reports_incomplete: counted(i18n.t("companyScreen.briefReportsIncomplete", p), l.count),
       field_reports_filed: counted(i18n.t("companyScreen.briefReportsFiled", p), l.count),
+      field_reports_times: counted(i18n.t("companyScreen.briefReportsTimes", p), l.count),
+      field_entries_refused: counted(i18n.t("companyScreen.briefEntriesRefused", p), l.count),
       ready_to_invoice: ui("{count} intervention(s) prête(s) à facturer", p),
       purchases_to_decide: ui("{count} demande(s) de pièces à arbitrer", p),
       recordings_to_hear: ui("{count} message(s) vocal(aux) à écouter", p),
@@ -519,6 +521,14 @@ const reportLacks = (r) => {
   const list = (Array.isArray(r.missing) ? r.missing : []).filter((m) => LACKS[m]).map((m) => i18n.t(`companyScreen.${LACKS[m]}`));
   return list.length ? i18n.t("companyScreen.briefReportLacks", { list: list.join(", ") }) : "";
 };
+// A report whose times cannot be, against the two instants the receiving device knows.
+const TIMES = { visit_ahead: "briefReportTimesAhead", visit_early: "briefReportTimesEarly" };
+const hourOf = (clock) => (/^\d{2}:\d{2}$/.test(clock || "") ? new Intl.DateTimeFormat(i18n.state.locale, { ...shortTime(i18n.state.locale), timeZone: "UTC" }).format(new Date(`2024-01-01T${clock}:00Z`)) : "");
+const reportTimes = (r) => (Array.isArray(r.missing) ? r.missing : []).filter((m) => TIMES[m])
+  .map((m) => i18n.t(`companyScreen.${TIMES[m]}`, { date: fullDay(r.day), end: hourOf(r.end), opened: fullDay(r.openedOn) })).join(" ");
+// An entry the receiving device refused: why, and where the report is now.
+const refusalNote = (r) => i18n.t(`companyScreen.${{ closed: "briefRefusedClosed", reassigned: r.assignee ? "briefRefusedReassigned" : "briefRefusedUnassigned", unknown_order: "briefRefusedUnknown", photo: "briefRefusedPhoto" }[r.reason] || "briefRefusedInvalid"}`, { name: r.technician, assignee: r.assignee });
+const refusalNext = (r) => [i18n.t("companyScreen.briefRefusedKept", { name: r.technician }), r.reason === "reassigned" ? i18n.t("companyScreen.briefRefusedResend") : ""].filter(Boolean).join(" ");
 const refLabel = (r) => (r.type === "approval" && r.action ? approvalSentence(r.action, r.role ? roleName(r.role) : "", i18n.state.locale)
   : r.type === "declined" && !r.label && r.week ? ui("Semaine du {day}", { day: weekDay(r.week) }) : r.label);
 // The reason the owner gave when refusing (review 25): on the refused item in the history, and on the next proposal
@@ -795,6 +805,7 @@ async function decide(l, decision, reason) {
                 <strong>{{ refLabel(r) }}</strong>
                 <small v-if="r.type === 'field_report' || l.code === 'field_reports_filed'" data-part="report-note">{{ reportNote(r) }}</small>
                 <small v-else-if="r.type === 'regulated'" data-part="regulated-note">{{ regulatedNote(l.code, r) }}</small>
+                <small v-else-if="r.type === 'field_refusal'" class="brief-deadline" data-tone="warning" data-part="refusal-note">{{ refusalNote(r) }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
                 <small v-else-if="r.type === 'deadline'" class="brief-deadline" :data-tone="deadlineNote(r).tone">{{ deadlineNote(r).text }}</small>
                 <small v-else-if="r.declined">{{ declinedNote(r) }}</small>
@@ -804,9 +815,14 @@ async function decide(l, decision, reason) {
                 <small v-else-if="historyNote(r)">{{ historyNote(r) }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
                 <small v-if="reportLacks(r)" class="brief-deadline" data-tone="warning" data-part="report-lacks">{{ reportLacks(r) }}</small>
+                <small v-if="r.type === 'field_report' && reportTimes(r)" class="brief-deadline" data-tone="warning" data-part="report-times">{{ reportTimes(r) }}</small>
               </button>
+              <div v-if="r.type === 'field_refusal'" class="brief-action" data-part="refusal-action">
+                <small>{{ refusalNext(r) }}</small>
+                <div v-if="r.workOrderId" class="brief-actions"><button class="bz-btn bz-btn--sm" @click="emit('open-order', r.workOrderId)">{{ i18n.t("companyScreen.briefOpenOrder") }}</button></div>
+              </div>
               <div v-if="r.type === 'field_report'" class="brief-action">
-                <small>{{ reportLacks(r) ? i18n.t("companyScreen.briefReportIncompleteNote") : ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
+                <small>{{ reportLacks(r) ? i18n.t("companyScreen.briefReportIncompleteNote") : reportTimes(r) ? i18n.t("companyScreen.briefReportTimesNote") : ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
                 <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" @click="emit('open-report', r.sourceId)">{{ ui("Lire ce compte rendu") }}</button></div>
               </div>
               <!-- Regulated outputs: the block that shows the record, and for a maintenance that is due, its work order on the owner's click. -->
@@ -814,7 +830,7 @@ async function decide(l, decision, reason) {
                 <small v-if="r.planned" data-part="regulated-planned">{{ i18n.t("companyScreen.briefMaintPlanned", { order: r.planned.order }) }}</small>
                 <div class="brief-actions">
                   <button v-if="PLANNABLE.includes(l.code) && !r.planned" v-tip="i18n.t('companyScreen.briefPlanMaintenanceTip')" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'plan:' + r.assetId" @click="arm('plan:' + r.assetId)">{{ i18n.t("companyScreen.briefPlanMaintenance") }}</button>
-                  <button v-if="r.planned" class="bz-btn bz-btn--sm" @click="emit('open-order', r.planned.workOrderId)">{{ ui("Ouvrir le dossier") }}</button>
+                  <button v-if="r.planned" class="bz-btn bz-btn--sm" @click="emit('open-order', r.planned.workOrderId)">{{ i18n.t("companyScreen.briefOpenOrder") }}</button>
                   <button v-tip="i18n.t('companyScreen.briefRegulatedOpenTip')" class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('go', r.block, r.assetId)">{{ i18n.t(r.block === "fluids" ? "companyScreen.briefOpenFluids" : "companyScreen.briefOpenAttestations") }}<span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span></button>
                 </div>
                 <div v-if="armed === 'plan:' + r.assetId" class="brief-action brief-plan" role="group" :aria-label="i18n.t('companyScreen.briefPlanMaintenance')">

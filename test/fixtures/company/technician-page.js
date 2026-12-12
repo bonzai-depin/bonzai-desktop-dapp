@@ -16,7 +16,8 @@ import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
-const id = "tech", now = Date.parse("2026-11-18T09:00:00Z");
+// The device receives these reports at 13:00 in Paris: after the visits they tell, which end at 11:30 there.
+const id = "tech", now = Date.parse("2026-11-18T12:00:00Z");
 companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid · Computerized Maintenance Management System", status: "active", roles: { CEO: { companion: "a" } } });
 companies.save({ ...makeCharter({ name: "Autre", mission: "Other" }), id: "other", name: "Autre", status: "active", roles: { CEO: { companion: "a" } } });
 const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
@@ -28,6 +29,10 @@ const nobody = gmao.createWorkOrder(id, { siteId: north.id, title: "Sans technic
 const closed = gmao.createWorkOrder(id, { siteId: north.id, title: "Terminée" });
 assign(mine, "A. Martin"); assign(theirs, "B. Durand"); assign(closed, "A. Martin");
 db.prepare("UPDATE gmao_work_orders SET status='completed' WHERE id=?").run(closed.id);
+// These work orders were opened at the start of the month: the visits reported below, dated from the 12th to the
+// 18th, come after. (A visit dated before its work order was opened is not filed unread: field-report-checks.js.)
+const opened = Date.parse("2026-11-02T08:00:00Z"), backdate = () => db.prepare("UPDATE gmao_work_orders SET reported_at=?, created_at=? WHERE company_id=? AND created_at>?").run(opened, opened, id, opened);
+backdate();
 const count = (table) => db.prepare(`SELECT count(*) n FROM ${table} WHERE company_id=?`).get(id).n;
 const quiet = { outbox: count("gmao_outbox"), actions: count("gmao_actions") };
 
@@ -219,6 +224,7 @@ assert.deepEqual([archives().length, brief(id, { now }).sections.decide.some((l)
   const plan = gmao.savePlan(id, { name: "Visite annuelle groupe froid", periodicityMonths: 12 });
   assert.ok(JSON.parse(db.prepare("SELECT evidence_requirements FROM gmao_maintenance_plans WHERE id=?").get(plan.id).evidence_requirements).includes("photo"));
   const visit = gmao.createWorkOrder(id, { siteId: north.id, title: "Visite annuelle", type: "preventive", preventiveDueAt: now + 86400000, maintenancePlanId: plan.id });
+  backdate();
   assign(visit, "A. Martin");
   const onVisit = () => sources().filter((x) => x.data.metadata.capture.workOrderId === visit.id);
   // The phone cannot wave the photo away: what the plan asks is read from this device's records.
@@ -237,6 +243,7 @@ assert.deepEqual([archives().length, brief(id, { now }).sections.decide.some((l)
   // A plan that lists no photo among its evidence owes none: its visit, signed and without a photo, is filed.
   const leak = gmao.savePlan(id, { name: "Contrôle d’étanchéité", periodicityMonths: 12, evidenceRequirements: ["certificate", "service_fait"] });
   const tight = gmao.createWorkOrder(id, { siteId: north.id, title: "Contrôle d’étanchéité", type: "preventive", preventiveDueAt: now + 86400000, maintenancePlanId: leak.id });
+  backdate();
   assign(tight, "A. Martin");
   assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "z".repeat(24), job: tight.id, report: { ...report, day: "2026-11-12" }, photos: [] }) })).body), { status: "received" });
   const sealed = sources().find((x) => x.data.metadata.capture.workOrderId === tight.id);

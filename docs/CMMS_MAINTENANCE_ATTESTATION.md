@@ -121,7 +121,10 @@ l’équipement et son site, cite la fiche dont elle vient et ouvre le bloc sur 
 
 - Les chaudières et les systèmes de plus de 70 kW, qui relèvent d’autres règles.
 - La date limite du premier entretien des installations existantes.
-- La saisie structurée des points vérifiés et des mesures : le technicien les écrit sur la page.
+- Les six points de la visite (points vérifiés, appareils, mesures, défauts, actions, conseils)
+  quand l’entretien a été rendu en texte libre : leurs cases restent blanches, à compléter à la
+  main. Rendus depuis la page du technicien, ils sont imprimés tels qu’écrits
+  ([accès terrain](CMMS_FIELD_ACCESS.md), « Les six points de l’attestation d’entretien »).
 - L’énergie et la date de mise en service de l’équipement, absentes de sa fiche.
 
 ## Code et tests

@@ -11,6 +11,7 @@
  */
 import { normalizeIdentity } from "./companyIntake.js";
 import { normalizeFieldReport, fieldReportDocument, fieldReportCheck } from "./fieldReport.js";
+import { validZone } from "./proposalDay.js";
 
 export const CAPTURE_KINDS = Object.freeze(["nameplate", "note", "field_report"]);
 const clean = (v, n = 200) => String(v ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, n);
@@ -34,8 +35,13 @@ export function captureMetadata(input) {
     // Whether the receiving device checked it against the contract, and what it lacks: worked out again from the
     // report itself at every read. A report stored before the check existed was not checked, and waits to be read.
     const checked = input.checked === true, photoRequired = checked && input.photoRequired === true;
-    const missing = checked ? fieldReportCheck({ report, photos, requirements: photoRequired ? ["photo"] : [] }).missing : [];
-    return { kind: "field_report", site, siteId, workOrderId, workOrder: clean(input.workOrder), technician, timezone: clean(input.timezone, 60), linkId: clean(input.linkId, 100), report, photos, checked, photoRequired, missing };
+    // The receiving device's own facts, kept with a report it checked: when it took it, when the work order was
+    // opened, and the clock the times were typed on. The times are judged against them, again at every read.
+    const at = (v) => (checked && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+    const receivedAt = at(input.receivedAt), openedAt = at(input.openedAt), zone = checked ? validZone(input.zone) : "";
+    const missing = checked ? fieldReportCheck({ report, photos, requirements: photoRequired ? ["photo"] : [], receivedAt, openedAt, zone }).missing : [];
+    return { kind: "field_report", site, siteId, workOrderId, workOrder: clean(input.workOrder), technician, timezone: clean(input.timezone, 60), linkId: clean(input.linkId, 100), report, photos, checked, photoRequired,
+      ...(receivedAt ? { receivedAt } : {}), ...(openedAt ? { openedAt } : {}), ...(zone ? { zone } : {}), missing };
   }
   if (!workOrderId || !DAY.test(day)) return null;
   return { kind: "note", site, siteId, workOrderId, workOrder: clean(input.workOrder), day, technician: clean(input.technician, 120), timezone: clean(input.timezone, 60) };
