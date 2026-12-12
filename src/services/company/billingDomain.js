@@ -39,8 +39,12 @@ export function calculateInvoice(input = {}) {
   const lines = input.lines.map((line) => {
     if (!String(line.description || "").trim())
       throw new Error("Chaque ligne doit avoir une désignation.");
+    // A line says its rate of tax. An explicit 0 is a rate; a line that gives none is refused, so that no call,
+    // an agent's or a window's, bills at 0 % by leaving it out.
+    if (line.vatRate == null || String(line.vatRate).trim() === "")
+      throw new Error("Chaque ligne doit indiquer son taux de TVA.");
     const quantity = Number(line.quantity ?? 1),
-      vatRate = Number(line.vatRate ?? 0);
+      vatRate = Number(line.vatRate);
     if (
       !Number.isFinite(quantity) ||
       quantity <= 0 ||

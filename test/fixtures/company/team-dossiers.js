@@ -154,7 +154,18 @@ const beta = ops.saveClient("maintenance", { name: "BETA", email: "contact@beta.
 const south = gmao.saveSite("maintenance", { name: "SITE SUD", trigram: "SUD", clientId: beta.id });
 const repair = gmao.createWorkOrder("maintenance", { siteId: south.id, title: "Dépannage groupe froid", clientOiNumber: "OI_000100005" });
 const second = dossiers.requestDossier("maintenance", { workOrderId: repair.id, purpose: "invoice", targetTeamId: "billing" }, { role: "MaintenancePlanner" });
-dossiers.acceptDossier("billing", { conversationId: second.id, confirmed: true, amountExclTaxCents: 50000, vatRate: 8.5 }, { role: "owner" });
+// This dossier declares no tax. Accepted with no rate, its draft would have billed at 0 % and nobody was told: it is
+// refused with the reason, and nothing is made of it, neither invoice nor customer. A rate that is given is used,
+// and an explicit 0 is a rate.
+const drafts = () => billing.snapshot("billing").invoices.length, before = drafts();
+assert.throws(() => dossiers.acceptDossier("billing", { conversationId: second.id, confirmed: true, amountExclTaxCents: 50000 }, { role: "BillingController" }), /Chaque ligne doit indiquer son taux de TVA\./);
+assert.deepEqual([drafts(), db.prepare("SELECT COUNT(*) AS n FROM gmao_clients WHERE company_id='billing' AND name='BETA'").get().n], [before, 0]);
+const rated = dossiers.acceptDossier("billing", { conversationId: second.id, confirmed: true, amountExclTaxCents: 50000, vatRate: 8.5 }, { role: "owner" });
+assert.deepEqual([drafts(), ((i) => [i.subtotalCents, i.vatCents, i.totalCents])(billing.snapshot("billing").invoices.find((i) => i.id === rated.id))], [before + 1, [50000, 4250, 54250]]);
+const exempt = gmao.createWorkOrder("maintenance", { siteId: south.id, title: "Visite hors taxe", clientOiNumber: "OI_000100006" });
+const third = dossiers.requestDossier("maintenance", { workOrderId: exempt.id, purpose: "invoice", targetTeamId: "billing" }, { role: "MaintenancePlanner" });
+const zero = dossiers.acceptDossier("billing", { conversationId: third.id, confirmed: true, amountExclTaxCents: 30000, vatRate: 0 }, { role: "owner" });
+assert.deepEqual(((i) => [i.subtotalCents, i.vatCents, i.totalCents])(billing.snapshot("billing").invoices.find((i) => i.id === zero.id)), [30000, 0, 30000]);
 assert.deepEqual(db.prepare("SELECT written_by FROM gmao_clients WHERE company_id='billing' AND name='BETA'").all(), [{ written_by: null }]);
 
 console.log("Team dossiers passed");

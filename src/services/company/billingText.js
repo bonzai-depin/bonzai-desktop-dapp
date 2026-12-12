@@ -153,6 +153,8 @@ const en = {
   "Chaque ligne doit avoir une désignation.":
     "Every line requires a description.",
   "Quantité ou TVA invalide.": "Invalid quantity or VAT.",
+  "Chaque ligne doit indiquer son taux de TVA.":
+    "Every line must state its VAT rate.",
   "La réfaction dépasse le montant de la ligne.":
     "The deduction exceeds the line amount.",
   "Justifiez chaque réfaction.": "Provide evidence for each deduction.",

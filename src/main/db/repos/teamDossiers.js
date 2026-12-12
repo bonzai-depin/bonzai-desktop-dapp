@@ -199,7 +199,9 @@ export function acceptDossier(companyId, input = {}, actor = {}) {
       if (!client) throw new Error("Choose the customer to invoice in this team.");
       const excl = input.amountExclTaxCents ?? dossier.declared.amountExclTaxCents ?? 0,
         tax = dossier.declared.taxCents,
-        vatRate = input.vatRate ?? (excl > 0 && tax != null ? Math.round((tax / excl) * 1000) / 10 : 0);
+        // The rate is the one given, else the one the dossier's declared tax implies. With neither, none is passed
+        // and the invoice is refused: a draft is never made at 0 % because nobody said the rate.
+        vatRate = input.vatRate ?? (excl > 0 && tax != null ? Math.round((tax / excl) * 1000) / 10 : undefined);
       const invoice = billing.saveInvoice(companyId, {
         clientId: client.id,
         kind: "standalone",
