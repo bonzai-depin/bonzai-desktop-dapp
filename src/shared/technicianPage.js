@@ -303,8 +303,17 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     }).catch(function () { var c = lsGet(":jobs"); if (c) { state.jobs = c; state.cached = true; } else if (!state.jobs) state.jobs = { jobs: [], technician: "", provider: "" }, state.cached = true; }).then(function () { if (!state.job) render(); });
   }
 
+  // An hour as the page's language writes a short time: "9:00 AM" in English, "09:00" in French. Asked as two digits
+  // in every language, English read "09:00 AM", which no clock shows (as shortTime does for the app, proposalDay.js).
+  var HOUR = (function () {
+    try {
+      var parts = new Intl.DateTimeFormat(T.lang, { timeStyle: "short", timeZone: "UTC" }).formatToParts(new Date(Date.UTC(2024, 0, 1, 6)));
+      for (var i = 0; i < parts.length; i++) if (parts[i].type === "hour") return parts[i].value.length === 1 ? "numeric" : "2-digit";
+    } catch (e) {}
+    return "2-digit";
+  })();
   function when(j) {
-    if (j.plannedAt) return t("planned") + " " + new Date(j.plannedAt).toLocaleString(T.lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    if (j.plannedAt) return t("planned") + " " + new Date(j.plannedAt).toLocaleString(T.lang, { weekday: "short", day: "numeric", month: "short", hour: HOUR, minute: "2-digit" });
     if (j.dueOn) return t("due") + " " + j.dueOn;
     return t("unplanned");
   }

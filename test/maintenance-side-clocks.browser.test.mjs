@@ -22,30 +22,30 @@ const STARTS = instantAt('2026-11-14T22:00', SITE), ENDS = instantAt('2026-11-15
 // that draws one gives it the team's clock, or the work order's. (Read from the source: these tags are one line each.)
 test('every place that draws a side view hands it a clock', () => {
   const drawn = ['CompanyGmao.vue', 'CompanyMaintenanceControls.vue'].flatMap((file) => readFileSync(new URL(`../src/components/company/${file}`, import.meta.url), 'utf8').split('\n')
-    .filter((line) => /<(CompanyCasework|CompanyMaintenanceControls|CompanyMaintenanceAutomation)\s/.test(line)).map((line) => [file, line.trim().slice(0, 60), /\s:time-zone="[^"]+"/.test(line)]));
-  assert.equal(drawn.length, 6, 'the five places of the maintenance view, and the equipment record inside the controls');
+    .filter((line) => /<(CompanyCasework|CompanyMaintenanceControls|CompanyMaintenanceAutomation|CompanyRoutePlanner)\s/.test(line)).map((line) => [file, line.trim().slice(0, 60), /\s:time-zone="[^"]+"/.test(line)]));
+  assert.equal(drawn.length, 7, 'the six places of the maintenance view, and the equipment record inside the controls');
   assert.deepEqual(drawn.filter(([, , handed]) => !handed), []);
 });
 
 // One view, alone, with main answered by what the test gives: `api` is, per bridge, what each call returns.
-async function mount(browser, device, view, props, api) {
+async function mount(browser, device, view, props, api, locale = 'fr') {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: device, locale: 'en-US' });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<html data-theme="dark"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>');
-  await page.evaluate(async ({ view, props, api }) => {
+  await page.evaluate(async ({ view, props, api, locale }) => {
     const source = await fetch(`/src/components/company/${view}.vue`).then((r) => r.text());
     const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: View } = await import(`/src/components/company/${view}.vue`);
     const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
-    i18n.setLocale('fr');
+    i18n.setLocale(locale);
     const calls = (window.__calls = []);
     const stand = (answers) => new Proxy({}, { get: (_, name) => (name === 'onChanged' ? () => () => {} : async (...args) => { calls.push({ name, args: JSON.parse(JSON.stringify(args)) }); return structuredClone(answers[name] ?? {}); }) });
     window.electronAPI = { db: Object.fromEntries(Object.entries(api).map(([bridge, answers]) => [bridge, stand(answers)])) };
     createApp({ render: () => h(View, props) }).use(createI18nPlugin()).mount('#app');
-  }, { view, props, api });
+  }, { view, props, api, locale });
   return { page, errors, context };
 }
 const words = async (locator) => (await locator.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
@@ -145,3 +145,34 @@ test('a record’s versions are dated on the team’s clock, in the app’s lang
     await context.close();
   } finally { await browser.close(); }
 });
+
+// A route is planned where the team is. The departure typed at 22:00 was read on the computer's clock, and each stop's
+// hour was said there, with two digits in every language ("10:20 PM" read "10:20 PM" only by luck, "9:05 AM" read
+// "09:05 AM"). The departure is the team's hour, the stops are said on its clock as the reader's language writes a
+// short time, and the zone is named once, after the departure's label.
+for (const [locale, w] of [['fr', { open: 'Planifier une tournée', technician: 'Technicien', start: 'Départ', add: 'Ajouter une intervention', put: 'Ajouter', travel: 'Trajet depuis l’étape précédente (min)', source: 'Source des temps de trajet', preview: 'Aperçu de la tournée', stops: ['22:20 · Visite du soir · 60 min', '09:05 · Visite du matin · 30 min'] }],
+  ['en', { open: 'Plan a technician route', technician: 'Technician', start: 'Departure', add: 'Add a visit', put: 'Add', travel: 'Travel from previous stop (min)', source: 'Travel-time source', preview: 'Preview route', stops: ['10:20 PM · Visite du soir · 60 min', '9:05 AM · Visite du matin · 30 min'] }]])
+  test(`a route's departure and its stops are hours of the team's clock, as the language writes them (${locale})`, { skip: !url, timeout: 120000 }, async () => {
+    const browser = await guardLocalServers(await chromium.launch({ channel: 'chrome', headless: true }));
+    try {
+      const plan = { technician: 'Alex', stops: [{ workOrderId: 'evening', title: 'Visite du soir', scheduledAt: instantAt('2026-11-14T22:20', SITE), durationMinutes: 60 }, { workOrderId: 'morning', title: 'Visite du matin', scheduledAt: instantAt('2026-11-15T09:05', SITE), durationMinutes: 30 }] };
+      const { page, errors, context } = await mount(browser, AWAY, 'CompanyRoutePlanner', { companyId: 'maintenance', timeZone: SITE, orders: [{ id: 'evening', title: 'Visite du soir', status: 'reported' }] }, { gmaoMaintenance: { planRoute: plan } }, locale);
+      await page.locator('.route summary').click();
+      const place = (await placesOf(page, locale))[SITE];
+      await page.getByLabel(w.technician, { exact: true }).fill('Alex');
+      // The departure's label names the zone its hour is typed on.
+      await page.getByLabel(`${w.start} (${place})`, { exact: true }).fill('2026-11-14T22:00');
+      await page.getByLabel(w.add, { exact: true }).selectOption('evening');
+      await page.getByRole('button', { name: w.put, exact: true }).click();
+      await page.getByLabel(w.travel).fill('20');
+      await page.getByLabel(w.source, { exact: true }).fill('Trajets relevés');
+      await page.getByRole('button', { name: w.preview }).click();
+      await page.locator('.route-preview p').first().waitFor();
+      const [asked] = await sent(page, 'planRoute');
+      assert.equal(asked.startAt, instantAt('2026-11-14T22:00', SITE), 'the departure is 22:00 where the team is');
+      assert.deepEqual(await words(page.locator('.route-preview p')), w.stops);
+      assert.deepEqual(await zoneIdsSaid(page), []);
+      assert.deepEqual(errors, []);
+      await context.close();
+    } finally { await browser.close(); }
+  });

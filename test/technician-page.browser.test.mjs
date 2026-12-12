@@ -22,13 +22,13 @@ const jobs = { technician: "A. Martin", provider: "Atelier Froid", generatedAt: 
 // and nothing else (428); the request that brings it back is served. `cookies: false` is a device
 // whose browser never keeps it.
 const SECRET = "s".repeat(43);
-function device(list = jobs) {
+function device(list = jobs, lang = "fr") {
   const state = { mode: "ok", kept: [], posts: 0, handshakes: 0, cookies: true, served: 0, last: "" };
   const server = http.createServer(async (req, res) => {
     const path = req.url.split("?")[0], name = path.startsWith(base) ? path.slice(base.length) : null;
     const send = (status, type, body) => { res.writeHead(status, { "Content-Security-Policy": TECHNICIAN_CSP, "Cache-Control": "no-store", "Content-Type": type }); res.end(body); };
     if (name == null || state.mode === "ended") return send(404, "text/plain", "no");
-    if (name === "") return send(200, "text/html; charset=utf-8", technicianPageHtml("fr"));
+    if (name === "") return send(200, "text/html; charset=utf-8", technicianPageHtml(lang));
     if (name === "app.js") return send(200, "text/javascript", TECHNICIAN_APP_JS);
     if (name === "sw.js") return send(200, "text/javascript", TECHNICIAN_WORKER_JS);
     if ((name === "jobs" || name === "entry") && !String(req.headers.cookie || "").includes(`bzd=${SECRET}`)) {
@@ -300,6 +300,21 @@ test("a browser that refuses the cookie is told so, gets no work and is not aske
     await dev.close();
   }
 });
+
+// The hour of a planned visit is said as the page's language writes a short time. Asked as two digits in every
+// language, a visit at nine read "09:00 AM" on an English page: an hour no clock shows.
+for (const [lang, said] of [["fr", /^OI-0001 · Planifiée mar\.? 12 janv\.?,? (à )?09:00$/], ["en", /^OI-0001 · Planned Tue, Jan 12, 9:00 AM$/]])
+  test(`a planned visit says its hour as the page's language writes it (${lang})`, { timeout: 60000 }, async () => {
+    const dev = await device({ ...jobs, jobs: [{ ...jobs.jobs[0], plannedAt: Date.UTC(2027, 0, 12, 13, 0) }] }, lang), browser = await chromium.launch({ headless: true, channel: "chrome" });
+    try {
+      // The phone is where the visit is: Fort-de-France, where 13:00 UTC is nine in the morning.
+      const page = await (await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR", timezoneId: "America/Martinique" })).newPage();
+      await page.goto(dev.url);
+      const job = page.getByRole("button", { name: /Fuite groupe froid/ });
+      await job.waitFor();
+      assert.match((await job.locator(".mid").first().innerText()).replace(/\s+/g, " ").trim(), said);
+    } finally { await browser.close(); await dev.close(); }
+  });
 
 test("a link tapped in a webmail opens on the phone that holds it", { timeout: 60000 }, async () => {
   // The device answers a phone that presents its secret and nobody else. The technician comes back

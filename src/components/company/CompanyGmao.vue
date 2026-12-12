@@ -379,7 +379,7 @@
         </button>
       </template>
       <template v-else-if="view === 'planning'">
-        <CompanyRoutePlanner data-tour="schedule-route-planner" :company-id="store.state.activeId || gmao.companyId" :orders="orders" />
+        <CompanyRoutePlanner data-tour="schedule-route-planner" :company-id="store.state.activeId || gmao.companyId" :orders="orders" :time-zone="data.timeZone" />
         <div class="ops-toolbar" data-tour="schedule-toolbar">
           <div class="ops-month">
             <button
