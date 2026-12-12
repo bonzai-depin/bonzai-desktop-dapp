@@ -147,7 +147,7 @@ test("a refused message is sent again under the owner's name, and an unconfirmed
     const [[stated, statement]] = await calls("resolveGmaoOutbox");
     assert.deepEqual([stated, statement.status, statement.evidence, statement.statedBy, statement.providerId || ""], ["m503", "submitted", "Le client confirme l’avoir reçu ce matin.", "Camille", ""]);
     // The notice after saving says it too: the owner's statement, not "accepted for sending".
-    assert.equal(await page.locator(".ops-notice").innerText(), t.stated);
+    assert.equal(await page.locator(".ops-notice").evaluate((n) => n.firstChild.textContent.trim()), t.stated, "the notice, without its close button");
     await page.keyboard.press("Escape");
     // The row no longer says the provider did not confirm; it says who stated that it left.
     await row(page, "OT-2026-00004 : intervention annulée", "email").filter({ hasText: t.stated }).waitFor();
