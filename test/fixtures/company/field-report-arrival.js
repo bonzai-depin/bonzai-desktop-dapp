@@ -44,9 +44,12 @@ const archives = (order) => casework.snapshot(id, { workOrderId: order.id }).rec
 const lines = (section) => brief(id, {}).sections[section].filter((l) => /^field_reports/.test(l.code));
 
 // The device as a phone reaches it. `lose` drops an answer after the device has dealt with the request. `down` is
-// the plant room: nothing reaches the device at all. The browser is told it is offline as well, so that the page
-// knows; but what it then lets through is not this test's to rely on (once, in a batch, a request left a page just
-// reloaded "offline"), so no signal is made true on the wire. `posts` counts the entries the device was asked to take.
+// the plant room, and it is made true on the wire: every connection is destroyed, nothing is counted and nothing
+// is answered. The browser's own offline emulation is not used (review 74-D3): under load it once let a request
+// leave a page just reloaded "offline", and the page sends whatever it believes, which is right on a phone, where
+// what the browser believes about the network is not to be trusted. The page is told as a phone tells it instead:
+// navigator.onLine and the offline and online events (see `signal`), and a reload with no signal is served from
+// the page's own cache. `posts` counts the entries the device was asked to take.
 const portal = createClientPortal({ log: {} });
 const wire = { posts: 0, lose: 0, answers: [], down: false };
 const server = http.createServer(async (req, res) => {
@@ -65,17 +68,41 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const url = `http://localhost:${server.address().port}/t/${made.token}/`;
 const until = async (what, said) => { for (const end = Date.now() + 20000; Date.now() < end;) { if (what()) return; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`Timed out waiting for ${said}`); };
 
+// A step that never ends would be killed by the harness with nothing said. It says where it stood instead.
+let at = "the browser to start";
+setTimeout(() => { console.error(`Field report arrival: nothing moved for 100 s while waiting for ${at}`); process.exit(1); }, 100000).unref();
 const browser = await chromium.launch({ headless: true, channel: "chrome" });
 try {
   const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" }), page = await context.newPage();
+  // What the phone says of its signal is the test's to set, and is kept through a reload (the tab's name is).
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => window.name !== "no-signal" }));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
+  at = "the phone's page and its cache";
   await page.goto(url);
   await page.getByRole("button", { name: /Fuite groupe froid/ }).waitFor();
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((r) => (navigator.serviceWorker.controller ? r() : navigator.serviceWorker.addEventListener("controllerchange", r)))));
-  // The wire first, then the browser: the page sends the moment it hears the signal is back.
-  const signal = async (on) => { wire.down = !on; await context.setOffline(!on); };
+  // The page's own worker holds the page for a reload with no signal: the run goes on once it controls the page.
+  // The wait has an end, and says what the worker was doing if it never took the page (it had none, and under a
+  // loaded machine the run once stood here until the harness stopped it, with nothing said).
+  const controlled = await page.evaluate(() => Promise.race([
+    navigator.serviceWorker.ready.then(() => new Promise((r) => (navigator.serviceWorker.controller ? r("ok") : navigator.serviceWorker.addEventListener("controllerchange", () => r("ok"))))),
+    new Promise((r) => setTimeout(r, 20000)).then(async () => { const g = await navigator.serviceWorker.getRegistration(); return JSON.stringify({ registered: !!g, installing: g?.installing?.state || null, waiting: g?.waiting?.state || null, active: g?.active?.state || null, kept: await caches.keys() }); }),
+  ]));
+  assert.equal(controlled, "ok", `The page's worker did not take the page in 20 s: ${controlled}`);
+  // The wire first, then the phone: the page sends the moment it hears the signal is back.
+  const signal = async (on) => {
+    wire.down = !on;
+    await page.evaluate((on) => { window.name = on ? "" : "no-signal"; window.dispatchEvent(new Event(on ? "online" : "offline")); }, on);
+  };
+  // What the phone lists under "Your entries", once the page has drawn it: the list is redrawn after each answer,
+  // and read in the middle of that it is empty. So the list is waited for, then compared.
+  const listed = async (states) => {
+    const read = () => page.locator("li.card").evaluateAll((list) => list.map((li) => li.querySelector("span").textContent));
+    let seen = await read();
+    for (const end = Date.now() + 20000; Date.now() < end && JSON.stringify(seen) !== JSON.stringify(states);) { await new Promise((r) => setTimeout(r, 50)); seen = await read(); }
+    assert.deepEqual(seen, states);
+  };
   const fill = async (job, work) => {
     await page.getByRole("button", { name: job }).click();
     // Today, in the first minutes of the day: whatever the hour this runs at, the visit is over when its report
@@ -89,6 +116,7 @@ try {
     await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down(); await page.mouse.move(box.x + 120, box.y + 80, { steps: 5 }); await page.mouse.up();
   };
 
+  at = "the report kept with no signal, through a reload";
   // ── In the plant room, no signal: the report is kept on the phone, through a reload. ──────────────────────────
   await signal(false);
   await fill(/Fuite groupe froid/, "Recherche de fuite, brasure reprise sur la ligne liquide.");
@@ -98,6 +126,7 @@ try {
   await page.getByText(t.s_waiting).waitFor();
   assert.deepEqual([wire.posts, count("gmao_field_entries"), sources().length], [0, 0, 0]);
 
+  at = "the report sent when the signal returns, its answer lost";
   // ── Signal back: it goes by itself. The device takes it, and its answer is lost on the way. ───────────────────
   wire.lose = 1;
   await signal(true);
@@ -124,6 +153,7 @@ try {
   // The owner is asked nothing about it: the brief reports it among what was done.
   assert.deepEqual([lines("decide"), lines("done").map((l) => [l.code, l.count, l.refs[0].workOrderId, l.refs[0].technician])], [[], [["field_reports_filed", 1, repair.id, "A. Martin"]]]);
 
+  at = "the yearly visit typed with no photo and no signal";
   // ── The yearly visit, signed, with no photo, in the plant room again: its maintenance plan asks for one. ──────
   const work = "Visite annuelle : nettoyage des échangeurs, contrôle des pressions.", lacksPhoto = t.lacks.replace("{list}", t.g_photo);
   assert.equal(lacksPhoto, "Il manque : la photo demandée par son plan de maintenance");
@@ -148,6 +178,7 @@ try {
   assert.deepEqual([wire.posts, count("gmao_field_entries"), sources().length, (await kept()).filter((e) => e[0] === "waiting")], [posted, 1, 1, [["waiting", ["photo"], null, true]]]);
   await shot("technician-phone-waiting-fr-375");
 
+  at = "the incomplete report taken by the device";
   // ── Signal back: the device takes it and is the authority. Its answer says what it found, and the phone shows it. ─
   await signal(true);
   await until(() => count("gmao_field_entries") === 2, "the device to take the second report");
@@ -164,6 +195,7 @@ try {
   assert.equal(lines("done")[0].count, 1);
   assert.ok(audit.all(id).some((a) => a.action === "gmao.fieldEntry.received" && /manque : photo/.test(a.note)));
 
+  at = "the report completed from the phone";
   // ── Completed from the phone: the report opens as it was sent, the photo is added, and nothing is retyped. ────
   await page.getByRole("button", { name: t.completeIt }).click();
   assert.deepEqual([await page.getByLabel(t.work).inputValue(), await page.getByLabel(t.signer).inputValue(), await page.getByLabel(t.arrival).inputValue()], [work, "C. Petit", "00:00"]);
@@ -175,7 +207,7 @@ try {
   assert.equal(wire.answers.at(-1), '{"status":"received","missing":[]}');
   // One line for the visit, which now says it is complete; the send it completes has left the phone's list.
   await page.getByText(received, { exact: true }).waitFor({ state: "detached" });
-  assert.deepEqual(await page.locator("li.card").evaluateAll((list) => list.map((li) => li.querySelector("span").textContent)), [t.gotComplete, t.gotComplete]);
+  await listed([t.gotComplete, t.gotComplete]);
   assert.deepEqual((await kept()).map((e) => e.slice(0, 1).concat(e.slice(2))), [["sent", [], false], ["sent", [], false]]);
   // On the device the completed report stands in the place of the one that waited, undecided; complete, it is
   // filed with nobody reading it. Nothing is left to decide; both receipts are in the journal.
@@ -189,6 +221,7 @@ try {
   // Receiving and filing a report sends nothing, plans nothing and closes nothing.
   assert.deepEqual([{ outbox: count("gmao_outbox"), actions: count("gmao_actions") }, states()], [quiet, before]);
 
+  at = "the report of a work order closed meanwhile";
   // ── Closed by the office while the technician was in the plant room (review 73-A). ────────────────────────────
   // A third job, given to the technician two days ago; the phone learns of it while it still has a signal.
   const noise = gmao.createWorkOrder(id, { siteId: north.id, title: "Bruit ventilation", assigneeHuman: "A. Martin" });
@@ -209,7 +242,7 @@ try {
   // The phone is answered as for any report, and shows it; the job has left its list.
   assert.equal(wire.answers.at(-1), '{"status":"received","missing":[]}');
   await page.getByRole("button", { name: /Bruit ventilation/ }).waitFor({ state: "detached" });
-  assert.deepEqual(await page.locator("li.card").evaluateAll((list) => list.map((li) => li.querySelector("span").textContent)), [t.gotComplete, t.gotComplete, t.gotComplete]);
+  await listed([t.gotComplete, t.gotComplete, t.gotComplete]);
   await shot("technician-phone-late-fr-375");
   // The office: the only account of that visit is in, kept for the owner's reading with what happened meanwhile.
   // Complete as it is, it is not filed by code, nothing was refused, and the order is as the office left it.
@@ -220,6 +253,7 @@ try {
   assert.deepEqual([asLeft(), { outbox: count("gmao_outbox"), actions: count("gmao_actions") }], [left, calm]);
   assert.deepEqual(errors, []);
 } finally {
+  at = "the browser to close";
   await browser.close();
   await new Promise((r) => { server.closeAllConnections?.(); server.close(r); });
 }

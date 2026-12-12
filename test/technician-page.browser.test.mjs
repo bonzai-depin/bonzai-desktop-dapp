@@ -60,10 +60,21 @@ function device(list = jobs, lang = "fr") {
   return new Promise((done) => server.listen(0, "127.0.0.1", () => done({ state, url: `http://localhost:${server.address().port}${base}`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) })));
 }
 
+// No signal, made true on the wire (review 74-D3): the device's stand-in destroys every connection, and the page is
+// told as a phone tells it (navigator.onLine, then the offline or online event). The browser's own offline
+// emulation is not used: under load it once let a request leave a page just reloaded "offline", and the page sends
+// whatever it believes about the network, which is right on a phone.
+const phoneSignal = (context) => context.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => window.name !== "no-signal" }));
+const signal = async (page, dev, on) => {
+  dev.state.mode = on ? "ok" : "down";
+  await page.evaluate((on) => { window.name = on ? "" : "no-signal"; window.dispatchEvent(new Event(on ? "online" : "offline")); }, on);
+};
+
 test("a report typed with no signal survives a reload and reaches the device once", { timeout: 120000 }, async () => {
   const dev = await device(), browser = await chromium.launch({ headless: true, channel: "chrome" });
   try {
     const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" }), page = await context.newPage();
+    await phoneSignal(context);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
@@ -85,7 +96,7 @@ test("a report typed with no signal survives a reload and reaches the device onc
       await page.getByLabel("Pressions relevées").check();
     };
     // In the plant room: no signal.
-    await context.setOffline(true);
+    await signal(page, dev, false);
     await fill("Brasure reprise sur la ligne liquide.");
     // The request was written in lines (place, machine, demand): the technician reads three lines,
     // not one paragraph where the machine runs into the place.
@@ -107,7 +118,7 @@ test("a report typed with no signal survives a reload and reaches the device onc
     await page.getByText(t.s_waiting).waitFor();
 
     // Back upstairs: the entry goes by itself, once, and says so.
-    await context.setOffline(false);
+    await signal(page, dev, true);
     await page.getByText(t.s_sent).waitFor();
     assert.equal(dev.state.kept.length, 1);
     assert.equal(dev.state.kept[0].job, "w1");
@@ -252,6 +263,7 @@ test("the link gives its work only to the phone that returns its secret, and a q
   const dev = await device(), browser = await chromium.launch({ headless: true, channel: "chrome" });
   try {
     const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" }), page = await context.newPage();
+    await phoneSignal(context);
     // A phone on a weak connection must not keep a request open for nothing: the answer that only
     // hands over the secret is finished before the page asks again.
     const open = new Set();
@@ -268,7 +280,7 @@ test("the link gives its work only to the phone that returns its secret, and a q
     // A report typed with no signal. Meanwhile the phone loses its cookie (site data cleared, or
     // the office released the link). Back online, the first send is answered "send your secret
     // first": the report is not lost, not refused, and goes out once on the repeat.
-    await context.setOffline(true);
+    await signal(page, dev, false);
     await page.getByRole("button", { name: /Fuite groupe froid/ }).click();
     await page.getByLabel(t.day).fill(await page.evaluate(() => { const d = new Date(Date.now() - 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }));
     await page.getByLabel(t.arrival).fill("09:00");
@@ -278,7 +290,7 @@ test("the link gives its work only to the phone that returns its secret, and a q
     await page.getByRole("button", { name: t.sendAnyway }).click();
     await page.getByText(t.kept).waitFor();
     await context.clearCookies();
-    await context.setOffline(false);
+    await signal(page, dev, true);
     // The page sends by itself when the signal returns.
     await page.getByText(t.sentOk).waitFor();
     assert.equal(dev.state.kept.length, 1);
